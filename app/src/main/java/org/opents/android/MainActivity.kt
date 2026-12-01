@@ -52,7 +52,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) receiveIntent(intent)
+        if (savedInstanceState == null || intent.action == ClientNotifications.EVENT_ACTION) {
+            receiveIntent(intent)
+        }
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
@@ -155,16 +157,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         } == true
     }
     val routedEvent = connectedEvent?.takeIf { it.kind == NotificationKind.WHISPER || it == chatEvent }
-    LaunchedEffect(event) {
-        if (event != null) {
-            showUpdates = false
-            showContacts = false
-            showClientDiagnostics = false
-            manageConnectedBookmarks = false
-            currentServerBookmark = null
-            requestedPanel = null
-        }
-    }
     val snackbar = remember(selected.id) { SnackbarHostState() }
     LaunchedEffect(selected.id, model.error, model.errorSequence, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
@@ -579,20 +571,6 @@ private fun Connected(
     }
     LaunchedEffect(event) {
         if (event == null) return@LaunchedEffect
-        files = null
-        channelEdit = null
-        offlineRecipient = null
-        showOfflineMessages = false
-        showProfile = false
-        showNotificationSettings = false
-        showTemporaryPasswords = false
-        showTalkRequest = false
-        showPrivilegeKey = false
-        showRecordings = false
-        showAudioDiagnostics = false
-        showAudioSettings = false
-        showChannelSounds = false
-        confirmClearWhispers = false
         privateChatOrigin = null
         if (event.kind == NotificationKind.CHAT) {
             chatSelection = event.chatKey
