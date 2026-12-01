@@ -360,8 +360,10 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
     var confirmClearWhispers by remember { mutableStateOf(false) }
     var showTemporaryPasswords by remember { mutableStateOf(false) }
     var showTalkRequest by remember { mutableStateOf(false) }
-    var offlineRecipient by remember(model, state.audioGeneration, state.reconnecting) { mutableStateOf<OfflineMessageRecipient?>(null) }
-    var showOfflineMessages by remember { mutableStateOf(false) }
+    var offlineRecipient by rememberSaveable(state.serverKey, state.identityUid, stateSaver = OfflineMessageRecipient.saver) {
+        mutableStateOf<OfflineMessageRecipient?>(null)
+    }
+    var showOfflineMessages by rememberSaveable(state.serverKey, state.identityUid) { mutableStateOf(false) }
     var showPrivilegeKey by rememberSaveable { mutableStateOf(false) }
     var showRecordings by rememberSaveable { mutableStateOf(false) }
     var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
@@ -504,8 +506,8 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
     offlineRecipient?.let { recipient ->
         OfflineMessages(model, directRecipient = recipient) { offlineRecipient = null }
     }
-    if (showOfflineMessages && !state.reconnecting) {
-        key(state.audioGeneration) { OfflineMessages(model) { showOfflineMessages = false } }
+    if (showOfflineMessages) {
+        OfflineMessages(model) { showOfflineMessages = false }
     }
     if (showRecordings) RecordingControls(model) { showRecordings = false }
     if (showAudioDiagnostics) AudioDiagnostics(model) { showAudioDiagnostics = false }

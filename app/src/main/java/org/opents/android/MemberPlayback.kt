@@ -131,7 +131,6 @@ internal fun MemberPlayback(
                                 name = latest.name,
                                 serverKey = snapshot.serverKey,
                                 identityUid = snapshot.identityUid,
-                                generation = snapshot.audioGeneration,
                             ))
                         }
                     }) { Text(stringResource(R.string.write_offline_message)) }

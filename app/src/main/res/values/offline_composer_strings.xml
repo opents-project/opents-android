@@ -7,4 +7,6 @@
     <string name="offline_back">Back</string>
     <string name="offline_permission_id">Permission denied (#%1$s).</string>
     <string name="offline_permission">Permission denied.</string>
+    <string name="offline_draft">Draft · %1$s</string>
+    <string name="discard_offline_draft">Discard draft</string>
 </resources>

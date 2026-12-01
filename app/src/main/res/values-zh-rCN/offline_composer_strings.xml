@@ -7,4 +7,6 @@
     <string name="offline_back">返回</string>
     <string name="offline_permission_id">权限不足（编号 %1$s）。</string>
     <string name="offline_permission">权限不足。</string>
+    <string name="offline_draft">草稿 · %1$s</string>
+    <string name="discard_offline_draft">丢弃草稿</string>
 </resources>

@@ -18,6 +18,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,8 +36,14 @@ internal data class OfflineMessageRecipient(
     val name: String,
     val serverKey: String?,
     val identityUid: String,
-    val generation: ULong,
-)
+) {
+    companion object {
+        val saver = listSaver<OfflineMessageRecipient?, String>(
+            save = { if (it == null) emptyList() else listOf(it.uid, it.name, it.serverKey.orEmpty(), it.identityUid) },
+            restore = { if (it.size == 4) OfflineMessageRecipient(it[0], it[1], it[2], it[3]) else null },
+        )
+    }
+}
 
 @Composable
 internal fun OfflineMessages(
@@ -47,29 +55,50 @@ internal fun OfflineMessages(
     val initial = remember(model) { model.snapshot } ?: return
     val serverKey = directRecipient?.serverKey ?: initial.serverKey
     val identityUid = directRecipient?.identityUid ?: initial.identityUid
-    val generation = directRecipient?.generation ?: initial.audioGeneration
+    if (serverKey == null || identityUid.isBlank()) return
+    val account = remember(serverKey, identityUid) { ChatHistoryAccount(serverKey, identityUid) }
+    val drafts = remember(account) { OfflineDrafts.forAccount(context, account) }
+    val current = model.snapshot
+    val sameAccount = current?.serverKey == account.server && current.identityUid == account.identity
+    val generation = current?.audioGeneration
     fun connectionAvailable(): Boolean {
-        val snapshot = model.snapshot ?: return false
-        return !snapshot.reconnecting && snapshot.currentChannel != null &&
-            snapshot.audioGeneration == generation && snapshot.serverKey == serverKey &&
-            snapshot.identityUid == identityUid
+        val latest = model.snapshot ?: return false
+        return !latest.reconnecting && latest.currentChannel != null && latest.audioGeneration == generation &&
+            latest.serverKey == account.server && latest.identityUid == account.identity
     }
-
     val available = connectionAvailable()
-    val latestClose by rememberUpdatedState(close)
-    LaunchedEffect(available) {
-        if (!available) latestClose()
+    if (current != null && !current.reconnecting && !sameAccount) {
+        LaunchedEffect(account) { close() }
+        return
     }
-    if (!available) return
 
     val scope = rememberCoroutineScope()
     var messages by remember { mutableStateOf(emptyList<OfflineMessageHeader>()) }
     var message by remember { mutableStateOf<OfflineMessageBody?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var writing by remember(directRecipient) { mutableStateOf(directRecipient != null) }
+    var slot by rememberSaveable(account, directRecipient?.uid) {
+        mutableStateOf(directRecipient?.uid?.let(OfflineDrafts::recipientSlot))
+    }
+    val writing = slot != null
+    var saved by remember(account) { mutableStateOf(drafts.list()) }
+    var draft by remember(slot, account) {
+        mutableStateOf(saved[slot] ?: OfflineDraft(directRecipient?.uid.orEmpty(), directRecipient?.name.orEmpty()))
+    }
+    fun edit(value: OfflineDraft) {
+        val key = slot ?: return
+        if (busy) return
+        draft = drafts.save(key, value)
+        saved = saved + (key to draft)
+    }
+    fun composeFor(uid: String?, name: String = "") {
+        val key = uid?.let(OfflineDrafts::recipientSlot) ?: OfflineDrafts.NEW
+        if (uid != null && key !in saved) saved = saved + (key to OfflineDraft(uid, name))
+        slot = key
+        error = null
+    }
+    var discard by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<OfflineMessageBody?>(null) }
-    var recipient by remember(directRecipient) { mutableStateOf(directRecipient?.uid.orEmpty()) }
     val rooms = model.snapshot?.rooms.orEmpty()
     val known = remember(rooms, model.friends, directRecipient) {
         buildMap {
@@ -80,8 +109,9 @@ internal fun OfflineMessages(
             if (directRecipient != null) put(directRecipient.uid, directRecipient.name)
         }
     }
-    var subject by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
+    val recipient = draft.recipient
+    val subject = draft.subject
+    val content = draft.body
 
     suspend fun request(action: OfflineMessageAction): Boolean {
         if (!connectionAvailable()) return false
@@ -99,7 +129,7 @@ internal fun OfflineMessages(
     }
 
     fun run(operation: suspend () -> Unit) {
-        if (busy) return
+        if (busy || !connectionAvailable()) return
         busy = true
         error = null
         scope.launch {
@@ -119,10 +149,7 @@ internal fun OfflineMessages(
         when {
             directRecipient != null || (!writing && message == null) -> close()
             writing -> {
-                writing = false
-                recipient = ""
-                subject = ""
-                content = ""
+                slot = null
                 error = null
             }
             else -> { message = null; error = null }
@@ -135,8 +162,8 @@ internal fun OfflineMessages(
         }
     }
 
-    LaunchedEffect(directRecipient) {
-        if (directRecipient == null) run { request(OfflineMessageAction.List) }
+    LaunchedEffect(directRecipient, generation, available) {
+        if (available && directRecipient == null) run { request(OfflineMessageAction.List) }
     }
     AlertDialog(
         onDismissRequest = { if (!busy) back() },
@@ -149,12 +176,13 @@ internal fun OfflineMessages(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (busy) LinearProgressIndicator()
+                if (!available) Text(stringResource(R.string.reconnecting))
                 error?.let { Text(it) }
                 val selected = message
                 when {
                     writing -> {
-                        if (directRecipient == null) {
-                            Field(stringResource(R.string.recipient_uid), recipient) { recipient = it }
+                        if (slot == OfflineDrafts.NEW) {
+                            Field(stringResource(R.string.recipient_uid), recipient) { edit(draft.copy(recipient = it)) }
                             known[recipient.trim()]?.let { Text(it) }
                             if (known.isNotEmpty()) {
                                 var picking by remember { mutableStateOf(false) }
@@ -163,17 +191,20 @@ internal fun OfflineMessages(
                                     DropdownMenu(expanded = picking, onDismissRequest = { picking = false },
                                         modifier = Modifier.heightIn(max = 240.dp)) {
                                         known.entries.sortedWith(compareBy({ it.value.lowercase() }, { it.key })).forEach { (uid, name) ->
-                                            DropdownMenuItem(text = { Text(name) }, onClick = { recipient = uid; picking = false })
+                                            DropdownMenuItem(text = { Text(name) }, onClick = { edit(draft.copy(recipient = uid)); picking = false })
                                         }
                                     }
                                 }
                             }
                         } else {
-                            Text(stringResource(R.string.offline_message_to, directRecipient.name))
+                            Text(stringResource(R.string.offline_message_to, known[recipient] ?: draft.name.ifBlank { recipient }))
                         }
-                        Field(stringResource(R.string.subject), subject) { subject = it }
-                        OutlinedTextField(value = content, onValueChange = { content = it },
+                        Field(stringResource(R.string.subject), subject) { edit(draft.copy(subject = it)) }
+                        OutlinedTextField(value = content, onValueChange = { edit(draft.copy(body = it)) },
                             label = { Text(stringResource(R.string.message)) }, maxLines = 5)
+                        if (draft.revision.isNotEmpty()) {
+                            TextButton(enabled = !busy, onClick = { discard = true }) { Text(stringResource(R.string.discard_offline_draft)) }
+                        }
                     }
                     selected != null -> {
                         Text(selected.subject)
@@ -181,9 +212,7 @@ internal fun OfflineMessages(
                         Text(selected.text)
                         Row {
                             TextButton(enabled = !busy, onClick = {
-                                recipient = selected.senderUid
-                                writing = true
-                                error = null
+                                composeFor(selected.senderUid, known[selected.senderUid].orEmpty())
                             }) { Text(stringResource(R.string.offline_reply)) }
                             if (messages.any { it.id == selected.id && !it.isRead }) {
                                 TextButton(enabled = !busy, onClick = { run { markRead(selected.id) } }) {
@@ -200,12 +229,17 @@ internal fun OfflineMessages(
                             TextButton(enabled = !busy, onClick = { run { request(OfflineMessageAction.List) } }) {
                                 Text(stringResource(R.string.refresh))
                             }
-                            TextButton(enabled = !busy, onClick = { writing = true }) {
+                            TextButton(enabled = !busy, onClick = { composeFor(null) }) {
                                 Text(stringResource(R.string.new_message))
                             }
                         }
-                        if (!busy && messages.isEmpty() && error == null) Text(stringResource(R.string.empty_inbox))
+                        if (!busy && messages.isEmpty() && saved.isEmpty() && error == null) Text(stringResource(R.string.empty_inbox))
                         LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                            items(saved.entries.filter { it.value.revision.isNotEmpty() }.sortedBy { it.value.name }, key = { it.key }) { (key, entry) ->
+                                TextButton(onClick = { slot = key }) {
+                                    Text(stringResource(R.string.offline_draft, entry.subject.ifBlank { entry.name.ifBlank { entry.recipient } }))
+                                }
+                            }
                             items(messages, key = { it.id.toLong() }) { entry ->
                                 TextButton(enabled = !busy, onClick = {
                                     run { if (request(OfflineMessageAction.Read(entry.id)) && !entry.isRead) markRead(entry.id) }
@@ -220,19 +254,20 @@ internal fun OfflineMessages(
         },
         confirmButton = {
             if (writing) {
-                TextButton(enabled = !busy && recipient.isNotBlank() && subject.isNotBlank() &&
+                TextButton(enabled = available && !busy && recipient.isNotBlank() && subject.isNotBlank() &&
                     content.isNotBlank(), onClick = {
+                    val submitted = draft
+                    val submittedSlot = slot ?: return@TextButton
                     run {
-                        if (request(OfflineMessageAction.Send(recipient.trim(), subject.trim(), content))) {
+                        if (request(OfflineMessageAction.Send(submitted.recipient.trim(), submitted.subject.trim(), submitted.body))) {
+                            drafts.removeIfUnchanged(submittedSlot, submitted.revision)
+                            saved = drafts.list()
                             Toast.makeText(context, R.string.offline_sent, Toast.LENGTH_SHORT).show()
                             if (directRecipient != null) {
                                 close()
                             } else {
-                                writing = false
+                                slot = null
                                 message = null
-                                recipient = ""
-                                content = ""
-                                subject = ""
                             }
                         }
                     }
@@ -241,9 +276,22 @@ internal fun OfflineMessages(
         },
         dismissButton = {
             if (writing || message != null) TextButton(enabled = !busy, onClick = ::back) {
-                Text(stringResource(if (writing) R.string.cancel else R.string.offline_back))
+                Text(stringResource(R.string.offline_back))
             }
         },
+    )
+    if (discard) AlertDialog(
+        onDismissRequest = { discard = false },
+        title = { Text(stringResource(R.string.discard_offline_draft)) },
+        confirmButton = {
+            TextButton(onClick = {
+                slot?.let { drafts.removeIfUnchanged(it, draft.revision) }
+                saved = drafts.list()
+                discard = false
+                back()
+            }) { Text(stringResource(R.string.delete)) }
+        },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text(stringResource(R.string.cancel)) } },
     )
     deleting?.let { selected ->
         AlertDialog(
