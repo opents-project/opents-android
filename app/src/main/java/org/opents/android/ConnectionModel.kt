@@ -435,7 +435,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             error = "Cannot create the recording directory."
             return
         }
-        val file = java.io.File(directory, "OpenTS-${System.currentTimeMillis()}.wav")
+        val file = java.io.File(directory, "OpenTS-${System.currentTimeMillis()}-${UUID.randomUUID()}.wav")
         val attempt = ++recordingAttempt
         recordingPending = true
         viewModelScope.launch {
@@ -446,11 +446,17 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     if (session !== current || snapshot?.audioGeneration != state.audioGeneration) return@report
                     if (failure != null) {
                         error = operationMessage(OperationIssue.fromTalkPower(failure))
-                    } else if (attempt == recordingAttempt && visible && output.canRecord) {
+                    } else if (attempt == recordingAttempt && audio === output && visible && output.canRecord) {
                         output.setRecorder(WavRecording(file, viewModelScope) { failureMessage ->
-                            viewModelScope.launch {
-                                error = failureMessage
-                                stopRecording()
+                            viewModelScope.launch reportFailure@{
+                                if (session !== current || snapshot?.audioGeneration != state.audioGeneration ||
+                                    audio !== output) return@reportFailure
+                                if (attempt == recordingAttempt && recordingVoice) {
+                                    error = failureMessage
+                                    stopRecording()
+                                } else if (recordingAttempt == attempt + 1 && !recordingPending) {
+                                    error = failureMessage
+                                }
                             }
                         })
                         recordingVoice = true
