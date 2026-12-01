@@ -91,8 +91,11 @@ class AndroidVoice(
 
     fun whisperEvents() = voice.takeWhisperActivity()
     fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
-    fun memberQuality(member: uniffi.opents_core.RoomMember) =
+    fun memberQuality(member: uniffi.opents_core.RoomMember) = if (member.isSelf) {
+        voice.connectionQuality()
+    } else {
         voice.memberConnectionQuality(member.clientId, member.databaseId)
+    }
     internal fun setRecorder(recorder: WavRecording?) {
         val previous = wavRecording
         wavRecording = recorder

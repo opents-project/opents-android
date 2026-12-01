@@ -27,6 +27,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.opents_core.ChatLine
 import uniffi.opents_core.ChatScope
+import uniffi.opents_core.ConnectionQuality
+import uniffi.opents_core.RoomMember
 import uniffi.opents_core.LoginOptions
 import uniffi.opents_core.OfflineMessageAction
 import uniffi.opents_core.OfflineMessageResponse
@@ -550,7 +552,20 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun memberQuality(member: uniffi.opents_core.RoomMember) = audio?.memberQuality(member)
+    internal fun memberQuality(
+        member: RoomMember,
+        generation: ULong,
+        roomId: ULong? = null,
+    ): ConnectionQuality? {
+        val state = snapshot ?: return null
+        if (state.reconnecting || state.currentChannel == null || state.audioGeneration != generation ||
+            audioGeneration != generation) return null
+        val latest = state.rooms.asSequence().filter { roomId == null || it.id == roomId }
+            .flatMap { it.memberDetails.asSequence() }.firstOrNull {
+                it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == member.uid
+            } ?: return null
+        return audio?.memberQuality(latest)
+    }
     fun isSpeaking(member: uniffi.opents_core.RoomMember) = audio?.speaking(member) == true
     fun speakerMix(member: uniffi.opents_core.RoomMember) = audio?.speakerMix(member)
     fun setSpeakerMix(member: uniffi.opents_core.RoomMember, mix: uniffi.opents_core.SpeakerMix) {

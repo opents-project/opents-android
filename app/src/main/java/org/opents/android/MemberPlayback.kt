@@ -54,7 +54,7 @@ internal fun MemberPlayback(
     val current = model.speakerMix(member) ?: SpeakerMix(1f, 0f, false)
     var mix by remember(generation, member.databaseId) { mutableStateOf(current) }
     var position by remember(generation, member.databaseId) { mutableStateOf(model.spatialPosition(member.databaseId)) }
-    var quality by remember(generation, member.databaseId) { mutableStateOf(model.memberQuality(member)) }
+    val quality = rememberMemberQuality(model, member, generation)
     var speaking by remember(generation, member.databaseId) { mutableStateOf(false) }
     var writingComplaint by remember { mutableStateOf(false) }
     var showPoke by remember { mutableStateOf(false) }
@@ -70,7 +70,6 @@ internal fun MemberPlayback(
         currentMember()?.let { model.requestMemberDetails(it, generation) }
         while (true) {
             val latest = currentMember()
-            quality = latest?.let(model::memberQuality)
             speaking = latest?.let(model::isSpeaking) == true
             delay(250)
         }
@@ -161,30 +160,7 @@ internal fun MemberPlayback(
                 memberPlatformLabel(member.clientPlatform)?.let {
                     MemberValue(R.string.member_platform, it)
                 }
-                quality?.let {
-                    val incomingLoss = it.incomingLoss?.let { loss -> (loss * 100).roundToInt().toString() }
-                    val outgoingLoss = it.outgoingLoss?.let { loss -> (loss * 100).roundToInt().toString() }
-                    Text(
-                        stringResource(
-                            R.string.member_latency,
-                            it.pingMs?.roundToInt()?.toString() ?: "—",
-                            it.deviationMs?.roundToInt()?.toString() ?: "—",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        stringResource(R.string.member_packet_loss, incomingLoss ?: "—", outgoingLoss ?: "—"),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        stringResource(
-                            R.string.member_traffic,
-                            it.incomingBytesPerSecond?.toString() ?: "—",
-                            it.outgoingBytesPerSecond?.toString() ?: "—",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                if (quality != null) MemberQualityFields(member, quality)
                 if (status.isEmpty() && quality == null) {
                     Text(stringResource(R.string.member_connected), style = MaterialTheme.typography.bodySmall)
                 }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,10 +22,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -172,7 +176,9 @@ internal fun ChannelBrowser(
                             } else Spacer(Modifier.width(20.dp))
                         }
                     }
-                    is TreeEntry.Member -> TreeMemberRow(model, entry.member, Modifier.padding(start = indent), openMember)
+                    is TreeEntry.Member -> TreeMemberRow(
+                        model, entry.member, entry.roomId, state.audioGeneration, Modifier.padding(start = indent), openMember,
+                    )
                 }
             }
         }
@@ -186,11 +192,18 @@ private fun TreeIcon(icon: Int, description: String? = null,
 }
 
 @Composable
-private fun TreeMemberRow(model: ConnectionModel, member: RoomMember, modifier: Modifier, open: (RoomMember) -> Unit) {
-    var speaking by remember(member.clientId, member.databaseId) { mutableStateOf(false) }
-    var locallyMuted by remember(member.databaseId) { mutableStateOf(false) }
+private fun TreeMemberRow(
+    model: ConnectionModel,
+    member: RoomMember,
+    roomId: ULong,
+    generation: ULong,
+    modifier: Modifier,
+    open: (RoomMember) -> Unit,
+) {
+    var speaking by remember(generation, member.clientId, member.databaseId) { mutableStateOf(false) }
+    var locallyMuted by remember(generation, member.databaseId) { mutableStateOf(false) }
     val blocked = member.uid in model.blockedUids
-    LaunchedEffect(member.clientId, member.databaseId, blocked, member.awayMessage) {
+    LaunchedEffect(generation, member.clientId, member.databaseId, blocked, member.awayMessage) {
         speaking = false
         if (!blocked && member.awayMessage == null) while (true) {
             locallyMuted = !member.isSelf && model.speakerMix(member)?.muted == true
@@ -198,46 +211,98 @@ private fun TreeMemberRow(model: ConnectionModel, member: RoomMember, modifier: 
             delay(250)
         }
     }
-    Row(modifier.fillMaxWidth().clickable(
-        onClickLabel = stringResource(R.string.open_member_details), role = Role.Button,
-        onClick = { open(member) },
-    ).heightIn(min = 48.dp)
-        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        val icon = when {
-            speaking -> R.drawable.ic_tree_wave
-            blocked -> R.drawable.ic_tree_blocked
-            locallyMuted -> R.drawable.ic_voice_output_off
-            member.uid != null && member.uid in model.friends -> R.drawable.ic_tree_friend
-            else -> R.drawable.ic_tree_person
+    val quality = rememberMemberQuality(model, member, generation, roomId)
+    val ready = model.snapshot?.let {
+        it.currentChannel != null && !it.reconnecting && it.audioGeneration == generation
+    } == true
+    var showingQuality by remember(generation, member.clientId, member.databaseId, member.uid, ready) {
+        mutableStateOf(false)
+    }
+    val heading = stringResource(R.string.member_quality_details, member.name)
+    val ping = memberPing(quality)
+    val loss = memberSummaryLoss(quality)
+    val qualityDescription = loss?.let { stringResource(R.string.member_quality_summary_loss, ping, it) } ?: ping
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth().padding(end = 4.dp)) {
+        val stackedBadges = maxWidth < 340.dp || fontScale >= 1.3f
+        val qualityWidth = if (fontScale >= 1.3f) 88.dp else 72.dp
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(
+                onClickLabel = stringResource(R.string.open_member_details), role = Role.Button,
+                onClick = { open(member) },
+            ).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val icon = when {
+                    speaking -> R.drawable.ic_tree_wave
+                    blocked -> R.drawable.ic_tree_blocked
+                    locallyMuted -> R.drawable.ic_voice_output_off
+                    member.uid != null && member.uid in model.friends -> R.drawable.ic_tree_friend
+                    else -> R.drawable.ic_tree_person
+                }
+                val label = when (icon) {
+                    R.drawable.ic_tree_wave -> stringResource(R.string.speaking)
+                    R.drawable.ic_tree_blocked -> stringResource(R.string.tree_blocked)
+                    R.drawable.ic_voice_output_off -> stringResource(R.string.tree_local_mute)
+                    R.drawable.ic_tree_friend -> stringResource(R.string.tree_friend)
+                    else -> null
+                }
+                TreeIcon(icon, label,
+                    tint = if (speaking) Color(0xFF32A96B) else MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(member.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (stackedBadges) TreeMemberBadges(model, member)
+                }
+                if (!stackedBadges) TreeMemberBadges(model, member)
+            }
+            TextButton(
+                onClick = { showingQuality = true },
+                enabled = ready,
+                modifier = Modifier.width(qualityWidth).heightIn(min = 48.dp).semantics {
+                    contentDescription = heading
+                    stateDescription = qualityDescription
+                },
+                contentPadding = PaddingValues(horizontal = 3.dp),
+            ) {
+                Column(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
+                    val style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                    Text(ping, Modifier.fillMaxWidth(), style = style, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                    Text(loss ?: "\u00a0", Modifier.fillMaxWidth(), style = style, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                }
+            }
         }
-        val label = when (icon) {
-            R.drawable.ic_tree_wave -> stringResource(R.string.speaking)
-            R.drawable.ic_tree_blocked -> stringResource(R.string.tree_blocked)
-            R.drawable.ic_voice_output_off -> stringResource(R.string.tree_local_mute)
-            R.drawable.ic_tree_friend -> stringResource(R.string.tree_friend)
-            else -> null
-        }
-        TreeIcon(icon, label, tint = if (speaking) Color(0xFF32A96B) else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(member.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium)
+    }
+    if (showingQuality && ready) {
+        AlertDialog(
+            onDismissRequest = { showingQuality = false },
+            title = { Text(heading) },
+            text = { MemberQualityFields(member, quality, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = { showingQuality = false }) { Text(stringResource(R.string.close)) }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TreeMemberBadges(model: ConnectionModel, member: RoomMember) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         if (member.isSelf) Text(stringResource(R.string.you), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary)
-        if (member.awayMessage != null || member.isRecording || member.prioritySpeaker ||
-            member.talkPowerRequest != null || member.talkPowerGranted) Row(
-            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            member.awayMessage?.let { reason ->
-                TreeIcon(R.drawable.ic_tree_away, reason.ifBlank { stringResource(R.string.tree_away) }, small = true)
-            }
-            if (member.isRecording) TreeIcon(R.drawable.ic_voice_record, stringResource(R.string.voice_recording_active),
-                tint = MaterialTheme.colorScheme.error, small = true)
-            if (member.prioritySpeaker) TreeIcon(R.drawable.ic_voice_output, stringResource(R.string.tree_priority_speaker), small = true)
-            if (member.talkPowerRequest != null) {
-                TreeIcon(R.drawable.ic_tree_request, stringResource(R.string.tree_talk_requested), small = true)
-            } else if (member.talkPowerGranted) {
-                TreeIcon(R.drawable.ic_tree_mic, stringResource(R.string.tree_talk_granted), small = true)
-            }
+        member.awayMessage?.let { reason ->
+            TreeIcon(R.drawable.ic_tree_away, reason.ifBlank { stringResource(R.string.tree_away) }, small = true)
+        }
+        if (member.isRecording) TreeIcon(R.drawable.ic_voice_record, stringResource(R.string.voice_recording_active),
+            tint = MaterialTheme.colorScheme.error, small = true)
+        if (member.prioritySpeaker) TreeIcon(R.drawable.ic_voice_output, stringResource(R.string.tree_priority_speaker), small = true)
+        if (member.talkPowerRequest != null) {
+            TreeIcon(R.drawable.ic_tree_request, stringResource(R.string.tree_talk_requested), small = true)
+        } else if (member.talkPowerGranted) {
+            TreeIcon(R.drawable.ic_tree_mic, stringResource(R.string.tree_talk_granted), small = true)
         }
         val micOff = if (member.isSelf) model.microphoneMuted else member.microphoneMuted || !member.microphoneEnabled
         if (micOff) TreeIcon(R.drawable.ic_tree_mic_off,
