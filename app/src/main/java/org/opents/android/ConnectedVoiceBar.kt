@@ -47,7 +47,7 @@ internal fun ConnectedVoiceBar(
     val whisper = targets.isNotEmpty()
     val activeTargets = remember(snapshot, model.whisperChannels, model.whisperMembers) { model.activeWhisperTargets(snapshot) }
     var showAudioMenu by remember { mutableStateOf(false) }
-    var showWhisperTargets by remember(model, snapshot.serverKey, snapshot.identityUid, snapshot.audioGeneration) {
+    var showWhisperTargets by remember(model, snapshot.serverKey, snapshot.identityUid, snapshot.audioGeneration, whisper) {
         mutableStateOf(false)
     }
     if (showWhisperTargets && whisper) {
