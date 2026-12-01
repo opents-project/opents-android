@@ -15,4 +15,16 @@ class VoiceActivityTest {
         repeat(12) { assertTrue(gate.shouldSend(quiet)) }
         assertFalse(gate.shouldSend(quiet))
     }
+
+    @Test
+    fun adjustingTheThresholdKeepsTheCurrentTail() {
+        val gate = VoiceActivity(-30f)
+        val frame = ShortArray(960) { 200 }
+        assertFalse(gate.shouldSend(frame))
+        gate.changeThreshold(-50f)
+        assertTrue(gate.shouldSend(frame))
+        gate.changeThreshold(-30f)
+        repeat(12) { assertTrue(gate.shouldSend(frame)) }
+        assertFalse(gate.shouldSend(frame))
+    }
 }

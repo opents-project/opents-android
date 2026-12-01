@@ -188,4 +188,20 @@
     <string name="start_recording">Start recording</string>
     <string name="stop_recording">Stop recording</string>
     <string name="recording_exported">Recording saved</string>
+    <string name="channel_sounds">Channel sounds</string>
+    <string name="cue_connected">Server connected</string>
+    <string name="cue_disconnected">Server disconnected</string>
+    <string name="cue_channel_changed">Channel switched</string>
+    <string name="cue_member_joined">Member joined current channel</string>
+    <string name="cue_member_left">Member left current channel</string>
+    <string name="capture_settings">Capture settings</string>
+    <string name="activation_threshold">Activation threshold %1$d dBFS</string>
+    <string name="calibrate_capture">Calibrate automatically</string>
+    <string name="calibration_running">Measuring room noise. Stay quiet.</string>
+    <string name="calibration_failed">Could not calibrate. Try again in a quiet room.</string>
+    <string name="capture_profiles">Capture profiles</string>
+    <string name="no_capture_profiles">No capture profiles</string>
+    <string name="profile_name">Profile name</string>
+    <string name="save_capture_profile">Save profile</string>
+    <string name="delete_capture_profile">Delete %1$s?</string>
 </resources>

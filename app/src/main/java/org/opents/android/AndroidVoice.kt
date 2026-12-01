@@ -39,6 +39,7 @@ class AndroidVoice(
     private var outputEnabled = false
     private var muted = false
     private var recording = false
+    private var activationGate: VoiceActivity? = null
     @Volatile private var wavRecording: WavRecording? = null
     private var previousMode: Int? = null
 
@@ -128,7 +129,7 @@ class AndroidVoice(
     }
 
     @SuppressLint("MissingPermission")
-    internal fun talk(targets: WhisperTargets?, gate: VoiceActivity?): Boolean {
+    internal fun talk(targets: WhisperTargets?, gate: VoiceActivity?, reportLevel: (Float) -> Unit): Boolean {
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
         recording = true
@@ -138,11 +139,17 @@ class AndroidVoice(
             reportError("Whisper target is unavailable.")
             return false
         }
+        activationGate = gate
         val epoch = voice.captureEpoch()
         captureJob = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    var levelFrame = 0
                     captureCommunicationAudio(reportEcho) {
+                        if (gate != null && ++levelFrame % 4 == 0) {
+                            val level = levelDbfs(rms(it))
+                            scope.launch { if (recording && voice.captureEpoch() == epoch) reportLevel(level) }
+                        }
                         if (gate?.shouldSend(it) != false) {
                             wavRecording?.capture(it)
                             voice.submitPcm(epoch, it.map { sample -> sample / 32768f })
@@ -155,14 +162,20 @@ class AndroidVoice(
                 reportError(failure.localizedMessage ?: "Microphone interrupted.")
             } finally {
                 if (recording) stopTalking()
+                reportLevel(-100f)
             }
         }
         return true
     }
 
+    fun changeThreshold(db: Float) { activationGate?.changeThreshold(db) }
+
+    suspend fun awaitCaptureStopped() { captureJob?.join() }
+
     fun stopTalking() {
         if (!recording) return
         recording = false
+        activationGate = null
         reportEcho(EchoCancellation.IDLE)
         updateDevices()
         voice.setWhisperTargets(null)

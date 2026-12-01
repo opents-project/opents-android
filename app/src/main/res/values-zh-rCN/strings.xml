@@ -188,4 +188,20 @@
     <string name="start_recording">开始录音</string>
     <string name="stop_recording">停止录音</string>
     <string name="recording_exported">录音已保存</string>
+    <string name="channel_sounds">频道提示音</string>
+    <string name="cue_connected">连接服务器</string>
+    <string name="cue_disconnected">断开服务器</string>
+    <string name="cue_channel_changed">切换频道</string>
+    <string name="cue_member_joined">成员加入当前频道</string>
+    <string name="cue_member_left">成员离开当前频道</string>
+    <string name="capture_settings">采集设置</string>
+    <string name="activation_threshold">激活阈值 %1$d dBFS</string>
+    <string name="calibrate_capture">自动校准</string>
+    <string name="calibration_running">正在测量环境噪声，请保持安静。</string>
+    <string name="calibration_failed">无法完成校准，请在安静环境中重试。</string>
+    <string name="capture_profiles">采集配置</string>
+    <string name="no_capture_profiles">暂无采集配置</string>
+    <string name="profile_name">配置名称</string>
+    <string name="save_capture_profile">保存配置</string>
+    <string name="delete_capture_profile">删除 %1$s？</string>
 </resources>

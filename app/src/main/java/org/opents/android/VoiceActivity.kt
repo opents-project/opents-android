@@ -16,7 +16,11 @@ internal fun rms(samples: ShortArray): Float {
 
 /** A capture frame is 20 ms. Include 240 ms after the most recent loud frame. */
 internal class VoiceActivity(thresholdDb: Float) {
-    private val threshold = 10f.pow(thresholdDb / 20f)
+    @Volatile private var threshold = 10f.pow(thresholdDb / 20f)
+
+    fun changeThreshold(db: Float) {
+        threshold = 10f.pow(db / 20f)
+    }
     private var tail = 0
 
     fun shouldSend(samples: ShortArray): Boolean {

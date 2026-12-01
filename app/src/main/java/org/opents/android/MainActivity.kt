@@ -169,6 +169,8 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
     var showIdentities by rememberSaveable { mutableStateOf(false) }
     var showMicrophone by rememberSaveable { mutableStateOf(false) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showSounds by rememberSaveable { mutableStateOf(false) }
+    var showCapture by rememberSaveable { mutableStateOf(false) }
     val importIdentity = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(model::importIdentity)
     }
@@ -230,8 +232,12 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
         TextButton(onClick = { showMicrophone = true }) { Text(stringResource(R.string.test_microphone)) }
         TextButton(onClick = contacts) { Text(stringResource(R.string.contacts)) }
         TextButton(onClick = { showNotifications = true }) { Text(stringResource(R.string.notifications)) }
+        TextButton(onClick = { showSounds = true }) { Text(stringResource(R.string.channel_sounds)) }
+        TextButton(onClick = { showCapture = true }) { Text(stringResource(R.string.capture_settings)) }
     }
     if (showNotifications) NotificationSettings { showNotifications = false }
+    if (showSounds) ChannelSoundSettings { showSounds = false }
+    if (showCapture) CaptureSettings(model) { showCapture = false }
     if (showMicrophone) {
         val context = LocalContext.current
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -347,6 +353,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     var showRecordings by rememberSaveable { mutableStateOf(false) }
     var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
+    var showChannelSounds by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var newNickname by rememberSaveable { mutableStateOf("") }
     var awayReason by rememberSaveable { mutableStateOf("") }
@@ -473,29 +480,8 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     }
     if (showRecordings) RecordingControls(model) { showRecordings = false }
     if (showAudioDiagnostics) AudioDiagnostics(model) { showAudioDiagnostics = false }
-    if (showAudioSettings) {
-        AlertDialog(
-            onDismissRequest = { showAudioSettings = false },
-            title = { Text(stringResource(R.string.transmission_mode)) },
-            text = {
-                Column {
-                    TransmissionMode.entries.forEach { mode ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            RadioButton(selected = model.transmissionMode == mode,
-                                onClick = { model.changeTransmissionMode(mode) })
-                            Text(stringResource(mode.label))
-                        }
-                    }
-                    if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
-                        Text("Threshold: ${model.voiceThreshold.toInt()} dBFS")
-                        Slider(value = model.voiceThreshold, onValueChange = model::changeVoiceThreshold,
-                            valueRange = -65f..-12f)
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showAudioSettings = false }) { Text(stringResource(R.string.close)) } },
-        )
-    }
+    if (showAudioSettings) CaptureSettings(model) { showAudioSettings = false }
+    if (showChannelSounds) ChannelSoundSettings { showChannelSounds = false }
     if (showPrivilegeKey) {
         var key by remember(model.privilegeKey) { mutableStateOf(model.privilegeKey) }
         AlertDialog(
@@ -534,7 +520,10 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                     TextButton(onClick = { showProfile = false; showAudioDiagnostics = true }) {
                         Text(stringResource(R.string.voice_diagnostics))
                     }
-                    TextButton(onClick = { showProfile = false; showAudioSettings = true }) { Text(stringResource(R.string.transmission_mode)) }
+                    TextButton(onClick = { showProfile = false; showAudioSettings = true }) { Text(stringResource(R.string.capture_settings)) }
+                    TextButton(onClick = { showProfile = false; showChannelSounds = true }) {
+                        Text(stringResource(R.string.channel_sounds))
+                    }
                     TextButton(onClick = { showProfile = false; showNotificationSettings = true }) {
                         Text(stringResource(R.string.notifications))
                     }

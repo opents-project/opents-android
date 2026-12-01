@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.opents_core.ChatLine
 import uniffi.opents_core.ChatScope
 import uniffi.opents_core.LoginOptions
@@ -33,6 +34,23 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var privilegeKey by mutableStateOf("")
         private set
     private val store by lazy { ConnectionStore.shared(application) }
+    private val capturePreferences = CapturePreferences(application)
+    private val cues = ChannelCueTracker()
+    private val sounds by lazy { ChannelSounds.get(application) }
+    private var captureServer: String? = null
+    private var calibrationJob: Job? = null
+    var calibrating by mutableStateOf(false)
+        private set
+    var calibrationFailed by mutableStateOf(false)
+        private set
+    var captureLevel by mutableStateOf(-100f)
+        private set
+    val canCalibrate: Boolean
+        get() = visible && !calibrating && !testingMicrophone && !recordingVoice &&
+            transmissionMode == TransmissionMode.VOICE_ACTIVATION &&
+            (!active || snapshot?.let { state ->
+                !state.reconnecting && state.rooms.any { it.id == state.currentChannel && it.audioSupported }
+            } == true)
     private val alerts by lazy { ClientNotifications(application) }
     private var polling: Job? = null
     private var testCapture: Job? = null
@@ -88,7 +106,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var transmissionMode by mutableStateOf(TransmissionMode.PUSH_TO_TALK)
         private set
-    var voiceThreshold by mutableStateOf(-35f)
+    var voiceThreshold by mutableStateOf(capturePreferences.threshold)
         private set
     var sharingMicrophone by mutableStateOf(false)
         private set
@@ -316,7 +334,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val current = session ?: return
         val state = snapshot ?: return
         val channel = state.currentChannel ?: return
-        if (state.reconnecting || outputMuted || !visible || recordingPending || recordingVoice) return
+        if (state.reconnecting || outputMuted || !visible || recordingPending || recordingVoice || calibrating) return
         val output = audio?.takeIf { it.canRecord } ?: return
         val directory = recordingDirectory()
         if (!directory.isDirectory && !directory.mkdirs()) {
@@ -493,6 +511,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
         if (active || login.address.isBlank() || login.nickname.isBlank()) return
         stopMicrophoneTest()
+        cancelCalibration()
         val request = login
         if (request.address.trim() != privilegeKeyServer) privilegeKey = ""
         val attempt = ++connectionAttempt
@@ -509,6 +528,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         polling = viewModelScope.launch {
             try {
                 testCapture?.join()
+                calibrationJob?.join()
                 val identity = withContext(Dispatchers.IO) { store.identity() }
                 val resolved = androidServerAddress(request.address.trim())
                 val connected = Session.withBlockedSenders(
@@ -527,6 +547,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         lastReady?.currentChannel != state.currentChannel) {
                         stopRecording()
                     }
+                    if (state.reconnecting || state.error != null) {
+                        updateChannelCues(null)
+                    } else if (state.server.isNotEmpty()) {
+                        state.currentChannel?.let { channel ->
+                            updateChannelCues(ChannelPresence(channel, state.peerIds.toSet()))
+                        }
+                    }
                     if (!state.reconnecting && state.currentChannel != null) lastReady = state
                     if (state.error != null && !state.reconnecting) {
                         error = state.error
@@ -538,9 +565,16 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         break
                     }
                     if (state.reconnecting || state.currentChannel == null) {
+                        if (state.reconnecting) cancelCalibration()
                         releaseAudio()
                     } else if (audioGeneration != state.audioGeneration) {
                         if (!established) store.rememberLogin(request)
+                        val server = state.serverKey ?: "address:${request.address.trim()}"
+                        if (server != captureServer) {
+                            captureServer = server
+                            transmissionMode = capturePreferences.mode(server)
+                            voiceThreshold = capturePreferences.threshold
+                        }
                         val account = state.serverKey?.let { "$it:${state.identityUid}" }
                         if (account != null && account != whisperAccount) {
                             whisperAccount = account
@@ -601,6 +635,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun release() {
+        cancelCalibration()
+        updateChannelCues(null)
+        captureServer = null
         releaseAudio()
         session?.disconnect()
         session?.close()
@@ -630,8 +667,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (text.isBlank()) drafts.remove(key) else drafts[key] = text
     }
 
+    private fun updateChannelCues(presence: ChannelPresence?) {
+        val changes = cues.update(presence)
+        if (playbackSelected && !outputMuted) changes.forEach { cue -> sounds.play(cue) { playbackSelected && !outputMuted } }
+    }
+
     fun startMicrophoneTest() {
-        if (active || !visible || testCapture?.isCompleted == false) return
+        if (active || !visible || testCapture?.isCompleted == false || calibrating) return
         val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
         val previous = manager.mode
         manager.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -669,6 +711,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         playbackSelected = keepPlayback
         if (!isVisible) {
             stopMicrophoneTest()
+            cancelCalibration()
             endTalk()
             stopRecording()
         }
@@ -686,15 +729,80 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun changeTransmissionMode(mode: TransmissionMode) {
+        if (transmissionMode == mode || calibrating) return
         endTalk()
         transmissionMode = mode
+        captureServer?.let { capturePreferences.mode(it, mode) }
+        calibrationFailed = false
     }
 
     fun changeVoiceThreshold(db: Float) {
-        if (voiceThreshold != db) {
-            endTalk()
-            voiceThreshold = db
+        val value = db.validThreshold()
+        if (voiceThreshold != value) {
+            audio?.changeThreshold(value)
+            voiceThreshold = value
+            capturePreferences.threshold = value
         }
+    }
+
+    internal fun captureProfiles() = capturePreferences.profiles()
+
+    internal fun saveCaptureProfile(name: String) =
+        capturePreferences.save(CaptureProfile(name, transmissionMode, voiceThreshold))
+
+    internal fun deleteCaptureProfile(name: String) = capturePreferences.delete(name)
+
+    internal fun applyCaptureProfile(profile: CaptureProfile) {
+        endTalk()
+        changeTransmissionMode(profile.mode)
+        changeVoiceThreshold(profile.threshold)
+    }
+
+    fun startCalibration() {
+        if (!canCalibrate || calibrationJob?.isCompleted == false) return
+        endTalk()
+        calibrating = true
+        calibrationFailed = false
+        calibrationJob = viewModelScope.launch {
+            val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
+            val needsMode = !active || outputMuted
+            val previous = manager.mode
+            try {
+                testCapture?.join()
+                audio?.awaitCaptureStopped()
+                if (needsMode) manager.mode = AudioManager.MODE_IN_COMMUNICATION
+                val levels = mutableListOf<Float>()
+                withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(3_000) {
+                        captureCommunicationAudio({ echoCancellation = it }) { samples ->
+                            val level = levelDbfs(rms(samples))
+                            if (levels.size < 150) {
+                                levels.add(level)
+                                if (levels.size % 4 == 0) viewModelScope.launch {
+                                    if (calibrating) captureLevel = level
+                                }
+                            }
+                        }
+                    }
+                }
+                val threshold = calibratedThreshold(levels)
+                calibrationFailed = threshold == null
+                if (threshold != null) changeVoiceThreshold(threshold)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                calibrationFailed = true
+            } finally {
+                if (needsMode && manager.mode == AudioManager.MODE_IN_COMMUNICATION) manager.mode = previous
+                calibrating = false
+                captureLevel = -100f
+                echoCancellation = EchoCancellation.IDLE
+            }
+        }
+    }
+
+    fun cancelCalibration() {
+        calibrationJob?.cancel()
     }
 
     fun toggleWhisperTarget(channel: ULong?, memberUid: String?, name: String) {
@@ -721,6 +829,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun beginTalk(whisper: Boolean = false) {
+        if (calibrating) return
         if (!visible || snapshot?.reconnecting != false || snapshot?.currentChannel == null) return
         val targets = if (whisper && (whisperChannels.isNotEmpty() || whisperMembers.isNotEmpty())) {
             uniffi.opents_core.WhisperTargets(whisperChannels.keys.toList(), whisperMembers.keys.toList())
@@ -728,10 +837,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (whisper && targets == null) return
         val useGate = targets == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
         val gate = if (useGate) VoiceActivity(voiceThreshold) else null
-        sharingMicrophone = audio?.talk(targets, gate) == true
+        sharingMicrophone = audio?.talk(targets, gate) { captureLevel = it } == true
     }
 
     fun endTalk() {
+        captureLevel = -100f
         audio?.stopTalking()
         sharingMicrophone = false
     }
