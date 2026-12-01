@@ -18,4 +18,5 @@
     <string name="tree_priority_speaker">Priority speaker</string>
     <string name="tree_talk_requested">Talk power requested</string>
     <string name="tree_talk_granted">Talk power granted</string>
+    <string name="connection_detail">Details</string>
 </resources>

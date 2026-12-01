@@ -31,6 +31,7 @@ internal fun HomeIcon(icon: Int, description: String? = null) {
 internal fun ConnectionLanding(
     model: ConnectionModel,
     formTitle: Int,
+    tabs: @Composable () -> Unit,
     newConnection: () -> Unit,
     editFailedConnection: () -> Unit,
     newTab: () -> Unit,
@@ -80,7 +81,8 @@ internal fun ConnectionLanding(
             }
             Row(Modifier.fillMaxSize()) {
                 if (wide || model.bookmarks.isNotEmpty()) {
-                    Column(if (wide) Modifier.width(304.dp) else Modifier.fillMaxWidth()) {
+                    Column(if (wide) Modifier.fillMaxWidth(0.37f) else Modifier.fillMaxWidth()) {
+                        if (wide) tabs()
                         Text(stringResource(R.string.bookmarks), Modifier.padding(start = 24.dp, top = 18.dp, bottom = 12.dp),
                             style = MaterialTheme.typography.titleMedium)
                         if (model.bookmarks.isEmpty()) Text(stringResource(R.string.empty_bookmarks),
@@ -91,7 +93,17 @@ internal fun ConnectionLanding(
                 }
                 if (wide || model.bookmarks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (wide && editing) {
+                        val failure = model.connectionFailure
+                        if (wide && failure != null) {
+                            Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(stringResource(failure.title), style = MaterialTheme.typography.headlineSmall)
+                                FailureDescription(model.connectingAddress, failure)
+                                if (failure.canRetry) Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
+                                TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
+                                TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
+                            }
+                        } else if (wide && editing) {
                             Column(Modifier.widthIn(max = 500.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -139,22 +151,22 @@ internal fun ConnectionLanding(
                 }
             }
         }
-    }
-    model.connectionFailure?.let { failure ->
-        AlertDialog(
-            onDismissRequest = model::cancelConnectionFailure,
-            title = { Text(stringResource(failure.title)) },
-            text = { Text(stringResource(failure.advice)) },
-            confirmButton = {
-                if (failure.canRetry) {
-                    Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
-                TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
-            },
-        )
+        if (!wide) model.connectionFailure?.let { failure ->
+            AlertDialog(
+                onDismissRequest = model::cancelConnectionFailure,
+                title = { Text(stringResource(failure.title)) },
+                text = { FailureDescription(model.connectingAddress, failure) },
+                confirmButton = {
+                    if (failure.canRetry) {
+                        Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
+                    TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
+                },
+            )
+        }
     }
 }
 
@@ -209,5 +221,14 @@ private fun BookmarkList(model: ConnectionModel, edit: (Bookmark) -> Unit) {
                     Text(stringResource(R.string.remove))
                 }
             }, dismissButton = { TextButton(onClick = { removal = null }) { Text(stringResource(R.string.cancel)) } })
+    }
+}
+
+
+@Composable
+private fun FailureDescription(address: String, failure: ConnectionFailure) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (address.isNotBlank()) Text(address, style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(failure.advice))
     }
 }

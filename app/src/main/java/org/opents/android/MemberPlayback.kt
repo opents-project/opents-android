@@ -24,6 +24,7 @@ import uniffi.opents_core.SpeakerSpatialPosition
 internal fun MemberPlayback(
     model: ConnectionModel,
     member: RoomMember,
+    inline: Boolean = false,
     onChat: ((RoomMember) -> Unit)? = null,
     onWriteOffline: (OfflineMessageRecipient) -> Unit,
     onClose: () -> Unit,
@@ -81,10 +82,7 @@ internal fun MemberPlayback(
 
     val uid = member.uid
     val sameChannel = uid != null && member.databaseId != 0uL && currentMember(requireCurrentChannel = true) != null
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    ServerDetails(inline, onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(
                 Modifier.fillMaxWidth(),

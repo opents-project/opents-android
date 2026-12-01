@@ -541,7 +541,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private class ConnectionAttempt(val login: Login, val privilegeKey: String)
 
     private var attemptedConnection: ConnectionAttempt? = null
-    internal val connectingAddress: String get() = attemptedConnection?.login?.address.orEmpty().substringBefore('?')
+    internal val connectingAddress: String get() = attemptedConnection?.login?.address.orEmpty()
+        .substringBefore('?').substringBefore('#').substringAfter("://").substringBefore('/').substringAfterLast('@')
 
     internal fun cancelConnectionFailure() {
         if (active) return

@@ -93,6 +93,14 @@ private enum class ServerPanel { PROFILE, INBOX }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OpenTS(hub: ConnectionHub) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        OpenTSContent(hub, wide = maxWidth >= 740.dp)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OpenTSContent(hub: ConnectionHub, wide: Boolean) {
     val selected = hub.selected
     val model = selected.model
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -118,6 +126,26 @@ private fun OpenTS(hub: ConnectionHub) {
     val snackbar = remember(selected.id) { SnackbarHostState() }
     LaunchedEffect(selected.id, model.error, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
+    }
+    val tabs: @Composable () -> Unit = {
+        if (hub.tabs.size > 1) {
+            val insets = if (!wide && !model.active) Modifier.statusBarsPadding() else Modifier
+            Row(insets.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                hub.tabs.forEach { tab ->
+                    val label = tab.model.snapshot?.server?.takeIf { it.isNotBlank() }
+                        ?: tab.model.login.address.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.connection_tab, hub.tabs.indexOf(tab) + 1)
+                    FilterChip(selected = tab.id == selected.id, onClick = { hub.select(tab.id) }, label = {
+                        Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }, modifier = Modifier.widthIn(max = 188.dp))
+                }
+                TextButton(onClick = {
+                    hub.closeSelected()
+                    tabState.removeState(selected.id)
+                }) { Text(stringResource(R.string.close_tab)) }
+            }
+        }
     }
     Scaffold(
         modifier = Modifier.imePadding(),
@@ -147,31 +175,14 @@ private fun OpenTS(hub: ConnectionHub) {
                         }
                     },
                 )
-                if (hub.tabs.size > 1) {
-                    val insets = if (model.active) Modifier else Modifier.statusBarsPadding()
-                    Row(insets.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        hub.tabs.forEach { tab ->
-                            val label = tab.model.snapshot?.server?.takeIf { it.isNotBlank() }
-                                ?: tab.model.login.address.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.connection_tab, hub.tabs.indexOf(tab) + 1)
-                            FilterChip(selected = tab.id == selected.id, onClick = { hub.select(tab.id) }, label = {
-                                Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }, modifier = Modifier.widthIn(max = 188.dp))
-                        }
-                        TextButton(onClick = {
-                            hub.closeSelected()
-                            tabState.removeState(selected.id)
-                        }) { Text(stringResource(R.string.close_tab)) }
-                    }
-                }
+                if (!wide) tabs()
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
-                if (model.active) Connected(model, requestedPanel, { requestedPanel = null }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add)
+                if (model.active) Connected(model, wide, tabs, requestedPanel, { requestedPanel = null }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add, tabs)
             }
         }
     }
@@ -188,7 +199,7 @@ private fun OpenTS(hub: ConnectionHub) {
 }
 
 @Composable
-private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: () -> Unit, newTab: () -> Unit) {
+private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: () -> Unit, newTab: () -> Unit, tabs: @Composable () -> Unit) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
     var bookmarkIndex by rememberSaveable { mutableIntStateOf(-1) }
@@ -215,7 +226,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
         model.showConnectionForm = true
     }
     ConnectionLanding(model, formTitle = if (bookmarkIndex >= 0) R.string.edit_bookmark else R.string.new_connection,
-        newConnection = ::newConnection, newTab = newTab,
+        newConnection = ::newConnection, newTab = newTab, tabs = tabs,
         editFailedConnection = {
             bookmarkIndex = -1
             bookmarkName = ""
@@ -391,28 +402,43 @@ private fun IdentityPicker(model: ConnectionModel) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun Connected(model: ConnectionModel, panel: ServerPanel?, onPanelOpened: () -> Unit, contacts: () -> Unit) {
+private fun Connected(model: ConnectionModel, wide: Boolean, tabs: @Composable () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, contacts: () -> Unit) {
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
         BackHandler(onBack = model::disconnect)
-        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        Row(Modifier.fillMaxSize()) {
+            if (wide) {
+                Column(Modifier.fillMaxWidth(0.37f)) { tabs() }
+                VerticalDivider()
+            }
+            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-            CircularProgressIndicator()
-            Text(model.connectingAddress, style = MaterialTheme.typography.titleLarge)
-            Text(if (state?.reconnecting == true) stringResource(R.string.reconnecting) else stringResource(R.string.connecting))
-            TextButton(onClick = model::disconnect) { Text(stringResource(R.string.cancel)) }
+                CircularProgressIndicator()
+                Text(model.connectingAddress, style = MaterialTheme.typography.titleLarge)
+                Text(if (state?.reconnecting == true) stringResource(R.string.reconnecting) else stringResource(R.string.connecting))
+                TextButton(onClick = model::disconnect) { Text(stringResource(R.string.cancel)) }
+            }
         }
         return
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var locateRequest by rememberSaveable { mutableIntStateOf(0) }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration) { mutableStateOf<String?>(null) }
     var chatSelection by rememberSaveable(state.serverKey, state.identityUid) { mutableStateOf<String?>(null) }
     var files by remember(state.audioGeneration, state.reconnecting) {
         mutableStateOf<Pair<Room, String>?>(null)
     }
     var channelEdit by remember(state.audioGeneration, state.reconnecting) { mutableStateOf<ChannelEditorTarget?>(null) }
-    var playbackMember by remember(state.audioGeneration, state.reconnecting) { mutableStateOf<uniffi.opents_core.RoomMember?>(null) }
+    var memberKey by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration, state.reconnecting) {
+        mutableStateOf<String?>(null)
+    }
+    fun memberKeyOf(member: uniffi.opents_core.RoomMember) = "${member.clientId}:${member.databaseId}:${member.uid.orEmpty()}"
+    val member = memberKey?.let { key -> state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }.firstOrNull { memberKeyOf(it) == key } }
+    val room = state.rooms.firstOrNull { it.id.toString() == selected }
+    LaunchedEffect(memberKey, member == null, selected, room == null) {
+        if (member == null) memberKey = null
+        if (room == null) selected = null
+    }
     val context = LocalContext.current
     var showNotificationSettings by rememberSaveable { mutableStateOf(false) }
     var confirmClearWhispers by remember { mutableStateOf(false) }
@@ -438,63 +464,117 @@ private fun Connected(model: ConnectionModel, panel: ServerPanel?, onPanelOpened
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
     var awayReason by rememberSaveable { mutableStateOf("") }
+    val tree: @Composable () -> Unit = {
+        ChannelBrowser(model, state, locateRequest,
+            openChannel = { memberKey = null; selected = it.id.toString(); tab = 0 },
+            openMember = { selected = null; memberKey = memberKeyOf(it); tab = 0 },
+            createChannel = { channelEdit = ChannelEditorTarget(null, ChannelEditorAction.CREATE) },
+        )
+    }
+    val detail: @Composable () -> Unit = {
+        val currentMember = member
+        val displayedRoom = room ?: if (wide) state.rooms.firstOrNull { it.id == state.currentChannel } else null
+        if (currentMember != null) key(memberKey) {
+            MemberPlayback(model, currentMember, inline = wide, onChat = { recipient ->
+                val uid = recipient.uid ?: return@MemberPlayback
+                val destination = ChatScope.Direct(recipient.clientId, uid).draftKey()
+                model.nameChat(destination, recipient.name)
+                chatSelection = destination
+                memberKey = null
+                tab = 1
+            }, onWriteOffline = { recipient ->
+                memberKey = null
+                offlineRecipient = recipient
+            }) { memberKey = null }
+        } else if (displayedRoom != null) {
+            ChannelDialog(
+                model = model,
+                inline = wide,
+                room = displayedRoom,
+                online = !state.reconnecting,
+                joined = displayedRoom.id == state.currentChannel,
+                close = { selected = null },
+                details = { member -> memberKey = memberKeyOf(member); if (!wide) selected = null },
+                join = { model.join(displayedRoom.id, it) },
+                edit = { action ->
+                    channelEdit = ChannelEditorTarget(displayedRoom, action)
+                    if (!wide) selected = null
+                },
+                subscription = { model.setSubscription(displayedRoom, it) },
+                share = serverInviteUrl(model.login.address, displayedRoom.id)?.let { invite -> { shareInvite(context, invite) } },
+                files = { password ->
+                    files = displayedRoom to password
+                    if (!wide) selected = null
+                },
+            )
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         if (state.reconnecting) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.reconnecting), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
-            listOf(R.string.channels, R.string.chat, R.string.whispers).forEachIndexed { index, label ->
-                Tab(selected = index == tab, onClick = { tab = index }, text = {
-                    val unread = if (index == 1) model.chatUnreadCount else 0
-                    Text(if (unread == 0) stringResource(label) else stringResource(R.string.chat_unread_label, stringResource(label), unread))
-                })
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            if (wide) {
+                Column(Modifier.fillMaxWidth(0.37f).fillMaxHeight()) {
+                    tabs()
+                    tree()
+                }
+                VerticalDivider()
             }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                0 -> ChannelBrowser(model, state, locateRequest,
-                    openChannel = { selected = it.id.toString() },
-                    openMember = { playbackMember = it },
-                    createChannel = { channelEdit = ChannelEditorTarget(null, ChannelEditorAction.CREATE) })
-                1 -> ChatScreen(model, state, chatSelection) { chatSelection = it }
-                2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                    item {
-                        TextButton(onClick = model::toggleWhispersBlocked) {
-                            Text(if (model.whispersBlocked) stringResource(R.string.allow_whispers) else stringResource(R.string.block_whispers))
-                        }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
+                    listOf(if (wide) R.string.connection_detail else R.string.channels, R.string.chat, R.string.whispers).forEachIndexed { index, label ->
+                        Tab(selected = index == tab, onClick = { tab = index }, text = {
+                            val unread = if (index == 1) model.chatUnreadCount else 0
+                            Text(if (unread == 0) stringResource(label) else stringResource(R.string.chat_unread_label, stringResource(label), unread))
+                        })
                     }
-                    if (model.whispers.isNotEmpty()) item {
-                        TextButton(onClick = { confirmClearWhispers = true }) {
-                            Text(stringResource(R.string.clear_whisper_history))
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (tab) {
+                        0 -> if (wide) detail() else tree()
+                        1 -> ChatScreen(model, state, chatSelection) { chatSelection = it }
+                        2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                            item {
+                                TextButton(onClick = model::toggleWhispersBlocked) {
+                                    Text(if (model.whispersBlocked) stringResource(R.string.allow_whispers) else stringResource(R.string.block_whispers))
+                                }
+                            }
+                            if (model.whispers.isNotEmpty()) item {
+                                TextButton(onClick = { confirmClearWhispers = true }) {
+                                    Text(stringResource(R.string.clear_whisper_history))
+                                }
+                            }
+                            if (model.whispers.isEmpty()) item { Text(stringResource(R.string.no_whispers)) }
+                            items(model.whispers.asReversed()) { event ->
+                                ListItem(
+                                    headlineContent = { Text(if (event.outgoing) stringResource(R.string.sent_whisper) else stringResource(R.string.received_whisper)) },
+                                    supportingContent = {
+                                        Column {
+                                            if (event.members.isNotEmpty()) Text(event.members.joinToString())
+                                            if (event.channels.isNotEmpty()) Text(event.channels.joinToString())
+                                        }
+                                    },
+                                    overlineContent = {
+                                        val time = remember(event.timestampMs) {
+                                            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                                                .format(java.util.Date(event.timestampMs.toLong()))
+                                        }
+                                        Text(time)
+                                    },
+                                )
+                            }
                         }
-                    }
-                    if (model.whispers.isEmpty()) item { Text(stringResource(R.string.no_whispers)) }
-                    items(model.whispers.asReversed()) { event ->
-                        ListItem(
-                            headlineContent = { Text(if (event.outgoing) stringResource(R.string.sent_whisper) else stringResource(R.string.received_whisper)) },
-                            supportingContent = {
-                                Column {
-                                    if (event.members.isNotEmpty()) Text(event.members.joinToString())
-                                    if (event.channels.isNotEmpty()) Text(event.channels.joinToString())
-                                }
-                            },
-                            overlineContent = {
-                                val time = remember(event.timestampMs) {
-                                    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-                                        .format(java.util.Date(event.timestampMs.toLong()))
-                                }
-                                Text(time)
-                            },
-                        )
                     }
                 }
             }
         }
+        if (!wide && tab == 0 && (member != null || room != null)) detail()
         ConnectedVoiceBar(
             model = model,
             snapshot = state,
-            locateChannel = { tab = 0; locateRequest++ },
+            locateChannel = { tab = 0; selected = null; memberKey = null; locateRequest++ },
             showCaptureSettings = { showAudioSettings = true },
             showRecordings = { showRecordings = true },
             showDiagnostics = { showAudioDiagnostics = true },
@@ -507,22 +587,6 @@ private fun Connected(model: ConnectionModel, panel: ServerPanel?, onPanelOpened
             ChannelFiles("${room.name} files", server, state.identityUid, room.id,
                 { model.channelFiles(room.id, password) }) { files = null }
         }
-    }
-    playbackMember?.let { selectedMember ->
-        val latest = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
-            .firstOrNull { it.clientId == selectedMember.clientId && it.databaseId == selectedMember.databaseId && it.uid == selectedMember.uid }
-        if (latest != null) MemberPlayback(model, latest, onChat = { member ->
-            val uid = member.uid ?: return@MemberPlayback
-            val destination = ChatScope.Direct(member.clientId, uid).draftKey()
-            model.nameChat(destination, member.name)
-            chatSelection = destination
-            playbackMember = null
-            tab = 1
-        }, onWriteOffline = { recipient ->
-            playbackMember = null
-            offlineRecipient = recipient
-        }) { playbackMember = null }
-        else LaunchedEffect(selectedMember) { playbackMember = null }
     }
     if (confirmClearWhispers) AlertDialog(
         onDismissRequest = { confirmClearWhispers = false },
@@ -636,30 +700,14 @@ private fun Connected(model: ConnectionModel, panel: ServerPanel?, onPanelOpened
             confirmButton = { TextButton(onClick = { showProfile = false }) { Text(stringResource(R.string.close)) } },
         )
     }
-    state.rooms.firstOrNull { it.id.toString() == selected }?.let { room ->
-        ChannelDialog(
-            model = model,
-            room = room,
-            online = !state.reconnecting,
-            joined = room.id == state.currentChannel,
-            close = { selected = null },
-            details = { member -> playbackMember = member; selected = null },
-            join = { model.join(room.id, it) },
-            edit = { action -> channelEdit = ChannelEditorTarget(room, action); selected = null },
-            subscription = { model.setSubscription(room, it) },
-            share = serverInviteUrl(model.login.address, room.id)?.let { invite -> { shareInvite(context, invite) } },
-            files = { password ->
-                files = room to password
-                selected = null
-            },
-        )
-    }
+
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ChannelDialog(
     model: ConnectionModel,
+    inline: Boolean,
     room: Room,
     online: Boolean,
     joined: Boolean,
@@ -678,10 +726,7 @@ private fun ChannelDialog(
     val coroutine = rememberCoroutineScope()
     val joinFailure = stringResource(R.string.channel_join_failed)
 
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    ServerDetails(inline, close) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -720,7 +765,7 @@ private fun ChannelDialog(
                     }
                 }
             }
-            TextButton(onClick = close) { Text(stringResource(R.string.close)) }
+            if (!inline) TextButton(onClick = close) { Text(stringResource(R.string.close)) }
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
