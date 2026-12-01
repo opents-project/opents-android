@@ -202,7 +202,8 @@ private fun OpenTSContent(hub: ConnectionHub, wide: Boolean) {
 private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: () -> Unit, newTab: () -> Unit, tabs: @Composable () -> Unit) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
-    var bookmarkIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var bookmarkId by rememberSaveable { mutableStateOf<String?>(null) }
+    var managingBookmarks by rememberSaveable { mutableStateOf(false) }
     var bookmarkName by rememberSaveable { mutableStateOf("") }
     var bookmarkFolder by rememberSaveable { mutableStateOf("") }
     var editingBookmark by rememberSaveable { mutableStateOf(false) }
@@ -219,16 +220,24 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
         uri?.let { model.exportIdentity(it, exportIdentityUid) }
     }
     fun newConnection() {
-        bookmarkIndex = -1
+        bookmarkId = null
         bookmarkName = ""
         bookmarkFolder = ""
         advanced = false
         model.showConnectionForm = true
     }
-    ConnectionLanding(model, formTitle = if (bookmarkIndex >= 0) R.string.edit_bookmark else R.string.new_connection,
+    val editBookmark: (Bookmark) -> Unit = { bookmark ->
+        bookmarkId = bookmark.id
+        bookmarkName = bookmark.name
+        bookmarkFolder = bookmark.folder
+        model.login = bookmark.login
+        model.showConnectionForm = true
+    }
+    ConnectionLanding(model, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
         newConnection = ::newConnection, newTab = newTab, tabs = tabs,
+        manageBookmarks = { managingBookmarks = true; model.showConnectionForm = false },
         editFailedConnection = {
-            bookmarkIndex = -1
+            bookmarkId = null
             bookmarkName = ""
             bookmarkFolder = ""
             advanced = true
@@ -240,13 +249,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             R.string.channel_sounds to { showSounds = true }, R.string.notifications to { showNotifications = true },
             R.string.updates to updates,
         ),
-        edit = { bookmark ->
-            bookmarkIndex = model.bookmarks.indexOf(bookmark)
-            bookmarkName = bookmark.name
-            bookmarkFolder = bookmark.folder
-            model.login = bookmark.login
-            model.showConnectionForm = true
-        },
+        edit = editBookmark,
     ) {
         Field(stringResource(R.string.address), login.address) { model.login = login.copy(address = it) }
         Field(stringResource(R.string.nickname), login.nickname) { model.login = login.copy(nickname = it) }
@@ -267,10 +270,10 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
         }
         TextButton(onClick = { editingBookmark = true }, enabled = login.address.isNotBlank(),
             modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(stringResource(if (bookmarkIndex < 0) R.string.save_bookmark else R.string.edit_bookmark))
+            Text(stringResource(if (bookmarkId == null) R.string.save_bookmark else R.string.edit_bookmark))
         }
-        if (bookmarkIndex >= 0) TextButton(onClick = {
-            bookmarkIndex = -1
+        if (bookmarkId != null) TextButton(onClick = {
+            bookmarkId = null
             bookmarkName = ""
             bookmarkFolder = ""
             editingBookmark = true
@@ -341,6 +344,14 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             dismissButton = { TextButton(onClick = { showIdentities = false }) { Text(stringResource(R.string.close)) } },
         )
     }
+    if (managingBookmarks && !model.showConnectionForm) {
+        BookmarkManagement(
+            model = model,
+            close = { managingBookmarks = false },
+            add = { model.login = Login(); newConnection() },
+            edit = editBookmark,
+        )
+    }
     if (editingBookmark) {
         AlertDialog(
             onDismissRequest = { editingBookmark = false },
@@ -353,14 +364,12 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             },
             confirmButton = {
                 TextButton(enabled = bookmarkName.isNotBlank(), onClick = {
-                    val entries = model.bookmarks.toMutableList()
                     val bookmark = Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim())
-                    if (bookmarkIndex in entries.indices) entries[bookmarkIndex] = bookmark
-                    else entries.add(bookmark)
-                    model.saveBookmarks(entries)
+                    val existingId = bookmarkId
+                    model.updateBookmarks { it.save(bookmark, existingId) }
                     model.showConnectionForm = false
                     editingBookmark = false
-                    bookmarkIndex = -1
+                    bookmarkId = null
                     bookmarkName = ""
                     bookmarkFolder = ""
                 }) { Text(stringResource(R.string.save)) }

@@ -1,0 +1,15 @@
+<resources>
+    <string name="manage_bookmarks">管理书签</string>
+    <string name="bookmarks_back">返回连接</string>
+    <string name="bookmark_new_folder">新建文件夹</string>
+    <string name="bookmark_folder_options">文件夹选项</string>
+    <string name="bookmark_rename_folder">重命名文件夹</string>
+    <string name="bookmark_duplicate_folder">已存在同名文件夹。</string>
+    <string name="bookmark_remove_folder">移除文件夹？</string>
+    <string name="bookmark_remove_folder_message">移除“%1$s”？其中的书签将移动到主列表。</string>
+    <string name="bookmark_expanded">已展开</string>
+    <string name="bookmark_collapsed">已折叠</string>
+    <string name="bookmark_empty_folder">空文件夹</string>
+    <string name="bookmark_move_up">上移</string>
+    <string name="bookmark_move_down">下移</string>
+</resources>

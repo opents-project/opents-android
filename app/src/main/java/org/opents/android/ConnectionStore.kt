@@ -9,6 +9,7 @@ import org.json.JSONObject
 import uniffi.opents_core.generateIdentity
 import uniffi.opents_core.storedIdentityUid
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -23,7 +24,12 @@ data class Login(
     val identityUid: String? = null,
 )
 
-data class Bookmark(val name: String, val login: Login, val folder: String = "")
+data class Bookmark(
+    val name: String,
+    val login: Login,
+    val folder: String = "",
+    val id: String = UUID.randomUUID().toString(),
+)
 
 internal class UnavailableIdentityException : IllegalStateException()
 
@@ -168,9 +174,10 @@ class ConnectionStore private constructor(context: Context) {
         preferences.edit().putBoolean("blockWhispers", blocked).apply()
     }
 
-    fun bookmarks(): List<Bookmark> {
+    @Synchronized
+    internal fun bookmarkLibrary(): BookmarkLibrary {
         val entries = JSONArray(preferences.getString("bookmarks", "[]"))
-        return List(entries.length()) { index ->
+        val bookmarks = List(entries.length()) { index ->
             val entry = entries.getJSONObject(index)
             Bookmark(
                 entry.getString("name"),
@@ -183,16 +190,34 @@ class ConnectionStore private constructor(context: Context) {
                     identityUid = entry.bookmarkIdentityUid(),
                 ),
                 folder = entry.optString("folder"),
+                id = entry.optString("id").ifBlank { "legacy:$index" },
             )
         }
+        fun strings(key: String): List<String> {
+            val array = JSONArray(preferences.getString(key, "[]"))
+            return List(array.length()) { array.getString(it) }
+        }
+        val folders = (strings("bookmarkFolders") + bookmarks.map { it.folder }.filter(String::isNotBlank)).distinct()
+        val storedOrder = preferences.contains("bookmarkRootOrder")
+        return BookmarkLibrary(
+            bookmarks, if (storedOrder) folders else folders.sorted(),
+            strings("bookmarkRootOrder").takeIf { storedOrder } ?: (
+                bookmarks.filter { it.folder.isBlank() }.map { BookmarkRow.Server(it).key } +
+                    folders.sorted().map { BookmarkRow.Folder(it).key }
+            ),
+        )
     }
 
     @Synchronized
-    fun saveBookmarks(bookmarks: List<Bookmark>) {
+    internal fun updateBookmarks(edit: (BookmarkLibrary) -> BookmarkLibrary): BookmarkLibrary {
+        val previous = bookmarkLibrary()
+        val updated = edit(previous)
+        if (previous == updated) return previous
         val entries = JSONArray()
-        bookmarks.forEach { (name, login, folder) ->
+        updated.bookmarks.forEach { (name, login, folder, id) ->
             entries.put(JSONObject().apply {
                 put("name", name)
+                put("id", id)
                 if (folder.isNotBlank()) put("folder", folder)
                 put("address", login.address)
                 put("nickname", login.nickname)
@@ -202,7 +227,12 @@ class ConnectionStore private constructor(context: Context) {
                 if (login.channelPassword.isNotEmpty()) put("channelPassword", encrypt(login.channelPassword))
             })
         }
-        check(preferences.edit().putString("bookmarks", entries.toString()).commit())
+        check(preferences.edit()
+            .putString("bookmarks", entries.toString())
+            .putString("bookmarkFolders", JSONArray(updated.folders).toString())
+            .putString("bookmarkRootOrder", JSONArray(updated.root.map { it.key }).toString())
+            .commit())
+        return updated
     }
 
     private fun key(): SecretKey {

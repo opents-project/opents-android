@@ -78,8 +78,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var readingChat: String? = null
     private val sends = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     var login by mutableStateOf(Login())
-    var bookmarks by mutableStateOf(emptyList<Bookmark>())
+    internal var bookmarkLibrary by mutableStateOf(BookmarkLibrary())
         private set
+    val bookmarks: List<Bookmark> get() = bookmarkLibrary.bookmarks
     var active by mutableStateOf(false)
         private set
     var snapshot by mutableStateOf<Snapshot?>(null)
@@ -146,12 +147,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             report {
                 withContext(Dispatchers.IO) {
-                    val storedBookmarks = store.bookmarks()
+                    val storedBookmarks = store.bookmarkLibrary()
                     val storedBlocks = store.blockedUids()
                     val storedFriends = store.friends()
                     val storedWhisperPreference = store.whispersBlocked()
                     withContext(Dispatchers.Main.immediate) {
-                        bookmarks = storedBookmarks
+                        bookmarkLibrary = storedBookmarks
                         blockedUids = storedBlocks
                         friends = storedFriends
                         whispersBlocked = storedWhisperPreference
@@ -526,11 +527,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun saveBookmarks(entries: List<Bookmark>) {
+    internal fun updateBookmarks(edit: (BookmarkLibrary) -> BookmarkLibrary) {
         viewModelScope.launch {
             report {
-                withContext(Dispatchers.IO) { store.saveBookmarks(entries) }
-                bookmarks = entries
+                bookmarkLibrary = withContext(Dispatchers.IO) { store.updateBookmarks(edit) }
             }
         }
     }

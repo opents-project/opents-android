@@ -1,0 +1,15 @@
+<resources>
+    <string name="manage_bookmarks">Manage bookmarks</string>
+    <string name="bookmarks_back">Back to connections</string>
+    <string name="bookmark_new_folder">New folder</string>
+    <string name="bookmark_folder_options">Folder options</string>
+    <string name="bookmark_rename_folder">Rename folder</string>
+    <string name="bookmark_duplicate_folder">A folder already has this name.</string>
+    <string name="bookmark_remove_folder">Remove folder?</string>
+    <string name="bookmark_remove_folder_message">Remove “%1$s”? Its bookmarks will move to the main list.</string>
+    <string name="bookmark_expanded">Expanded</string>
+    <string name="bookmark_collapsed">Collapsed</string>
+    <string name="bookmark_empty_folder">Empty folder</string>
+    <string name="bookmark_move_up">Move up</string>
+    <string name="bookmark_move_down">Move down</string>
+</resources>

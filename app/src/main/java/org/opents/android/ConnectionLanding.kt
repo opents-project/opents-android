@@ -35,6 +35,7 @@ internal fun ConnectionLanding(
     newConnection: () -> Unit,
     editFailedConnection: () -> Unit,
     newTab: () -> Unit,
+    manageBookmarks: () -> Unit,
     tools: List<Pair<Int, () -> Unit>>,
     edit: (Bookmark) -> Unit,
     form: @Composable ColumnScope.() -> Unit,
@@ -55,7 +56,7 @@ internal fun ConnectionLanding(
                     }
                 },
                 actions = {
-                    if (!wide && model.bookmarks.isNotEmpty()) IconButton(onClick = newConnection) {
+                    if (!wide && model.bookmarkLibrary.root.isNotEmpty()) IconButton(onClick = newConnection) {
                         HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                     }
                     Box {
@@ -65,6 +66,8 @@ internal fun ConnectionLanding(
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.home_new_tab)) },
                                 onClick = { menu = false; newTab() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.manage_bookmarks)) },
+                                onClick = { menu = false; manageBookmarks() })
                             HorizontalDivider()
                             tools.forEach { (label, open) ->
                                 DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; open() })
@@ -80,18 +83,22 @@ internal fun ConnectionLanding(
                 }
             }
             Row(Modifier.fillMaxSize()) {
-                if (wide || model.bookmarks.isNotEmpty()) {
+                if (wide || model.bookmarkLibrary.root.isNotEmpty()) {
                     Column(if (wide) Modifier.fillMaxWidth(0.37f) else Modifier.fillMaxWidth()) {
                         if (wide) tabs()
-                        Text(stringResource(R.string.bookmarks), Modifier.padding(start = 24.dp, top = 18.dp, bottom = 12.dp),
-                            style = MaterialTheme.typography.titleMedium)
-                        if (model.bookmarks.isEmpty()) Text(stringResource(R.string.empty_bookmarks),
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.bookmarks), Modifier.padding(start = 8.dp),
+                                style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = manageBookmarks) { Text(stringResource(R.string.manage_bookmarks)) }
+                        }
+                        if (model.bookmarkLibrary.root.isEmpty()) Text(stringResource(R.string.empty_bookmarks),
                             Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         BookmarkList(model, edit)
                     }
                     if (wide) VerticalDivider()
                 }
-                if (wide || model.bookmarks.isEmpty()) {
+                if (wide || model.bookmarkLibrary.root.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val failure = model.connectionFailure
                         if (wide && failure != null) {
@@ -172,56 +179,44 @@ internal fun ConnectionLanding(
 
 @Composable
 private fun BookmarkList(model: ConnectionModel, edit: (Bookmark) -> Unit) {
-    var removal by remember { mutableStateOf<Bookmark?>(null) }
+    val expanded = remember { mutableStateMapOf<String, Boolean>() }
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        model.bookmarks.groupBy { it.folder }.toSortedMap().forEach { (folder, entries) ->
-            if (folder.isNotEmpty()) item {
-                Text(folder, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(entries) { bookmark ->
-                var menu by remember(bookmark) { mutableStateOf(false) }
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                    modifier = Modifier.clip(MaterialTheme.shapes.large).clickable {
-                        model.login = bookmark.login
-                        val nickname = parseServerInvite(bookmark.login.address)?.login?.nickname
-                        if (bookmark.login.nickname.isBlank() && nickname.isNullOrBlank()) edit(bookmark)
-                        else model.connect()
-                    },
-                    headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = {
-                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { HomeIcon(R.drawable.ic_home_server) }
-                        }
-                    },
-                    trailingContent = {
-                        Box {
-                            IconButton(onClick = { menu = true }) {
-                                HomeIcon(R.drawable.ic_home_more, stringResource(R.string.home_bookmark_options))
-                            }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.edit_bookmark)) },
-                                    onClick = { menu = false; edit(bookmark) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.remove)) },
-                                    onClick = { menu = false; removal = bookmark })
-                            }
-                        }
-                    },
-                )
+        model.bookmarkLibrary.root.forEach { row ->
+            when (row) {
+                is BookmarkRow.Server -> item(row.key) { ConnectBookmark(model, row.bookmark, edit) }
+                is BookmarkRow.Folder -> {
+                    val open = expanded[row.name] ?: true
+                    item(row.key) { BookmarkFolderRow(row.name, open, { expanded[row.name] = !open }) }
+                    if (open) {
+                        val members = model.bookmarkLibrary.members(row.name)
+                        if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkFolder() }
+                        items(members, key = { it.id }) { ConnectBookmark(model, it, edit, nested = true) }
+                    }
+                }
             }
         }
     }
-    removal?.let { bookmark ->
-        AlertDialog(onDismissRequest = { removal = null }, title = { Text(stringResource(R.string.home_remove_bookmark)) },
-            text = { Text(bookmark.name) }, confirmButton = {
-                TextButton(onClick = { model.saveBookmarks(model.bookmarks.toMutableList().apply { remove(bookmark) }); removal = null }) {
-                    Text(stringResource(R.string.remove))
-                }
-            }, dismissButton = { TextButton(onClick = { removal = null }) { Text(stringResource(R.string.cancel)) } })
-    }
+}
+
+@Composable
+private fun ConnectBookmark(model: ConnectionModel, bookmark: Bookmark, edit: (Bookmark) -> Unit, nested: Boolean = false) {
+    ListItem(
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clip(MaterialTheme.shapes.large).clickable {
+            model.login = bookmark.login
+            val nickname = parseServerInvite(bookmark.login.address)?.login?.nickname
+            if (bookmark.login.nickname.isBlank() && nickname.isNullOrBlank()) edit(bookmark)
+            else model.connect()
+        },
+        headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { HomeIcon(R.drawable.ic_home_server) }
+            }
+        },
+    )
 }
 
 
