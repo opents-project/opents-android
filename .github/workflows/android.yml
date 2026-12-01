@@ -9,6 +9,17 @@ on:
         description: Build and verify an APK with the OpenTS distribution certificate
         type: boolean
         default: false
+      update_channel:
+        description: Prepare update assets for this channel (none builds a signing test APK)
+        type: choice
+        options: [none, stable, prerelease, snapshot]
+        default: none
+      version_code:
+        description: Android versionCode, higher than all published channels
+        type: string
+      version_name:
+        description: App version as shown to users
+        type: string
 
 permissions:
   contents: read
@@ -23,6 +34,28 @@ jobs:
       LIBOPUS_STATIC: "1"
     steps:
       - uses: actions/checkout@v4
+      - name: Validate signed build inputs
+        if: github.event_name == 'workflow_dispatch'
+        id: update
+        env:
+          SIGN_APK: ${{ inputs.sign_apk }}
+          CHANNEL: ${{ inputs.update_channel }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGN_APK" == true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Signed builds require main.' >&2
+            exit 1
+          fi
+          if [[ "$CHANNEL" != none ]]; then
+            if [[ "$SIGN_APK" != true ]]; then
+              echo 'Update candidates require a signed build.' >&2
+              exit 1
+            fi
+            feed_url=$(python3 scripts/android_update.py check "$CHANNEL" "$VERSION_CODE" "$VERSION_NAME")
+            printf 'feed_url=%s\n' "$feed_url" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -40,6 +73,8 @@ jobs:
           cargo install --locked --version 4.1.2 cargo-ndk
       - run: ./scripts/build-core.sh
       - run: CARGO_TARGET_DIR="$PWD/build/rust" cargo test --locked --manifest-path vendor/core/Cargo.toml
+      - name: Test update candidate preparation
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts
       - run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
@@ -49,7 +84,19 @@ jobs:
 
       - name: Build unsigned release APK
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_apk
-        run: ./gradlew :app:assembleRelease
+        env:
+          CHANNEL: ${{ inputs.update_channel }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          FEED_URL: ${{ steps.update.outputs.feed_url }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANNEL" == none ]]; then
+            ./gradlew :app:assembleRelease
+          else
+            ./gradlew :app:assembleRelease "-Popents.updateChannel=$CHANNEL" "-Popents.updateFeed=$FEED_URL" \
+              "-Popents.versionCode=$VERSION_CODE" "-Popents.versionName=$VERSION_NAME"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_apk
         with:
@@ -64,6 +111,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: inputs.update_channel != 'none'
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: unsigned-release
@@ -93,8 +144,30 @@ jobs:
           actual=$(awk '/ certificate SHA-256 digest: / {print $NF}' "$RUNNER_TEMP/cert.txt" | sort -u)
           test "$actual" = "$expected"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.update_channel == 'none'
         with:
           name: opents-android-signed
           path: opents-android.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Prepare Android update assets
+        if: inputs.update_channel != 'none'
+        env:
+          CHANNEL: ${{ inputs.update_channel }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          aapt2=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)
+          mkdir update-candidate
+          apk="update-candidate/OpenTS-Android-$VERSION_CODE.apk"
+          mv opents-android.apk "$apk"
+          python3 scripts/android_update.py candidate "$CHANNEL" "$VERSION_CODE" "$VERSION_NAME" "$apk" \
+            --aapt2 "$aapt2" > update-candidate/candidate.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.update_channel != 'none'
+        with:
+          name: opents-android-update-${{ inputs.update_channel }}-${{ inputs.version_code }}
+          path: update-candidate/
           if-no-files-found: error
           retention-days: 7

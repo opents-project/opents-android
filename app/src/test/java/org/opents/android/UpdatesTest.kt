@@ -1,12 +1,14 @@
 package org.opents.android
 
+import java.net.URI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class UpdatesTest {
     private val checksum = "BD".repeat(32)
-    private fun entry(code: Int, url: String = "https://updates.example/opents.apk", sha: String = checksum) =
+    private fun entry(code: Number, url: String = "https://updates.example/opents.apk", sha: String = checksum) =
         """{"versionCode":$code,"versionName":"build-$code","apk":"$url","sha256":"$sha"}"""
 
     @Test
@@ -29,5 +31,25 @@ class UpdatesTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInvalidSha256() {
         selectUpdate("""{"stable":${entry(12, sha = "abcd")}}""", UpdateChannel.STABLE, 1)
+    }
+
+    @Test
+    fun rejectsVersionCodesAndroidCannotInstall() {
+        for (code in listOf<Number>(2_100_000_001L, 12.5, 0, -1)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                selectUpdate("""{"stable":${entry(code)}}""", UpdateChannel.STABLE, 1)
+            }
+        }
+    }
+
+    @Test
+    fun permitsHttpsReleaseAssetRedirectsAndRejectsUnsafeDestinations() {
+        val origin = URI("https://github.com/opents-project/opents-android/releases/download/update-feed/updates.json")
+        val download = URI("https://release-assets.githubusercontent.com/archive?signature=example%2F")
+        assertEquals(download, requireUpdateHttps(origin.resolve(download)))
+        assertEquals("https://github.com/assets/apk", requireUpdateHttps(origin.resolve("/assets/apk")).toString())
+        for (destination in listOf("http://github.com/apk", "https://user@github.com/apk", "#fragment")) {
+            assertThrows(IllegalArgumentException::class.java) { requireUpdateHttps(origin.resolve(destination)) }
+        }
     }
 }

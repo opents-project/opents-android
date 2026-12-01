@@ -27,6 +27,9 @@ android {
                 endpoint.fragment == null && !updateFeed.contains('"') && !updateFeed.contains('\\'))
         }
         buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
+        val updateChannel = providers.gradleProperty("opents.updateChannel").orElse("stable").get()
+        require(updateChannel in setOf("stable", "prerelease", "snapshot"))
+        buildConfigField("String", "UPDATE_CHANNEL", "\"$updateChannel\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     sourceSets["main"].java.srcDir("build/generated/core/kotlin")

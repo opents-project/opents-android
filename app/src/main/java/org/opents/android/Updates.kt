@@ -26,7 +26,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
-import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
@@ -39,21 +38,34 @@ enum class UpdateChannel(val key: String, val label: Int) {
 data class UpdateArtifact(val code: Long, val version: String, val url: String, val sha256: String)
 
 internal fun selectUpdate(json: String, channel: UpdateChannel, installed: Long): UpdateArtifact? {
-    val release = JSONObject(json).optJSONObject(channel.key) ?: return null
-    val code = release.getLong("versionCode")
+    val feed = JSONObject(json)
+    if (!feed.has(channel.key)) return null
+    val release = feed.getJSONObject(channel.key)
+    val code = when (val value = release.get("versionCode")) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> throw IllegalArgumentException("Invalid update version code.")
+    }
+    require(code in 1..2_100_000_000L) { "Invalid update version code." }
     if (code <= installed) return null
     val url = release.getString("apk")
-    val uri = URI(url)
-    require(uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null)
+    requireUpdateHttps(URI(url))
     val checksum = release.getString("sha256")
     require(checksum.matches(Regex("[0-9a-fA-F]{64}")))
     return UpdateArtifact(code, release.getString("versionName"), url, checksum.lowercase())
 }
 
+internal fun requireUpdateHttps(uri: URI): URI {
+    require(uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null && uri.fragment == null) {
+        "The update URL must use HTTPS with a host and no credentials or fragment."
+    }
+    return uri
+}
+
 class UpdateModel(private val app: Application) : AndroidViewModel(app) {
     private val preferences = app.getSharedPreferences("updates", Application.MODE_PRIVATE)
     var channel by mutableStateOf(UpdateChannel.entries.firstOrNull {
-        it.key == preferences.getString("channel", null)
+        it.key == preferences.getString("channel", BuildConfig.UPDATE_CHANNEL)
     } ?: UpdateChannel.STABLE)
         private set
     var candidate by mutableStateOf<UpdateArtifact?>(null)
@@ -179,17 +191,17 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun <T> fetch(address: String, read: (java.io.InputStream) -> T): T {
-        var url = URL(address)
+        var uri = requireUpdateHttps(URI(address))
         repeat(5) {
-            check(url.protocol == "https")
-            val connection = url.openConnection() as HttpsURLConnection
+            val connection = uri.toURL().openConnection() as HttpsURLConnection
             try {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 10_000
                 connection.readTimeout = 20_000
                 val response = connection.responseCode
                 if (response in listOf(301, 302, 303, 307, 308)) {
-                    url = URL(url, connection.getHeaderField("Location") ?: error("Update redirect has no location."))
+                    val location = connection.getHeaderField("Location") ?: error("Update redirect has no location.")
+                    uri = requireUpdateHttps(uri.resolve(location))
                 } else {
                     check(response in 200..299) { "Update server returned HTTP $response." }
                     return connection.inputStream.use(read)

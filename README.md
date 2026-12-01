@@ -17,21 +17,10 @@ The native build targets arm64 and x86_64. Pass `arm64-v8a` or `x86_64` to build
 
 ## Updates
 
-Set `-Popents.updateFeed=https://updates.example/open-ts.json` in builds that should check for updates. The app checks when opened and offers manual check, download and installation in Updates. Android displays the system install confirmation. Each channel has an independent entry and all published APKs use increasing Android version codes and the same signing certificate.
+The app checks for updates on cold start and offers manual check, download and installation in Updates. Android asks for system confirmation before installing. Distribution candidates use the Android repository's GitHub Releases for the HTTPS feed and APKs. Each candidate defaults to its build channel and preserves any channel the user has already selected. Published APKs share the distribution certificate and a single increasing sequence of Android version codes across stable, prerelease and snapshot.
 
-```json
-{
-  "stable": {
-    "versionCode": 10,
-    "versionName": "1.0.0",
-    "apk": "https://updates.example/OpenTS.apk",
-    "sha256": "<64 hex characters>"
-  }
-}
-```
-
-Set `-Popents.versionCode` and `-Popents.versionName` for a versioned build. Additional keys are `prerelease` and `snapshot`. The debug CI workflow builds APK artifacts with no update endpoint. See [功能对照与验收](docs/验收.md) for current coverage.
+Debug CI builds have no update endpoint. To build against a test feed, set `-Popents.updateFeed` to its HTTPS URL. Set `-Popents.updateChannel`, `-Popents.versionCode` and `-Popents.versionName` to override the defaults. See [Android 更新发布](docs/更新发布.md) for the production contract and release procedure, and [功能对照与验收](docs/验收.md) for device evidence.
 
 ## Signed CI builds
 
-In GitHub Actions, open **Android CI** and choose **Run workflow** on `main`. Select **Build and verify an APK with the OpenTS distribution certificate**. The build job produces the unsigned release APK. A separate runner signs it, verifies the APK against the pinned certificate SHA-256 fingerprint and stores `opents-android-signed` for seven days. Pull requests and pushes run the regular debug checks. The signing workflow uses repository Secrets named `RELEASE_ANDROID_KEYSTORE_BASE64`, `RELEASE_ANDROID_KEYSTORE_PASSWORD`, `RELEASE_ANDROID_KEY_ALIAS` and `RELEASE_ANDROID_KEY_PASSWORD`.
+In GitHub Actions, open **Android CI** and choose **Run workflow** on `main`. Select **Build and verify an APK with the OpenTS distribution certificate**. Select `none` for a signing test or enter a channel, version code and version name to stage an update candidate. A separate runner signs the APK and checks the pinned distribution certificate SHA-256 fingerprint. The workflow retains the resulting Actions artifact for seven days. The signing workflow uses repository Secrets named `RELEASE_ANDROID_KEYSTORE_BASE64`, `RELEASE_ANDROID_KEYSTORE_PASSWORD`, `RELEASE_ANDROID_KEY_ALIAS` and `RELEASE_ANDROID_KEY_PASSWORD`.
