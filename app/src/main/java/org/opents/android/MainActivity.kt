@@ -454,8 +454,17 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
     var memberKey by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration, state.reconnecting) {
         mutableStateOf<String?>(null)
     }
+    var privateChatOrigin by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration, state.reconnecting) {
+        mutableStateOf<String?>(null)
+    }
     fun memberKeyOf(member: uniffi.opents_core.RoomMember) = "${member.clientId}:${member.databaseId}:${member.uid.orEmpty()}"
     val member = memberKey?.let { key -> state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }.firstOrNull { memberKeyOf(it) == key } }
+    val keyboardVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    BackHandler(enabled = tab == 1 && privateChatOrigin != null && !keyboardVisible) {
+        memberKey = privateChatOrigin
+        privateChatOrigin = null
+        tab = 0
+    }
     val room = state.rooms.firstOrNull { it.id.toString() == selected }
     LaunchedEffect(memberKey, member == null, selected, room == null) {
         if (member == null) memberKey = null
@@ -502,6 +511,7 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
                 val destination = ChatScope.Direct(recipient.clientId, uid).draftKey()
                 model.nameChat(destination, recipient.name)
                 chatSelection = destination
+                privateChatOrigin = memberKeyOf(recipient)
                 memberKey = null
                 tab = 1
             }, onWriteOffline = { recipient ->
@@ -548,7 +558,7 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
                     listOf(if (wide) R.string.connection_detail else R.string.channels, R.string.chat, R.string.whispers).forEachIndexed { index, label ->
-                        Tab(selected = index == tab, onClick = { tab = index }, text = {
+                        Tab(selected = index == tab, onClick = { if (tab != index) privateChatOrigin = null; tab = index }, text = {
                             val unread = if (index == 1) model.chatUnreadCount else 0
                             Text(if (unread == 0) stringResource(label) else stringResource(R.string.chat_unread_label, stringResource(label), unread))
                         })
@@ -597,7 +607,7 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
         ConnectedVoiceBar(
             model = model,
             snapshot = state,
-            locateChannel = { tab = 0; selected = null; memberKey = null; locateRequest++ },
+            locateChannel = { tab = 0; selected = null; memberKey = null; privateChatOrigin = null; locateRequest++ },
             showCaptureSettings = { showAudioSettings = true },
             showRecordings = { showRecordings = true },
             showDiagnostics = { showAudioDiagnostics = true },
