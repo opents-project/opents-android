@@ -222,6 +222,6 @@
     <string name="home_remove_bookmark">Remove bookmark?</string>
     <string name="home_new_tab">New tab</string>
     <string name="speaker_audio_route">Use speakerphone</string>
-    <string name="system_audio_route">Restore system audio route</string>
+    <string name="system_audio_route">Let Android choose the audio output</string>
     <string name="speaker_route_failed">Could not switch the call audio route.</string>
 </resources>
