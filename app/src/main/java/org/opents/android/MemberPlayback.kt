@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -145,11 +147,14 @@ internal fun MemberPlayback(
                     } else if (member.talkPowerGranted) {
                         add(stringResource(R.string.tree_talk_granted))
                     }
-                    member.clientPlatform?.let { add(it) }
-                    member.opentsVersion?.let { add("OpenTS $it") }
-                    member.clientVersion?.let { add(stringResource(R.string.member_client_version, it)) }
                 }
                 if (status.isNotEmpty()) Text(status.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                memberVersionLabel(member.opentsVersion, member.clientVersion)?.let {
+                    MemberValue(R.string.member_client_version, it)
+                }
+                memberPlatformLabel(member.clientPlatform)?.let {
+                    MemberValue(R.string.member_platform, it)
+                }
                 quality?.let {
                     val incomingLoss = it.incomingLoss?.let { loss -> (loss * 100).roundToInt().toString() }
                     val outgoingLoss = it.outgoingLoss?.let { loss -> (loss * 100).roundToInt().toString() }
@@ -321,6 +326,27 @@ internal fun MemberPlayback(
             TextButton(onClick = { removeAvatar = false }) { Text(stringResource(R.string.cancel)) }
         },
     )
+}
+
+internal fun memberVersionLabel(openTsVersion: String?, clientVersion: String?): String? =
+    openTsVersion?.takeIf { it.isNotBlank() }?.let { "OpenTS $it" } ?: clientVersion?.takeIf { it.isNotBlank() }
+
+internal fun memberPlatformLabel(platform: String?): String? = when {
+    platform.isNullOrBlank() -> null
+    platform == "OS X" -> "macOS"
+    else -> platform
+}
+
+@Composable
+private fun MemberValue(label: Int, value: String) {
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(label), modifier = Modifier.weight(0.38f), style = MaterialTheme.typography.bodyMedium)
+        Text(value, modifier = Modifier.weight(0.62f), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+    }
 }
 
 @Composable

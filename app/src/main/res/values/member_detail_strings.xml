@@ -3,7 +3,8 @@
     <string name="member_actions">Member actions</string>
     <string name="member_direct_chat">Direct message</string>
     <string name="member_connected">Connected</string>
-    <string name="member_client_version">Client version %1$s</string>
+    <string name="member_client_version">Client version</string>
+    <string name="member_platform">Platform</string>
     <string name="member_latency">Ping %1$s ms · Jitter %2$s ms</string>
     <string name="member_packet_loss">Packet loss %1$s%% in / %2$s%% out</string>
     <string name="member_traffic">Traffic %1$s B/s in / %2$s B/s out</string>

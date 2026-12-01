@@ -3,7 +3,8 @@
     <string name="member_actions">成员操作</string>
     <string name="member_direct_chat">私聊</string>
     <string name="member_connected">已连接</string>
-    <string name="member_client_version">客户端版本 %1$s</string>
+    <string name="member_client_version">客户端版本</string>
+    <string name="member_platform">平台</string>
     <string name="member_latency">延迟 %1$s 毫秒 · 抖动 %2$s 毫秒</string>
     <string name="member_packet_loss">丢包率 %1$s%% 入站 / %2$s%% 出站</string>
     <string name="member_traffic">流量 %1$s B/s 入站 / %2$s B/s 出站</string>
