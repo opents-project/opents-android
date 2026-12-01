@@ -39,6 +39,7 @@ incremental = false
 
 [patch."https://github.com/ReSpeak/tsclientlib"]
 ts-bookkeeping = { path = "vendor/ts-bookkeeping" }
+tsproto = { path = "vendor/tsproto" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"

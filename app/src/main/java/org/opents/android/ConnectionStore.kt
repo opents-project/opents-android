@@ -22,9 +22,17 @@ data class Login(
     val channelPassword: String = "",
 )
 
-data class Bookmark(val name: String, val login: Login)
+data class Bookmark(val name: String, val login: Login, val folder: String = "")
 
-class ConnectionStore(context: Context) {
+class ConnectionStore private constructor(context: Context) {
+    companion object {
+        private var instance: ConnectionStore? = null
+
+        @Synchronized
+        fun shared(context: Context): ConnectionStore =
+            instance ?: ConnectionStore(context.applicationContext).also { instance = it }
+    }
+
     private val preferences = context.getSharedPreferences("connections", Context.MODE_PRIVATE)
     private val keyAlias = "OpenTS connection credentials"
     private val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -101,6 +109,7 @@ class ConnectionStore(context: Context) {
                     channel = entry.optString("channel"),
                     channelPassword = entry.optString("channelPassword").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
                 ),
+                folder = entry.optString("folder"),
             )
         }
     }
@@ -108,9 +117,10 @@ class ConnectionStore(context: Context) {
     @Synchronized
     fun saveBookmarks(bookmarks: List<Bookmark>) {
         val entries = JSONArray()
-        bookmarks.forEach { (name, login) ->
+        bookmarks.forEach { (name, login, folder) ->
             entries.put(JSONObject().apply {
                 put("name", name)
+                if (folder.isNotBlank()) put("folder", folder)
                 put("address", login.address)
                 put("nickname", login.nickname)
                 put("channel", login.channel)

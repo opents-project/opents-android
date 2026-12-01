@@ -26,7 +26,11 @@ import uniffi.opents_core.exportIdentityBackup
 import uniffi.opents_core.parseIdentityExport
 
 class ConnectionModel(application: Application) : AndroidViewModel(application) {
-    private val store by lazy { ConnectionStore(application) }
+    private var privilegeKeyServer: String? = null
+    var privilegeKey by mutableStateOf("")
+        private set
+    private val store by lazy { ConnectionStore.shared(application) }
+    private val alerts by lazy { ClientNotifications(application) }
     private var polling: Job? = null
     private var testCapture: Job? = null
     var testingMicrophone by mutableStateOf(false)
@@ -75,7 +79,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     private var visible = true
 
-    init {
+    init { refreshLocalData() }
+
+    fun refreshLocalData() {
         viewModelScope.launch {
             report {
                 withContext(Dispatchers.IO) {
@@ -88,6 +94,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         blockedUids = storedBlocks
                         friends = storedFriends
                         whispersBlocked = storedWhisperPreference
+                        session?.setBlockedSenders(storedBlocks.toList())
+                        session?.setIncomingWhispersBlocked(storedWhisperPreference)
+                        audio?.blockSpeakers(storedBlocks)
                     }
                 }
                 refreshIdentities()
@@ -155,6 +164,17 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         return session?.channelFileJobForGeneration(channel, password, state.audioGeneration)
     }
 
+    suspend fun offlineMessage(action: uniffi.opents_core.OfflineMessageAction): uniffi.opents_core.OfflineMessageResponse {
+        val state = snapshot
+        val current = session
+        if (state == null || current == null || state.reconnecting || state.currentChannel == null) {
+            return uniffi.opents_core.OfflineMessageResponse.Failed("Connection unavailable.")
+        }
+        val result = current.offlineMessage(action, state.audioGeneration)
+        return if (session === current && snapshot?.audioGeneration == state.audioGeneration) result
+        else uniffi.opents_core.OfflineMessageResponse.Failed("Connection changed.")
+    }
+
     fun setSubscription(room: uniffi.opents_core.Room, subtree: Boolean) {
         command { session, generation ->
             session.changeChannelSubscription(room.id, subtree, !room.subscribed, generation)?.toString()
@@ -191,6 +211,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         audio?.blockSpeakers(blockedUids)
     }
 
+    fun diagnostics() = audio?.diagnostics()
+    fun connectionQuality() = audio?.connectionQuality()
+    fun spatialPosition(memberId: ULong) = audio?.spatialPosition(memberId)
+    fun setSpatialPosition(memberId: ULong, position: uniffi.opents_core.SpeakerSpatialPosition?) {
+        audio?.setSpatialPosition(memberId, position)
+    }
+
     fun memberQuality(member: uniffi.opents_core.RoomMember) = audio?.memberQuality(member)
     fun isSpeaking(member: uniffi.opents_core.RoomMember) = audio?.speaking(member) == true
     fun speakerMix(member: uniffi.opents_core.RoomMember) = audio?.speakerMix(member)
@@ -219,10 +246,40 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun receiveInvite(link: String) {
+        val parsed = parseServerInvite(link)
+        if (parsed == null) error = getApplication<Application>().getString(R.string.invalid_invite)
+        else applyInvite(parsed)
+    }
+
+    private fun applyInvite(invite: ServerInvite) {
+        error = null
+        login = invite.login.copy(nickname = invite.login.nickname.ifBlank { login.nickname })
+        privilegeKey = invite.privilegeKey.orEmpty()
+        privilegeKeyServer = invite.login.address
+    }
+
+    fun redeemPrivilegeKey(key: String) {
+        command { current, generation ->
+            val failure = current.redeemPrivilegeKey(key.trim(), generation)
+            if (failure == null && session === current) privilegeKey = ""
+            failure
+        }
+    }
+
     fun connect() {
+        if (login.address.trim().startsWith("ts3server://", true) || login.address.trim().startsWith("tsserver://", true)) {
+            val parsed = parseServerInvite(login.address)
+            if (parsed == null) {
+                error = getApplication<Application>().getString(R.string.invalid_invite)
+                return
+            }
+            applyInvite(parsed)
+        }
         if (active || login.address.isBlank() || login.nickname.isBlank()) return
         stopMicrophoneTest()
         val request = login
+        if (request.address.trim() != privilegeKeyServer) privilegeKey = ""
         val attempt = ++connectionAttempt
         active = true
         error = null
@@ -234,8 +291,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             try {
                 testCapture?.join()
                 val identity = withContext(Dispatchers.IO) { store.identity() }
+                val resolved = androidServerAddress(request.address.trim())
                 val connected = Session.withBlockedSenders(
-                    request.address.trim(), request.nickname.trim(), identity, BuildConfig.VERSION_NAME,
+                    resolved, request.nickname.trim(), identity, BuildConfig.VERSION_NAME,
                     LoginOptions(request.password, request.channel, request.channelPassword), blockedUids.toList(),
                 )
                 session = connected
@@ -269,10 +327,24 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     }
                     val incoming = connected.takeChat()
                     if (incoming.isNotEmpty()) messages = (messages + incoming).takeLast(1000)
-                    connected.takePokes(state.audioGeneration).lastOrNull()?.let { poke = it }
+                    val lastPoke = connected.takePokes(state.audioGeneration).lastOrNull()
+                    if (lastPoke != null && visible) poke = lastPoke
+                    else if (lastPoke != null) alerts.post(
+                        NotificationKind.POKE, state.server,
+                        getApplication<Application>().getString(R.string.mention_poke, lastPoke.sender),
+                    )
                     sharingMicrophone = audio?.isRecording == true
                     val events = audio?.whisperEvents().orEmpty()
                     if (events.isNotEmpty()) whispers = (whispers + events).takeLast(100)
+                    if (!visible) {
+                        incoming.lastOrNull { !it.outgoing }?.let { line ->
+                            alerts.post(NotificationKind.CHAT, state.server, "${line.sender}: ${line.text}")
+                        }
+                        events.lastOrNull { !it.outgoing }?.let {
+                            alerts.post(NotificationKind.WHISPER, state.server,
+                                getApplication<Application>().getString(R.string.received_whisper))
+                        }
+                    }
                     delay(160)
                 }
             } catch (failure: CancellationException) {
@@ -397,15 +469,27 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         sharingMicrophone = false
     }
 
-    fun join(channel: ULong, password: String) {
-        val current = session ?: return
-        if (snapshot?.reconnecting != false) return
-        viewModelScope.launch {
-            report {
-                val failure = current.joinChannel(channel, password)
-                if (session === current && failure != null) error = failure.toString()
-            }
+    suspend fun join(channel: ULong, password: String): String? {
+        val current = session ?: return "Connection unavailable."
+        if (snapshot?.reconnecting != false) return "Connection unavailable."
+        val failure = current.joinChannel(channel, password)
+        if (session !== current) return "Connection changed."
+        return when (failure) {
+            null -> null
+            is uniffi.opents_core.JoinFailure.Other -> failure.message
+            is uniffi.opents_core.JoinFailure.PermissionDenied ->
+                failure.permission?.let { "Permission denied (#$it)." } ?: "Permission denied."
+            is uniffi.opents_core.JoinFailure.ServerRejected -> "${failure.reason} (#${failure.code})"
         }
+    }
+
+    suspend fun changeChannel(change: uniffi.opents_core.ChannelChange): String? {
+        val current = session ?: return "Connection unavailable."
+        val state = snapshot ?: return "Connection unavailable."
+        if (state.reconnecting || state.currentChannel == null) return "Connection unavailable."
+        val failure = current.changeChannel(change, state.audioGeneration)
+        return if (session === current && snapshot?.audioGeneration == state.audioGeneration) failure
+        else "Connection changed."
     }
 
     fun send(scope: ChatScope, message: String) {

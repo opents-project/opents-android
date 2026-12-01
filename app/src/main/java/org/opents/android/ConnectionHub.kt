@@ -1,0 +1,72 @@
+package org.opents.android
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+
+class ConnectionTab internal constructor(
+    val id: Long,
+    val model: ConnectionModel,
+    internal val store: ViewModelStore,
+)
+
+class ConnectionHub(application: Application) : AndroidViewModel(application) {
+    private val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(application)
+    private var generation = 0L
+    private var visible = false
+    var tabs by mutableStateOf(listOf(create()))
+        private set
+    var selectedId by mutableStateOf(tabs.first().id)
+        private set
+    val selected get() = tabs.first { it.id == selectedId }
+
+    fun add() {
+        val tab = create()
+        tabs = tabs + tab
+        select(tab.id)
+    }
+
+    fun select(id: Long) {
+        if (id == selectedId) return
+        val tab = tabs.firstOrNull { it.id == id } ?: return
+        selected.model.setVisible(false)
+        selectedId = tab.id
+        tab.model.refreshLocalData()
+        tab.model.setVisible(visible)
+    }
+
+    fun closeSelected() {
+        if (tabs.size == 1) return
+        val closing = selected
+        val index = tabs.indexOf(closing)
+        val next = tabs[if (index > 0) index - 1 else 1]
+        select(next.id)
+        tabs = tabs - closing
+        closing.store.clear()
+    }
+
+    fun setVisible(isVisible: Boolean) {
+        visible = isVisible
+        selected.model.setVisible(visible)
+    }
+
+    fun receiveInvite(link: String) {
+        if (parseServerInvite(link) != null && selected.model.active) add()
+        selected.model.receiveInvite(link)
+    }
+
+    private fun create(): ConnectionTab {
+        val store = ViewModelStore()
+        val model = ViewModelProvider(store, factory)[ConnectionModel::class.java]
+        model.setVisible(false)
+        return ConnectionTab(++generation, model, store)
+    }
+
+    override fun onCleared() {
+        tabs.forEach { it.store.clear() }
+    }
+}

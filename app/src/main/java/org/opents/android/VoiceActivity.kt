@@ -3,10 +3,10 @@ package org.opents.android
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-enum class TransmissionMode(val label: String) {
-    PUSH_TO_TALK("Push to talk"),
-    VOICE_ACTIVATION("Voice activation"),
-    CONTINUOUS("Continuous"),
+enum class TransmissionMode(val label: Int) {
+    PUSH_TO_TALK(R.string.push_to_talk),
+    VOICE_ACTIVATION(R.string.voice_activation),
+    CONTINUOUS(R.string.continuous),
 }
 
 internal fun rms(samples: ShortArray): Float {

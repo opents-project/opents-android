@@ -1,5 +1,6 @@
 package org.opents.android
 
+import androidx.compose.ui.res.stringResource
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,10 +30,10 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
-enum class UpdateChannel(val key: String, val label: String) {
-    STABLE("stable", "Stable"),
-    PRERELEASE("prerelease", "Pre-release"),
-    SNAPSHOT("snapshot", "Snapshot"),
+enum class UpdateChannel(val key: String, val label: Int) {
+    STABLE("stable", R.string.stable),
+    PRERELEASE("prerelease", R.string.prerelease),
+    SNAPSHOT("snapshot", R.string.snapshot),
 }
 
 data class UpdateArtifact(val code: Long, val version: String, val url: String, val sha256: String)
@@ -207,7 +208,7 @@ fun UpdatesDialog(model: UpdateModel, close: () -> Unit) {
     val apk = model.pendingInstall
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("App updates") },
+        title = { Text(stringResource(R.string.app_updates)) },
         text = {
             Column {
                 UpdateChannel.entries.forEach { channel ->
@@ -216,10 +217,10 @@ fun UpdatesDialog(model: UpdateModel, close: () -> Unit) {
                     ) {
                         RadioButton(selected = channel == model.channel, enabled = !model.busy,
                             onClick = { model.choose(channel) })
-                        Text(channel.label)
+                        Text(stringResource(channel.label))
                     }
                 }
-                if (!model.configured) Text("This build has no update feed configured.")
+                if (!model.configured) Text(stringResource(R.string.no_update_feed))
                 model.candidate?.let { Text("OpenTS ${it.version}") }
                 if (model.status.isNotEmpty()) Text(model.status)
             }
@@ -235,13 +236,13 @@ fun UpdatesDialog(model: UpdateModel, close: () -> Unit) {
                         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:${context.packageName}")))
                     }
-                }) { Text("Install") }
+                }) { Text(stringResource(R.string.install)) }
             } else if (model.candidate != null) {
-                TextButton(enabled = !model.busy, onClick = model::download) { Text("Download") }
+                TextButton(enabled = !model.busy, onClick = model::download) { Text(stringResource(R.string.download)) }
             } else {
-                TextButton(enabled = model.configured && !model.busy, onClick = model::check) { Text("Check now") }
+                TextButton(enabled = model.configured && !model.busy, onClick = model::check) { Text(stringResource(R.string.check_now)) }
             }
         },
-        dismissButton = { TextButton(onClick = close) { Text("Close") } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
     )
 }

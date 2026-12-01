@@ -1,5 +1,6 @@
 package org.opents.android
 
+import androidx.compose.ui.res.stringResource
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -153,16 +154,16 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
                     if (directory != "/") {
                         TextButton(enabled = !busy, onClick = {
                             run { list(it, directory.substringBeforeLast('/').ifEmpty { "/" }) }
-                        }) { Text("Parent") }
+                        }) { Text(stringResource(R.string.parent)) }
                     }
-                    TextButton(enabled = !busy, onClick = { run { list(it, directory) } }) { Text("Refresh") }
-                    TextButton(enabled = !busy, onClick = { chooseUpload.launch(arrayOf("*/*")) }) { Text("Upload") }
+                    TextButton(enabled = !busy, onClick = { run { list(it, directory) } }) { Text(stringResource(R.string.refresh)) }
+                    TextButton(enabled = !busy, onClick = { chooseUpload.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.upload)) }
                 }
                 TextButton(enabled = !busy, onClick = {
                     fileName = ""
                     prompt = FileOperation.CREATE
-                }) { Text("New folder") }
-                if (entries.isEmpty() && !busy && status.isEmpty()) Text("This folder is empty.")
+                }) { Text(stringResource(R.string.new_folder)) }
+                if (entries.isEmpty() && !busy && status.isEmpty()) Text(stringResource(R.string.empty_folder))
                 LazyColumn(Modifier.heightIn(max = 315.dp)) {
                     items(entries, key = { it.name }) { entry ->
                         Column {
@@ -191,11 +192,11 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
                                     picked = entry
                                     fileName = entry.name
                                     prompt = FileOperation.RENAME
-                                }) { Text("Rename") }
+                                }) { Text(stringResource(R.string.rename)) }
                                 TextButton(enabled = !busy, onClick = {
                                     picked = entry
                                     prompt = FileOperation.DELETE
-                                }) { Text("Delete") }
+                                }) { Text(stringResource(R.string.delete)) }
                             }
                         }
                     }
@@ -204,8 +205,8 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
         },
         confirmButton = {
             val request = remote
-            if (request != null) TextButton(onClick = request::cancel) { Text("Cancel transfer") }
-            else TextButton(enabled = !busy, onClick = onClose) { Text("Close") }
+            if (request != null) TextButton(onClick = request::cancel) { Text(stringResource(R.string.cancel_transfer)) }
+            else TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.close)) }
         },
     )
 
@@ -215,7 +216,7 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
             text = {
                 if (operation == FileOperation.DELETE) Text("Delete ${picked?.name}?")
                 else OutlinedTextField(value = fileName, onValueChange = { fileName = it },
-                    label = { Text("Name") }, singleLine = true)
+                    label = { Text(stringResource(R.string.name)) }, singleLine = true)
             },
             onDismissRequest = { prompt = null },
             confirmButton = {
@@ -233,7 +234,7 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
                     }
                 }) { Text(operation.title) }
             },
-            dismissButton = { TextButton(onClick = { prompt = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { prompt = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

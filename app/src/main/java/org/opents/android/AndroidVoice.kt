@@ -19,9 +19,9 @@ import kotlinx.coroutines.withContext
 import uniffi.opents_core.Voice
 import uniffi.opents_core.WhisperTargets
 
-enum class EchoCancellation(val label: String) {
-    IDLE(""), ENABLED("System AEC enabled"), UNAVAILABLE("System AEC unavailable"),
-    DISABLED("System AEC disabled"),
+enum class EchoCancellation(val label: Int) {
+    IDLE(0), ENABLED(R.string.aec_enabled), UNAVAILABLE(R.string.aec_unavailable),
+    DISABLED(R.string.aec_disabled),
 }
 
 private const val SAMPLE_RATE = 48000
@@ -47,6 +47,11 @@ class AndroidVoice(
     fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
     fun memberQuality(member: uniffi.opents_core.RoomMember) =
         voice.memberConnectionQuality(member.clientId, member.databaseId)
+    fun diagnostics() = voice.diagnostics()
+    fun connectionQuality() = voice.connectionQuality()
+    fun spatialPosition(memberId: ULong) = voice.speakerSpatialPosition(memberId)
+    fun setSpatialPosition(memberId: ULong, position: uniffi.opents_core.SpeakerSpatialPosition?) =
+        voice.setSpeakerSpatialPosition(memberId, position)
     fun speakerMix(member: uniffi.opents_core.RoomMember) = voice.speakerMix(member.databaseId)
     fun setSpeakerMix(member: uniffi.opents_core.RoomMember, mix: uniffi.opents_core.SpeakerMix) =
         voice.setSpeakerMix(member.databaseId, mix)

@@ -1,0 +1,64 @@
+package org.opents.android
+
+import java.net.URI
+import java.net.URLDecoder
+
+internal data class ServerInvite(val login: Login, val privilegeKey: String?)
+
+private val inviteFields = setOf("port", "nickname", "password", "channel", "cid", "channelpassword", "token")
+private val hostPattern = Regex("[A-Za-z0-9._-]+")
+private val numberPattern = Regex("[0-9]+")
+
+internal fun parseServerInvite(value: String): ServerInvite? = runCatching {
+    val uri = URI(value.trim())
+    require(uri.scheme?.lowercase() in setOf("ts3server", "tsserver"))
+    require(uri.rawUserInfo == null && uri.rawFragment == null)
+    val authority = checkNotNull(uri.rawAuthority)
+    require(!authority.endsWith(':'))
+    val literal = uri.host
+    val host = if (literal?.startsWith("[") == true) literal else authority.substringBefore(':')
+    require(host.startsWith("[") || hostPattern.matches(host))
+    val authorityPort = if (host == authority) null else authority.removePrefix(host).removePrefix(":")
+    if (authorityPort != null) require(authorityPort.matches(numberPattern) && authorityPort.toInt() in 1..65535)
+    val fields = mutableMapOf<String, String>()
+    uri.rawQuery?.split('&')?.forEach { entry ->
+        val key = decode(entry.substringBefore('=')).lowercase()
+        if (key in inviteFields) {
+            val field = decode(entry.substringAfter('=', ""))
+            require(key !in fields && field.none(Char::isISOControl))
+            fields[key] = field
+        }
+    }
+    val port = fields["port"] ?: authorityPort
+    if (port != null) require(port.matches(numberPattern) && port.toInt() in 1..65535)
+    val channel = fields["cid"]?.let {
+        require(it.matches(numberPattern))
+        val id = it.toULong()
+        require(id != 0uL)
+        "/$id"
+    } ?: fields["channel"] ?: uri.path.orEmpty().removePrefix("/")
+    require(channel.none(Char::isISOControl))
+    val key = fields["token"]?.ifEmpty { null }
+    if (key != null) require(key.none(Char::isWhitespace))
+    val login = Login(
+        address = if (port == null) host else "$host:$port",
+        nickname = fields["nickname"].orEmpty(),
+        password = fields["password"].orEmpty(),
+        channel = channel,
+        channelPassword = if (channel.isEmpty()) "" else fields["channelpassword"].orEmpty(),
+    )
+    ServerInvite(login, key)
+}.getOrNull()
+
+internal fun serverInviteUrl(address: String, channel: ULong? = null): String? {
+    val trimmed = address.trim()
+    val authority = if (trimmed.count { it == ':' } > 1 && !trimmed.startsWith("[")) {
+        "[$trimmed]"
+    } else trimmed
+    val url = "ts3server://$authority" + if (channel != null) "?cid=$channel" else ""
+    val uri = runCatching { URI(url) }.getOrNull()
+    if (uri?.rawAuthority != authority || !uri.rawPath.isNullOrEmpty()) return null
+    return url.takeIf { parseServerInvite(it) != null }
+}
+
+private fun decode(value: String) = URLDecoder.decode(value.replace("+", "%2B"), Charsets.UTF_8.name())

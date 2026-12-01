@@ -1,6 +1,8 @@
 package org.opents.android
 
+import androidx.compose.ui.res.stringResource
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,50 +39,85 @@ import uniffi.opents_core.Room
 import uniffi.opents_core.Snapshot
 
 class MainActivity : ComponentActivity() {
-    private val connection by viewModels<ConnectionModel>()
+    private val hub by viewModels<ConnectionHub>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) intent.dataString?.let(hub::receiveInvite)
         enableEdgeToEdge()
-        setContent { MaterialTheme { OpenTS(connection) } }
+        setContent { MaterialTheme { OpenTS(hub) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let(hub::receiveInvite)
     }
 
     override fun onStart() {
         super.onStart()
-        connection.setVisible(true)
+        hub.setVisible(true)
     }
 
     override fun onStop() {
-        connection.setVisible(false)
+        hub.setVisible(false)
         super.onStop()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenTS(model: ConnectionModel) {
+private fun OpenTS(hub: ConnectionHub) {
+    val selected = hub.selected
+    val model = selected.model
+    val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val updates: UpdateModel = viewModel()
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(model.error, model.active) {
+    val snackbar = remember(selected.id) { SnackbarHostState() }
+    LaunchedEffect(selected.id, model.error, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
     }
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
-            TopAppBar(
-                title = { Text(model.snapshot?.server?.ifBlank { "OpenTS" } ?: "OpenTS") },
-                actions = {
-                    if (model.active) TextButton(onClick = model::disconnect) { Text("Disconnect") }
-                    else TextButton(onClick = { showUpdates = true }) { Text("Updates") }
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(model.snapshot?.server?.ifBlank { "OpenTS" } ?: "OpenTS",
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    },
+                    actions = {
+                        if (model.active) TextButton(onClick = model::disconnect) { Text(stringResource(R.string.disconnect)) }
+                        else TextButton(onClick = { showUpdates = true }) { Text(stringResource(R.string.updates)) }
+                        TextButton(onClick = hub::add) { Text(stringResource(R.string.new_connection)) }
+                    },
+                )
+                if (hub.tabs.size > 1) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        hub.tabs.forEach { tab ->
+                            val label = tab.model.snapshot?.server?.takeIf { it.isNotBlank() }
+                                ?: tab.model.login.address.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.connection_tab, hub.tabs.indexOf(tab) + 1)
+                            FilterChip(selected = tab.id == selected.id, onClick = { hub.select(tab.id) }, label = {
+                                Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }, modifier = Modifier.widthIn(max = 188.dp))
+                        }
+                        TextButton(onClick = {
+                            hub.closeSelected()
+                            tabState.removeState(selected.id)
+                        }) { Text(stringResource(R.string.close_tab)) }
+                    }
+                }
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            if (model.active) Connected(model) { showContacts = true } else Connections(model) { showContacts = true }
+            tabState.SaveableStateProvider(selected.id) {
+                if (model.active) Connected(model) { showContacts = true } else Connections(model) { showContacts = true }
+            }
         }
     }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
@@ -88,8 +126,8 @@ private fun OpenTS(model: ConnectionModel) {
         AlertDialog(
             onDismissRequest = model::dismissPoke,
             title = { Text(poke.sender) },
-            text = { Text(poke.message.ifBlank { "Poked you" }) },
-            confirmButton = { TextButton(onClick = model::dismissPoke) { Text("Close") } },
+            text = { Text(poke.message.ifBlank { stringResource(R.string.poked_you) }) },
+            confirmButton = { TextButton(onClick = model::dismissPoke) { Text(stringResource(R.string.close)) } },
         )
     }
 }
@@ -100,9 +138,11 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var bookmarkIndex by rememberSaveable { mutableIntStateOf(-1) }
     var bookmarkName by rememberSaveable { mutableStateOf("") }
+    var bookmarkFolder by rememberSaveable { mutableStateOf("") }
     var editingBookmark by rememberSaveable { mutableStateOf(false) }
     var showIdentities by rememberSaveable { mutableStateOf(false) }
     var showMicrophone by rememberSaveable { mutableStateOf(false) }
+    var showNotifications by rememberSaveable { mutableStateOf(false) }
     val importIdentity = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(model::importIdentity)
     }
@@ -113,49 +153,59 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Connect to TeamSpeak", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.connect_to_server), style = MaterialTheme.typography.headlineSmall)
         model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Field("Address or server nickname", login.address) { model.login = login.copy(address = it) }
-        Field("Nickname", login.nickname) { model.login = login.copy(nickname = it) }
-        TextButton(onClick = { advanced = !advanced }) { Text("Connection options") }
+        Field(stringResource(R.string.address), login.address) { model.login = login.copy(address = it) }
+        Field(stringResource(R.string.nickname), login.nickname) { model.login = login.copy(nickname = it) }
+        TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.connection_options)) }
         if (advanced) {
-            Field("Server password", login.password, secret = true) { model.login = login.copy(password = it) }
-            Field("Default channel", login.channel) { model.login = login.copy(channel = it) }
-            Field("Channel password", login.channelPassword, secret = true) { model.login = login.copy(channelPassword = it) }
+            Field(stringResource(R.string.server_password), login.password, secret = true) { model.login = login.copy(password = it) }
+            Field(stringResource(R.string.default_channel), login.channel) { model.login = login.copy(channel = it) }
+            Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) { model.login = login.copy(channelPassword = it) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = model::connect, enabled = login.address.isNotBlank() && login.nickname.isNotBlank()) {
-                Text("Connect")
+            Button(onClick = model::connect, enabled = login.address.isNotBlank() &&
+                (login.nickname.isNotBlank() || login.address.trim().startsWith("ts3server://", true) ||
+                    login.address.trim().startsWith("tsserver://", true))) {
+                Text(stringResource(R.string.connect))
             }
             OutlinedButton(onClick = { editingBookmark = true }, enabled = login.address.isNotBlank()) {
-                Text(if (bookmarkIndex < 0) "Save bookmark" else "Edit bookmark")
+                Text(if (bookmarkIndex < 0) stringResource(R.string.save_bookmark) else stringResource(R.string.edit_bookmark))
             }
         }
         HorizontalDivider()
-        Text("Bookmarks", style = MaterialTheme.typography.titleMedium)
-        if (model.bookmarks.isEmpty()) Text("Your saved servers will appear here.")
-        model.bookmarks.forEachIndexed { index, bookmark ->
-            Row {
-                TextButton(onClick = {
-                    model.login = bookmark.login
-                    bookmarkIndex = index
-                    bookmarkName = bookmark.name
-                }, modifier = Modifier.weight(1f)) { Text(bookmark.name) }
-                TextButton(onClick = {
-                    model.saveBookmarks(model.bookmarks.filterIndexed { position, _ -> position != index })
-                    bookmarkIndex = -1
-                    bookmarkName = ""
-                }) { Text("Remove") }
+        Text(stringResource(R.string.bookmarks), style = MaterialTheme.typography.titleMedium)
+        if (model.bookmarks.isEmpty()) Text(stringResource(R.string.empty_bookmarks))
+        model.bookmarks.withIndex().groupBy { it.value.folder }.toSortedMap().forEach { (folder, entries) ->
+            if (folder.isNotEmpty()) Text(folder, style = MaterialTheme.typography.titleSmall)
+            entries.forEach { (index, bookmark) ->
+                Row {
+                    TextButton(onClick = {
+                        model.login = bookmark.login
+                        bookmarkIndex = index
+                        bookmarkName = bookmark.name
+                        bookmarkFolder = bookmark.folder
+                    }, modifier = Modifier.weight(1f)) { Text(bookmark.name) }
+                    TextButton(onClick = {
+                        model.saveBookmarks(model.bookmarks.filterIndexed { position, _ -> position != index })
+                        bookmarkIndex = -1
+                        bookmarkName = ""
+                        bookmarkFolder = ""
+                    }) { Text(stringResource(R.string.remove)) }
+                }
             }
         }
         if (bookmarkIndex >= 0) TextButton(onClick = {
             bookmarkIndex = -1
             bookmarkName = ""
-        }) { Text("Save as new bookmark") }
-        TextButton(onClick = { showIdentities = true }) { Text("My identities") }
-        TextButton(onClick = { showMicrophone = true }) { Text("Test microphone") }
-        TextButton(onClick = contacts) { Text("Contacts") }
+            bookmarkFolder = ""
+        }) { Text(stringResource(R.string.save_new_bookmark)) }
+        TextButton(onClick = { showIdentities = true }) { Text(stringResource(R.string.my_identities)) }
+        TextButton(onClick = { showMicrophone = true }) { Text(stringResource(R.string.test_microphone)) }
+        TextButton(onClick = contacts) { Text(stringResource(R.string.contacts)) }
+        TextButton(onClick = { showNotifications = true }) { Text(stringResource(R.string.notifications)) }
     }
+    if (showNotifications) NotificationSettings { showNotifications = false }
     if (showMicrophone) {
         val context = LocalContext.current
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -167,12 +217,12 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
         }
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("Microphone test") },
+            title = { Text(stringResource(R.string.microphone_test)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Speak to check the input level.")
+                    Text(stringResource(R.string.check_input_level))
                     LinearProgressIndicator(progress = { model.microphoneLevel })
-                    if (model.echoCancellation != EchoCancellation.IDLE) Text(model.echoCancellation.label)
+                    if (model.echoCancellation != EchoCancellation.IDLE) Text(stringResource(model.echoCancellation.label))
                 }
             },
             confirmButton = {
@@ -181,15 +231,15 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
                     else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED) model.startMicrophoneTest()
                     else permission.launch(Manifest.permission.RECORD_AUDIO)
-                }) { Text(if (model.testingMicrophone) "Stop" else "Start") }
+                }) { Text(if (model.testingMicrophone) stringResource(R.string.stop) else stringResource(R.string.start)) }
             },
-            dismissButton = { TextButton(onClick = close) { Text("Close") } },
+            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
         )
     }
     if (showIdentities) {
         AlertDialog(
             onDismissRequest = { showIdentities = false },
-            title = { Text("My identities") },
+            title = { Text(stringResource(R.string.my_identities)) },
             text = {
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                     model.identityUids.forEach { uid ->
@@ -198,35 +248,41 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
                             Text(uid, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Text("Keep exported identity files private. They contain your TeamSpeak private key.")
+                    Text(stringResource(R.string.export_identity_warning))
                     TextButton(enabled = model.identityUid != null,
-                        onClick = { exportIdentity.launch("OpenTS-identity.ini") }) { Text("Export selected") }
+                        onClick = { exportIdentity.launch("OpenTS-identity.ini") }) { Text(stringResource(R.string.export_identity)) }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { importIdentity.launch(arrayOf("*/*")) }) { Text("Import INI") }
+                TextButton(onClick = { importIdentity.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_identity)) }
             },
-            dismissButton = { TextButton(onClick = { showIdentities = false }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { showIdentities = false }) { Text(stringResource(R.string.close)) } },
         )
     }
     if (editingBookmark) {
         AlertDialog(
             onDismissRequest = { editingBookmark = false },
-            title = { Text("Bookmark") },
-            text = { Field("Name", bookmarkName) { bookmarkName = it } },
+            title = { Text(stringResource(R.string.bookmark)) },
+            text = {
+                Column {
+                    Field(stringResource(R.string.name), bookmarkName) { bookmarkName = it }
+                    Field(stringResource(R.string.bookmark_folder), bookmarkFolder) { bookmarkFolder = it }
+                }
+            },
             confirmButton = {
                 TextButton(enabled = bookmarkName.isNotBlank(), onClick = {
                     val entries = model.bookmarks.toMutableList()
-                    val bookmark = Bookmark(bookmarkName.trim(), login)
+                    val bookmark = Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim())
                     if (bookmarkIndex in entries.indices) entries[bookmarkIndex] = bookmark
                     else entries.add(bookmark)
                     model.saveBookmarks(entries)
                     editingBookmark = false
                     bookmarkIndex = -1
                     bookmarkName = ""
-                }) { Text("Save") }
+                    bookmarkFolder = ""
+                }) { Text(stringResource(R.string.save)) }
             },
-            dismissButton = { TextButton(onClick = { editingBookmark = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { editingBookmark = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -238,7 +294,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CircularProgressIndicator()
-            Text(if (state?.reconnecting == true) "Reconnecting…" else "Connecting…")
+            Text(if (state?.reconnecting == true) stringResource(R.string.reconnecting) else stringResource(R.string.connecting))
         }
         return
     }
@@ -255,7 +311,13 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     var files by remember(state.audioGeneration, state.reconnecting) {
         mutableStateOf<Pair<Room, String>?>(null)
     }
+    var channelEdit by remember(state.audioGeneration, state.reconnecting) { mutableStateOf<ChannelEditorTarget?>(null) }
     var playbackMember by remember { mutableStateOf<uniffi.opents_core.RoomMember?>(null) }
+    val context = LocalContext.current
+    var showNotificationSettings by rememberSaveable { mutableStateOf(false) }
+    var showOfflineMessages by remember { mutableStateOf(false) }
+    var showPrivilegeKey by rememberSaveable { mutableStateOf(false) }
+    var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var newNickname by rememberSaveable { mutableStateOf("") }
@@ -263,27 +325,32 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         if (state.reconnecting) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Reconnecting…", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Text(stringResource(R.string.reconnecting), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            listOf("Channels", "Chat", "Whispers").forEachIndexed { index, name ->
+            listOf(stringResource(R.string.channels), stringResource(R.string.chat), stringResource(R.string.whispers)).forEachIndexed { index, name ->
                 FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(name) })
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                0 -> Channels(state) { selected = it.id.toString() }
+                0 -> Column {
+                    TextButton(enabled = !state.reconnecting, onClick = {
+                        channelEdit = ChannelEditorTarget(null, ChannelEditorAction.CREATE)
+                    }) { Text(stringResource(R.string.create_channel)) }
+                    Channels(state) { selected = it.id.toString() }
+                }
                 1 -> Chat(model, state, direct, directUid, directName)
                 2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
                     item {
                         TextButton(onClick = model::toggleWhispersBlocked) {
-                            Text(if (model.whispersBlocked) "Allow incoming whispers" else "Block incoming whispers")
+                            Text(if (model.whispersBlocked) stringResource(R.string.allow_whispers) else stringResource(R.string.block_whispers))
                         }
                     }
-                    if (model.whispers.isEmpty()) item { Text("No whisper activity") }
+                    if (model.whispers.isEmpty()) item { Text(stringResource(R.string.no_whispers)) }
                     items(model.whispers.asReversed()) { event ->
                         ListItem(
-                            headlineContent = { Text(if (event.outgoing) "Sent whisper" else "Received whisper") },
+                            headlineContent = { Text(if (event.outgoing) stringResource(R.string.sent_whisper) else stringResource(R.string.received_whisper)) },
                             supportingContent = { Text((event.members + event.channels).joinToString()) },
                         )
                     }
@@ -300,16 +367,16 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                         whisperChannel = null
                         whisperUid = null
                         whisperName = null
-                    }) { Text("Clear") }
+                    }) { Text(stringResource(R.string.clear)) }
                 }
             }
             if (model.echoCancellation != EchoCancellation.IDLE) {
-                Text(model.echoCancellation.label, style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(model.echoCancellation.label), style = MaterialTheme.typography.labelMedium)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { showProfile = true }, enabled = !state.reconnecting) { Text("Status") }
+                TextButton(onClick = { showProfile = true }, enabled = !state.reconnecting) { Text(stringResource(R.string.status)) }
                 OutlinedButton(onClick = model::toggleOutput) {
-                    Text(if (model.outputMuted) "Unmute output" else "Mute output")
+                    Text(if (model.outputMuted) stringResource(R.string.unmute_output) else stringResource(R.string.mute_output))
                 }
                 if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK || whisperName != null) {
                     PushToTalk(model, whisperChannel?.toULongOrNull(), whisperUid)
@@ -322,6 +389,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
             }
         }
     }
+    channelEdit?.let { target -> ChannelEditor(model, state, target) { channelEdit = null } }
     files?.let { (room, password) ->
         ChannelFiles("${room.name} files", { model.channelFiles(room.id, password) }) { files = null }
     }
@@ -330,17 +398,22 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
             .firstOrNull { it.clientId == selectedMember.clientId && it.uid == selectedMember.uid }
         if (latest != null) MemberPlayback(model, latest) { playbackMember = null }
     }
+    if (showNotificationSettings) NotificationSettings { showNotificationSettings = false }
+    if (showOfflineMessages && !state.reconnecting) {
+        key(state.audioGeneration) { OfflineMessages(model) { showOfflineMessages = false } }
+    }
+    if (showAudioDiagnostics) AudioDiagnostics(model) { showAudioDiagnostics = false }
     if (showAudioSettings) {
         AlertDialog(
             onDismissRequest = { showAudioSettings = false },
-            title = { Text("Transmission mode") },
+            title = { Text(stringResource(R.string.transmission_mode)) },
             text = {
                 Column {
                     TransmissionMode.entries.forEach { mode ->
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             RadioButton(selected = model.transmissionMode == mode,
                                 onClick = { model.changeTransmissionMode(mode) })
-                            Text(mode.label)
+                            Text(stringResource(mode.label))
                         }
                     }
                     if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
@@ -350,36 +423,68 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showAudioSettings = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showAudioSettings = false }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+    if (showPrivilegeKey) {
+        var key by remember(model.privilegeKey) { mutableStateOf(model.privilegeKey) }
+        AlertDialog(
+            onDismissRequest = { showPrivilegeKey = false },
+            title = { Text(stringResource(R.string.privilege_key)) },
+            text = { Field(stringResource(R.string.privilege_key), key, secret = true) { key = it } },
+            confirmButton = {
+                TextButton(enabled = key.isNotBlank() && !state.reconnecting, onClick = {
+                    model.redeemPrivilegeKey(key)
+                    showPrivilegeKey = false
+                }) { Text(stringResource(R.string.redeem)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPrivilegeKey = false }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
     if (showProfile) {
         AlertDialog(
             onDismissRequest = { showProfile = false },
-            title = { Text("My status") },
+            title = { Text(stringResource(R.string.my_status)) },
             text = {
-                Column {
-                    Field("New nickname", newNickname) { newNickname = it }
+                Column(Modifier.heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
+                    Field(stringResource(R.string.new_nickname), newNickname) { newNickname = it }
                     TextButton(enabled = newNickname.isNotBlank(), onClick = {
                         model.updateNickname(newNickname)
                         showProfile = false
-                    }) { Text("Change nickname") }
-                    Field("Away message", awayReason) { awayReason = it }
-                    TextButton(onClick = { model.updateAway(awayReason); showProfile = false }) { Text("Set away") }
-                    TextButton(onClick = { model.updateAway(null); showProfile = false }) { Text("Clear away") }
-                    TextButton(onClick = { showProfile = false; contacts() }) { Text("Contacts") }
-                    TextButton(onClick = { showProfile = false; showAudioSettings = true }) { Text("Transmission mode") }
+                    }) { Text(stringResource(R.string.change_nickname)) }
+                    Field(stringResource(R.string.away_message), awayReason) { awayReason = it }
+                    TextButton(onClick = { model.updateAway(awayReason); showProfile = false }) { Text(stringResource(R.string.set_away)) }
+                    TextButton(onClick = { model.updateAway(null); showProfile = false }) { Text(stringResource(R.string.clear_away)) }
+                    TextButton(onClick = { showProfile = false; contacts() }) { Text(stringResource(R.string.contacts)) }
+                    TextButton(onClick = { showProfile = false; showAudioDiagnostics = true }) {
+                        Text(stringResource(R.string.voice_diagnostics))
+                    }
+                    TextButton(onClick = { showProfile = false; showAudioSettings = true }) { Text(stringResource(R.string.transmission_mode)) }
+                    TextButton(onClick = { showProfile = false; showNotificationSettings = true }) {
+                        Text(stringResource(R.string.notifications))
+                    }
+                    TextButton(onClick = { showProfile = false; showOfflineMessages = true }) {
+                        Text(stringResource(R.string.offline_messages))
+                    }
+                    TextButton(onClick = { showProfile = false; showPrivilegeKey = true }) { Text(stringResource(R.string.privilege_key)) }
+                    serverInviteUrl(model.login.address)?.let { invite ->
+                        TextButton(onClick = { shareInvite(context, invite) }) { Text(stringResource(R.string.share_invite)) }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { showProfile = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showProfile = false }) { Text(stringResource(R.string.close)) } },
         )
     }
     state.rooms.firstOrNull { it.id.toString() == selected }?.let { room ->
         ChannelDialog(model, room, !state.reconnecting, { selected = null },
             details = { member -> playbackMember = member; selected = null },
-            join = { model.join(room.id, it); selected = null },
+            join = { model.join(room.id, it) },
+            edit = { action -> channelEdit = ChannelEditorTarget(room, action); selected = null },
             subscription = { model.setSubscription(room, it) },
             poke = model::sendPoke,
+            share = serverInviteUrl(model.login.address, room.id)?.let { invite -> { shareInvite(context, invite) } },
             files = { password ->
                 files = room to password
                 selected = null
@@ -449,15 +554,20 @@ private fun ChannelDialog(
     room: Room,
     online: Boolean,
     close: () -> Unit,
-    join: (String) -> Unit,
+    join: suspend (String) -> String?,
+    edit: (ChannelEditorAction) -> Unit,
     details: (uniffi.opents_core.RoomMember) -> Unit,
     subscription: (Boolean) -> Unit,
     poke: (UShort, String, String) -> Unit,
     files: (String) -> Unit,
+    share: (() -> Unit)?,
     whisper: (ULong?, String?, String) -> Unit,
     chat: (UShort, String, String) -> Unit,
 ) {
     var password by remember(room.id) { mutableStateOf("") }
+    var joining by remember(room.id) { mutableStateOf(false) }
+    var joinError by remember(room.id) { mutableStateOf<String?>(null) }
+    val coroutine = rememberCoroutineScope()
     var pokeTarget by remember { mutableStateOf<uniffi.opents_core.RoomMember?>(null) }
     var pokeMessage by remember { mutableStateOf("") }
     if (pokeTarget != null) {
@@ -465,12 +575,12 @@ private fun ChannelDialog(
         AlertDialog(
             onDismissRequest = { pokeTarget = null },
             title = { Text("Poke ${member.name}") },
-            text = { Field("Message", pokeMessage) { pokeMessage = it } },
+            text = { Field(stringResource(R.string.message), pokeMessage) { pokeMessage = it } },
             confirmButton = { TextButton(enabled = online, onClick = {
                 member.uid?.let { poke(member.clientId, it, pokeMessage) }
                 pokeTarget = null
-            }) { Text("Send") } },
-            dismissButton = { TextButton(onClick = { pokeTarget = null }) { Text("Cancel") } },
+            }) { Text(stringResource(R.string.send)) } },
+            dismissButton = { TextButton(onClick = { pokeTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
         return
     }
@@ -481,15 +591,8 @@ private fun ChannelDialog(
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 Text(listOf(room.kind, room.codec, room.topic).filterNotNull().joinToString(" · "))
                 room.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
-                if (room.passwordRequired) Field("Channel password", password, secret = true) { password = it }
-                TextButton(enabled = online, onClick = { whisper(room.id, null, room.name) }) { Text("Whisper to channel") }
-                TextButton(enabled = online, onClick = { files(password) }) { Text("Channel files") }
-                TextButton(enabled = online, onClick = { subscription(false) }) {
-                    Text(if (room.subscribed) "Unsubscribe" else "Subscribe")
-                }
-                TextButton(enabled = online, onClick = { subscription(true) }) {
-                    Text(if (room.subscribed) "Unsubscribe subtree" else "Subscribe subtree")
-                }
+                joinError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (joining) LinearProgressIndicator()
                 room.memberDetails.forEach { member ->
                     HorizontalDivider()
                     TextButton(onClick = { details(member) }) {
@@ -499,22 +602,66 @@ private fun ChannelDialog(
                     val uid = member.uid
                     if (uid != null && !member.isSelf) {
                         FlowRow {
-                            TextButton(onClick = { chat(member.clientId, uid, member.name) }) { Text("Chat") }
-                            TextButton(enabled = online, onClick = { whisper(null, uid, member.name) }) { Text("Whisper") }
-                            TextButton(enabled = online, onClick = { pokeMessage = ""; pokeTarget = member }) { Text("Poke") }
+                            TextButton(onClick = { chat(member.clientId, uid, member.name) }) { Text(stringResource(R.string.chat)) }
+                            TextButton(enabled = online, onClick = { whisper(null, uid, member.name) }) { Text(stringResource(R.string.whisper)) }
+                            TextButton(enabled = online, onClick = { pokeMessage = ""; pokeTarget = member }) { Text(stringResource(R.string.poke)) }
                             TextButton(onClick = { model.toggleFriend(uid, member.name) }) {
-                                Text(if (uid in model.friends) "Remove contact" else "Add contact")
+                                Text(if (uid in model.friends) stringResource(R.string.remove_contact) else stringResource(R.string.add_contact))
                             }
                             TextButton(onClick = { model.toggleBlocked(uid) }) {
-                                Text(if (uid in model.blockedUids) "Unblock" else "Block")
+                                Text(if (uid in model.blockedUids) stringResource(R.string.unblock) else stringResource(R.string.block))
                             }
                         }
                     }
                 }
+                FlowRow {
+                    TextButton(enabled = online && !joining, onClick = { edit(ChannelEditorAction.EDIT) }) {
+                        Text(stringResource(R.string.edit_channel))
+                    }
+                    TextButton(enabled = online && !joining, onClick = { edit(ChannelEditorAction.CREATE) }) {
+                        Text(stringResource(R.string.create_subchannel))
+                    }
+                    TextButton(enabled = online && !joining, onClick = { edit(ChannelEditorAction.MOVE) }) {
+                        Text(stringResource(R.string.move_channel))
+                    }
+                    TextButton(enabled = online && !joining, onClick = { edit(ChannelEditorAction.DELETE) }) {
+                        Text(stringResource(R.string.delete_channel))
+                    }
+                }
+                if (room.passwordRequired) Field(stringResource(R.string.channel_password), password, secret = true) { password = it }
+                TextButton(enabled = online, onClick = { whisper(room.id, null, room.name) }) { Text(stringResource(R.string.whisper_to_channel)) }
+                share?.let {
+                    TextButton(onClick = it) { Text(stringResource(R.string.share_invite)) }
+                }
+                TextButton(enabled = online, onClick = { files(password) }) { Text(stringResource(R.string.channel_files)) }
+                TextButton(enabled = online, onClick = { subscription(false) }) {
+                    Text(if (room.subscribed) stringResource(R.string.unsubscribe) else stringResource(R.string.subscribe))
+                }
+                TextButton(enabled = online, onClick = { subscription(true) }) {
+                    Text(if (room.subscribed) stringResource(R.string.unsubscribe_subtree) else stringResource(R.string.subscribe_subtree))
+                }
+
             }
         },
-        confirmButton = { TextButton(onClick = { join(password) }, enabled = online) { Text("Join") } },
-        dismissButton = { TextButton(onClick = close) { Text("Close") } },
+        confirmButton = {
+            TextButton(enabled = online && !joining, onClick = {
+                joining = true
+                joinError = null
+                coroutine.launch {
+                    try {
+                        joinError = join(password)
+                        if (joinError == null) close()
+                    } catch (failure: kotlinx.coroutines.CancellationException) {
+                        throw failure
+                    } catch (failure: Exception) {
+                        joinError = failure.localizedMessage ?: "Unable to join the channel."
+                    } finally {
+                        joining = false
+                    }
+                }
+            }) { Text(stringResource(R.string.join)) }
+        },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
     )
 }
 
@@ -543,7 +690,7 @@ private fun Chat(
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Channel", "Server", directName).take(if (directUid == null) 2 else 3).forEachIndexed { index, name ->
+            listOf(stringResource(R.string.channel), stringResource(R.string.server), directName).take(if (directUid == null) 2 else 3).forEachIndexed { index, name ->
                 FilterChip(selected = target == index, onClick = { target = index }, label = {
                     Text(name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }, modifier = if (index == 2) Modifier.weight(1f, fill = false) else Modifier)
@@ -552,27 +699,27 @@ private fun Chat(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll) {
             items(messages, key = { it.id.toString() }) { line ->
                 ListItem(headlineContent = { Text(line.text) },
-                    supportingContent = { Text(if (line.outgoing) "You" else line.sender) })
+                    supportingContent = { Text(if (line.outgoing) stringResource(R.string.you) else line.sender) })
             }
         }
         if (!atEnd && messages.isNotEmpty()) {
             TextButton(onClick = { coroutine.launch { scroll.animateScrollToItem(messages.lastIndex) } }) {
-                Text("Jump to latest")
+                Text(stringResource(R.string.jump_to_latest))
             }
         }
-        if (target == 2 && direct == null) Text("Member is currently unavailable.")
+        if (target == 2 && direct == null) Text(stringResource(R.string.member_unavailable))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = draft,
                 onValueChange = { model.editDraft(scope, it) },
-                label = { Text("Message") },
+                label = { Text(stringResource(R.string.message)) },
                 modifier = Modifier.weight(1f),
                 maxLines = 4,
             )
             Button(enabled = scope != null && !state.reconnecting && draft.isNotBlank() && !model.isSending(scope) &&
                 (target != 2 || direct != null), onClick = {
                 scope?.let { model.send(it, draft) }
-            }) { Text("Send") }
+            }) { Text(stringResource(R.string.send)) }
         }
     }
 }
@@ -590,7 +737,7 @@ private fun ToggleMicrophone(model: ConnectionModel, available: Boolean) {
                 model.beginTalk()
             else -> permission.launch(Manifest.permission.RECORD_AUDIO)
         }
-    }) { Text(if (model.sharingMicrophone) "Mute microphone" else "Enable microphone") }
+    }) { Text(if (model.sharingMicrophone) stringResource(R.string.mute_microphone) else stringResource(R.string.enable_microphone)) }
 }
 
 @Composable
@@ -633,17 +780,22 @@ private fun PushToTalk(model: ConnectionModel, channel: ULong?, uid: String?) {
         },
     ) {
         Text(when {
-            model.sharingMicrophone -> "Talking"
-            current?.audioSupported == false -> "Unsupported codec"
-            else -> "Hold to talk"
+            model.sharingMicrophone -> stringResource(R.string.talking)
+            current?.audioSupported == false -> stringResource(R.string.unsupported_codec)
+            else -> stringResource(R.string.hold_to_talk)
         }, Modifier.padding(12.dp))
     }
 }
 
 @Composable
-private fun Field(label: String, value: String, secret: Boolean = false, edit: (String) -> Unit) {
+internal fun Field(label: String, value: String, secret: Boolean = false, edit: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = edit, label = { Text(label) },
         modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
+}
+
+private fun shareInvite(context: android.content.Context, invite: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invite)
+    context.startActivity(Intent.createChooser(send, null))
 }
