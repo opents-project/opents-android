@@ -10,4 +10,6 @@
     <string name="offline_draft">Draft · %1$s</string>
     <string name="discard_offline_draft">Discard draft</string>
     <string name="offline_delivery_unconfirmed">Delivery could not be confirmed. Check with the recipient before sending again.</string>
+    <string name="offline_message_detail">Offline message</string>
+    <string name="offline_unread">Unread</string>
 </resources>

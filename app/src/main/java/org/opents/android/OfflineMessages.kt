@@ -1,27 +1,32 @@
 package org.opents.android
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -52,6 +57,7 @@ internal fun offlineDeliveryUnconfirmed(response: OfflineMessageResponse?): Bool
         "Connection closed", "Connection interrupted", "Offline message request timed out.",
     )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OfflineMessages(
     model: ConnectionModel,
@@ -171,135 +177,172 @@ internal fun OfflineMessages(
     LaunchedEffect(directRecipient, generation, available) {
         if (available && directRecipient == null) run { request(OfflineMessageAction.List) }
     }
-    AlertDialog(
-        onDismissRequest = { if (!busy) back() },
-        title = {
-            Text(stringResource(if (directRecipient == null) R.string.offline_messages else R.string.write_offline_message))
-        },
-        text = {
-            Column(
-                modifier = if (writing || message != null) Modifier.verticalScroll(rememberScrollState()) else Modifier,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (busy || sending) LinearProgressIndicator()
-                if (!available) Text(stringResource(R.string.reconnecting))
-                error?.let { Text(it) }
-                val selected = message
-                when {
-                    writing -> {
-                        if (draft.deliveryUnconfirmed) Text(stringResource(R.string.offline_delivery_unconfirmed))
-                        if (slot == OfflineDrafts.NEW) {
-                            Field(stringResource(R.string.recipient_uid), recipient) { edit { current -> current.copy(recipient = it) } }
-                            known[recipient.trim()]?.let { Text(it) }
-                            if (known.isNotEmpty()) {
-                                var picking by remember { mutableStateOf(false) }
-                                Box {
-                                    TextButton(onClick = { picking = true }) { Text(stringResource(R.string.known_recipients)) }
-                                    DropdownMenu(expanded = picking, onDismissRequest = { picking = false },
-                                        modifier = Modifier.heightIn(max = 240.dp)) {
-                                        known.entries.sortedWith(compareBy({ it.value.lowercase() }, { it.key })).forEach { (uid, name) ->
-                                            DropdownMenuItem(text = { Text(name) }, onClick = { edit { current -> current.copy(recipient = uid) }; picking = false })
+    fun sendDraft() {
+        val submittedSlot = slot ?: return
+        val expectedGeneration = generation ?: return
+        val pending = model.sendOfflineDraft(account, expectedGeneration, submittedSlot, draft.revision)
+            ?: return
+        error = null
+        scope.launch {
+            val result = pending.await()
+            if (slot != submittedSlot) return@launch
+            val response = result.response
+            when {
+                response == OfflineMessageResponse.Confirmed -> {
+                    Toast.makeText(context, R.string.offline_sent, Toast.LENGTH_SHORT).show()
+                    if (result.removed && submittedSlot !in drafts.entries) {
+                        if (directRecipient != null) close()
+                        else {
+                            slot = null
+                            message = null
+                        }
+                    }
+                }
+                offlineDeliveryUnconfirmed(response) -> {
+                    if (drafts.entries[submittedSlot]?.deliveryUnconfirmed != true) {
+                        error = context.getString(R.string.offline_delivery_unconfirmed)
+                    }
+                }
+                response != null -> handleResponse(response)
+            }
+        }
+    }
+
+    val selected = message
+    val title = when {
+        writing -> R.string.write_offline_message
+        selected != null -> R.string.offline_message_detail
+        else -> R.string.offline_messages
+    }
+    Dialog(onDismissRequest = { if (!busy) back() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Scaffold(
+                modifier = Modifier.imePadding(),
+                containerColor = MaterialTheme.colorScheme.surface,
+                topBar = {
+                    TopAppBar(
+                        title = { Text(stringResource(title)) },
+                        navigationIcon = {
+                            IconButton(enabled = !busy, onClick = ::back) {
+                                Icon(painterResource(R.drawable.ic_mail_back), stringResource(R.string.offline_back))
+                            }
+                        },
+                        actions = {
+                            when {
+                                writing && draft.revision.isNotEmpty() -> IconButton(enabled = !sending, onClick = { discard = true }) {
+                                    Icon(painterResource(R.drawable.ic_mail_delete), stringResource(R.string.discard_offline_draft))
+                                }
+                                !writing && selected != null -> IconButton(enabled = !busy && available, onClick = { deleting = selected }) {
+                                    Icon(painterResource(R.drawable.ic_mail_delete), stringResource(R.string.delete))
+                                }
+                                !writing -> IconButton(enabled = !busy && available, onClick = { run { request(OfflineMessageAction.List) } }) {
+                                    Icon(painterResource(R.drawable.ic_mail_refresh), stringResource(R.string.refresh))
+                                }
+                            }
+                        },
+                    )
+                },
+                floatingActionButton = {
+                    if (!writing && selected == null) {
+                        val label = stringResource(R.string.new_message)
+                        Box(Modifier.windowInsetsPadding(WindowInsets.safeGestures.only(WindowInsetsSides.Bottom))) {
+                            ExtendedFloatingActionButton(
+                                onClick = { composeFor(null) },
+                                modifier = Modifier.semantics { contentDescription = label },
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                icon = { Icon(painterResource(R.drawable.ic_mail_compose), null) },
+                                text = { Text(label) },
+                            )
+                        }
+                    }
+                },
+                bottomBar = {
+                    if (writing || selected != null) {
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeContent.only(WindowInsetsSides.Bottom))
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                if (writing) {
+                                    Button(enabled = available && !busy && !sending && recipient.isNotBlank() &&
+                                        subject.isNotBlank() && content.isNotBlank(), onClick = ::sendDraft) { Text(stringResource(R.string.send)) }
+                                } else if (selected != null) {
+                                    if (messages.any { it.id == selected.id && !it.isRead }) TextButton(enabled = available && !busy,
+                                        onClick = { run { markRead(selected.id) } }) { Text(stringResource(R.string.mark_read)) }
+                                    Button(enabled = !busy, onClick = { composeFor(selected.senderUid) }) { Text(stringResource(R.string.offline_reply)) }
+                                }
+                            }
+                        }
+                    }
+                },
+            ) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (busy || sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (!available) Text(stringResource(R.string.reconnecting), Modifier.padding(12.dp))
+                    error?.let { Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error) }
+                    if (writing) {
+                        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (draft.deliveryUnconfirmed) Text(stringResource(R.string.offline_delivery_unconfirmed))
+                            if (slot == OfflineDrafts.NEW) {
+                                Field(stringResource(R.string.recipient_uid), recipient) { edit { current -> current.copy(recipient = it) } }
+                                known[recipient.trim()]?.let { Text(it) }
+                                if (known.isNotEmpty()) {
+                                    var picking by remember { mutableStateOf(false) }
+                                    Box {
+                                        TextButton(onClick = { picking = true }) { Text(stringResource(R.string.known_recipients)) }
+                                        DropdownMenu(expanded = picking, onDismissRequest = { picking = false },
+                                            modifier = Modifier.heightIn(max = 280.dp)) {
+                                            known.entries.sortedBy { it.value.lowercase() }.forEach { (uid, name) ->
+                                                DropdownMenuItem(text = { Text(name) }, onClick = {
+                                                    edit { current -> current.copy(recipient = uid) }
+                                                    picking = false
+                                                })
+                                            }
                                         }
                                     }
                                 }
+                            } else {
+                                Text(stringResource(R.string.offline_message_to, known[recipient] ?: draft.name.ifBlank { recipient }),
+                                    style = MaterialTheme.typography.titleMedium)
                             }
-                        } else {
-                            Text(stringResource(R.string.offline_message_to, known[recipient] ?: draft.name.ifBlank { recipient }))
+                            Field(stringResource(R.string.subject), subject) { edit { current -> current.copy(subject = it) } }
+                            OutlinedTextField(value = content, onValueChange = { edit { current -> current.copy(body = it) } },
+                                label = { Text(stringResource(R.string.message)) }, modifier = Modifier.fillMaxWidth(), minLines = 5)
                         }
-                        Field(stringResource(R.string.subject), subject) { edit { current -> current.copy(subject = it) } }
-                        OutlinedTextField(value = content, onValueChange = { edit { current -> current.copy(body = it) } },
-                            label = { Text(stringResource(R.string.message)) }, maxLines = 5)
-                        if (draft.revision.isNotEmpty()) {
-                            TextButton(enabled = !busy && !sending, onClick = { discard = true }) { Text(stringResource(R.string.discard_offline_draft)) }
+                    } else if (selected != null) {
+                        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(selected.subject, style = MaterialTheme.typography.headlineSmall)
+                            Text(known[selected.senderUid] ?: selected.senderUid, style = MaterialTheme.typography.titleSmall)
+                            Text(mailDate(selected.timestamp), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            HorizontalDivider()
+                            SelectionContainer { ChatMessageText(selected.text) }
                         }
-                    }
-                    selected != null -> {
-                        Text(selected.subject)
-                        Text(known[selected.senderUid] ?: selected.senderUid)
-                        Text(selected.text)
-                        Row {
-                            TextButton(enabled = !busy, onClick = {
-                                composeFor(selected.senderUid)
-                            }) { Text(stringResource(R.string.offline_reply)) }
-                            if (messages.any { it.id == selected.id && !it.isRead }) {
-                                TextButton(enabled = !busy, onClick = { run { markRead(selected.id) } }) {
-                                    Text(stringResource(R.string.mark_read))
-                                }
+                    } else if (!busy && messages.isEmpty() && saved.isEmpty() && error == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.empty_inbox)) }
+                    } else {
+                        LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                            items(saved.entries.sortedBy { it.value.name }, key = { it.key }) { (key, entry) ->
+                                ListItem(modifier = Modifier.clickable { slot = key },
+                                    headlineContent = { Text(stringResource(R.string.offline_draft, entry.subject.ifBlank { stringResource(R.string.new_message) })) },
+                                    supportingContent = { Text(known[entry.recipient] ?: entry.name.ifBlank { entry.recipient }) })
+                                HorizontalDivider()
                             }
-                            TextButton(enabled = !busy, onClick = { deleting = selected }) {
-                                Text(stringResource(R.string.delete))
-                            }
-                        }
-                    }
-                    else -> {
-                        Row {
-                            TextButton(enabled = !busy, onClick = { run { request(OfflineMessageAction.List) } }) {
-                                Text(stringResource(R.string.refresh))
-                            }
-                            TextButton(enabled = !busy, onClick = { composeFor(null) }) {
-                                Text(stringResource(R.string.new_message))
-                            }
-                        }
-                        if (!busy && messages.isEmpty() && saved.isEmpty() && error == null) Text(stringResource(R.string.empty_inbox))
-                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                            items(saved.entries.filter { it.value.revision.isNotEmpty() }.sortedBy { it.value.name }, key = { it.key }) { (key, entry) ->
-                                TextButton(onClick = { slot = key }) {
-                                    Text(stringResource(R.string.offline_draft, entry.subject.ifBlank { entry.name.ifBlank { entry.recipient } }))
-                                }
-                            }
-                            items(messages, key = { it.id.toLong() }) { entry ->
-                                TextButton(enabled = !busy, onClick = {
+                            items(messages.sortedByDescending { it.timestamp }, key = { it.id.toLong() }) { entry ->
+                                InboxRow(entry, known[entry.senderUid] ?: entry.senderUid, enabled = !busy && available) {
                                     run { if (request(OfflineMessageAction.Read(entry.id)) && !entry.isRead) markRead(entry.id) }
-                                }) {
-                                    Text(if (entry.isRead) entry.subject else "• ${entry.subject}")
                                 }
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (writing) {
-                TextButton(enabled = available && !busy && !sending && recipient.isNotBlank() &&
-                    subject.isNotBlank() && content.isNotBlank(), onClick = {
-                    val submittedSlot = slot ?: return@TextButton
-                    val expectedGeneration = generation ?: return@TextButton
-                    val pending = model.sendOfflineDraft(account, expectedGeneration, submittedSlot, draft.revision)
-                        ?: return@TextButton
-                    error = null
-                    scope.launch {
-                        val result = pending.await()
-                        if (slot != submittedSlot) return@launch
-                        val response = result.response
-                        when {
-                            response == OfflineMessageResponse.Confirmed -> {
-                                Toast.makeText(context, R.string.offline_sent, Toast.LENGTH_SHORT).show()
-                                if (result.removed && submittedSlot !in drafts.entries) {
-                                    if (directRecipient != null) close()
-                                    else {
-                                        slot = null
-                                        message = null
-                                    }
-                                }
-                            }
-                            offlineDeliveryUnconfirmed(response) -> {
-                                if (drafts.entries[submittedSlot]?.deliveryUnconfirmed != true) {
-                                    error = context.getString(R.string.offline_delivery_unconfirmed)
-                                }
-                            }
-                            response != null -> handleResponse(response)
-                        }
-                    }
-                }) { Text(stringResource(R.string.send)) }
-            } else TextButton(onClick = close) { Text(stringResource(R.string.close)) }
-        },
-        dismissButton = {
-            if (writing || message != null) TextButton(enabled = !busy, onClick = ::back) {
-                Text(stringResource(R.string.offline_back))
-            }
-        },
-    )
+        }
+    }
     if (discard) AlertDialog(
         onDismissRequest = { discard = false },
         title = { Text(stringResource(R.string.discard_offline_draft)) },
@@ -333,4 +376,27 @@ internal fun OfflineMessages(
             },
         )
     }
+}
+
+@Composable
+private fun InboxRow(entry: OfflineMessageHeader, sender: String, enabled: Boolean, open: () -> Unit) {
+    val unread = stringResource(R.string.offline_unread)
+    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = open)
+        .semantics { if (!entry.isRead) stateDescription = unread }
+        .padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!entry.isRead) Spacer(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            Text(sender, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(mailDate(entry.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(entry.subject, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (entry.isRead) FontWeight.Normal else FontWeight.SemiBold)
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun mailDate(seconds: Long): String = remember(seconds) {
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(seconds * 1000))
 }

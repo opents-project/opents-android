@@ -10,4 +10,6 @@
     <string name="offline_draft">草稿 · %1$s</string>
     <string name="discard_offline_draft">丢弃草稿</string>
     <string name="offline_delivery_unconfirmed">无法确认是否送达。再次发送前，请先向收件人确认。</string>
+    <string name="offline_message_detail">留言详情</string>
+    <string name="offline_unread">未读</string>
 </resources>
