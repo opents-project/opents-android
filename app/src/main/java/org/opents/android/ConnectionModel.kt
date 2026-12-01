@@ -129,6 +129,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var voiceControlsVisible = false
     private var activationAttempted = false
     private var pendingWhisper: ActiveTransmission? = null
+    private var accessibleWhisperHold = false
     var whisperHeld by mutableStateOf(false)
         private set
     val transmittingWhisper: Boolean get() = transmission?.targets != null
@@ -822,15 +823,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun releaseAudio() {
-        pendingWhisper = null
-        activationAttempted = false
+        endTalk()
         if (recordingVoice || recordingPending) stopRecording()
         audio?.close()
         audio = null
         audioGeneration = null
-        transmission = null
-        locallySpeaking = false
-        sharingMicrophone = false
     }
 
     fun isSending(scope: ChatScope?): Boolean = scope != null && sends[scope.draftKey()] == true
@@ -934,6 +931,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (!isVisible) {
             stopMicrophoneTest()
             cancelCalibration()
+            whisperHeld = false
             endTalk()
             stopRecording()
         }
@@ -1113,7 +1111,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun beginWhisperHold(): Boolean {
+    val captureFailed get() = audio?.captureFailed == true
+
+    fun retryVoiceActivation() { activationAttempted = false }
+
+    fun beginWhisperHold(accessible: Boolean = false): Boolean {
         if (whisperHeld || (sharingMicrophone && transmissionMode != TransmissionMode.VOICE_ACTIVATION)) return false
         val state = session?.snapshot() ?: return false
         val channel = state.currentChannel ?: return false
@@ -1122,6 +1124,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (!request.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) return false
         endTalk()
         whisperHeld = true
+        accessibleWhisperHold = accessible
         pendingWhisper = request
         updateAutomaticCapture(state)
         return true
@@ -1176,6 +1179,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun endTalk() {
+        if (accessibleWhisperHold) whisperHeld = false
+        accessibleWhisperHold = false
         activationAttempted = false
         pendingWhisper = null
         transmission = null

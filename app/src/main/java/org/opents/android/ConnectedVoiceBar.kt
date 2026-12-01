@@ -199,6 +199,8 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
                     android.net.Uri.fromParts("package", context.packageName, null)))
             } else permission.launch(Manifest.permission.RECORD_AUDIO)
         }) { Text(stringResource(R.string.voice_allow_microphone)) }
+    } else if (unavailable == null && model.captureFailed && !model.whisperHeld) {
+        TextButton(modifier = modifier, onClick = model::retryVoiceActivation) { Text(stringResource(R.string.voice_retry_capture)) }
     } else {
         val label = when {
             unavailable != null -> unavailable
@@ -256,7 +258,7 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
     val active = if (whisper) model.whisperHeld else model.sharingMicrophone && !model.transmittingWhisper
     val allowed by rememberUpdatedState(unavailable == null && (!model.sharingMicrophone || active ||
         (whisper && model.transmissionMode == TransmissionMode.VOICE_ACTIVATION)))
-    fun begin() = if (whisper) model.beginWhisperHold() else model.beginTalk()
+    fun begin(accessible: Boolean = false) = if (whisper) model.beginWhisperHold(accessible) else model.beginTalk()
     fun end() = if (whisper) model.endWhisperHold() else model.endTalk()
     DisposableEffect(model, whisper) {
         onDispose { if (whisper) model.endWhisperHold() }
@@ -305,7 +307,7 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
                 if (!allowed && !active) false
                 else {
                     if (active) end()
-                    else if (hasPermission()) begin()
+                    else if (hasPermission()) begin(accessible = true)
                     else permission.launch(Manifest.permission.RECORD_AUDIO)
                     true
                 }

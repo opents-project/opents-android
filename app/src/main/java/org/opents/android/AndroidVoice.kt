@@ -79,6 +79,8 @@ class AndroidVoice(
     }
 
     val isRecording get() = recording
+    var captureFailed by mutableStateOf(false)
+        private set
     val locallySpeaking get() = voice.isLocallySpeaking()
     internal val captureIdle get() = !recording && captureJob?.isCompleted != false
     internal val canRecord get() = outputEnabled && !muted && playbackJob?.isActive == true
@@ -173,6 +175,7 @@ class AndroidVoice(
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
         recording = true
+        captureFailed = false
         updateDevices()
         if (!voice.setWhisperTargets(targets) && targets != null) {
             stopTalking()
@@ -199,6 +202,7 @@ class AndroidVoice(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
+                captureFailed = true
                 reportError(failure.localizedMessage ?: "Microphone interrupted.")
             } finally {
                 if (recording) stopTalking()

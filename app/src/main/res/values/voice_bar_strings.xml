@@ -10,4 +10,5 @@
     <string name="voice_start_whisper">Start whispering</string>
     <string name="voice_start_talk">Start talking</string>
     <string name="voice_stop_talk">Stop transmitting</string>
+    <string name="voice_retry_capture">Microphone interrupted · Retry</string>
 </resources>

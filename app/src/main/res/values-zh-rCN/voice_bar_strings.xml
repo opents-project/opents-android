@@ -10,4 +10,5 @@
     <string name="voice_start_whisper">开始耳语</string>
     <string name="voice_start_talk">开始发言</string>
     <string name="voice_stop_talk">停止发言</string>
+    <string name="voice_retry_capture">麦克风中断，重试</string>
 </resources>
