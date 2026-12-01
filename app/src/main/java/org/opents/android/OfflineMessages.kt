@@ -45,6 +45,13 @@ internal data class OfflineMessageRecipient(
     }
 }
 
+internal data class OfflineDraftSendResult(val response: OfflineMessageResponse?, val removed: Boolean)
+
+internal fun offlineDeliveryUnconfirmed(response: OfflineMessageResponse?): Boolean =
+    response == null || response is OfflineMessageResponse.Failed && response.message in setOf(
+        "Connection closed", "Connection interrupted", "Offline message request timed out.",
+    )
+
 @Composable
 internal fun OfflineMessages(
     model: ConnectionModel,
@@ -81,20 +88,10 @@ internal fun OfflineMessages(
         mutableStateOf(directRecipient?.uid?.let(OfflineDrafts::recipientSlot))
     }
     val writing = slot != null
-    var saved by remember(account) { mutableStateOf(drafts.list()) }
-    var draft by remember(slot, account) {
-        mutableStateOf(saved[slot] ?: OfflineDraft(directRecipient?.uid.orEmpty(), directRecipient?.name.orEmpty()))
-    }
-    fun edit(value: OfflineDraft) {
-        val key = slot ?: return
-        if (busy) return
-        draft = drafts.save(key, value)
-        saved = saved + (key to draft)
-    }
-    fun composeFor(uid: String?, name: String = "") {
-        val key = uid?.let(OfflineDrafts::recipientSlot) ?: OfflineDrafts.NEW
-        if (uid != null && key !in saved) saved = saved + (key to OfflineDraft(uid, name))
-        slot = key
+    val saved = drafts.entries
+    val sending = drafts.isSending(slot)
+    fun composeFor(uid: String?) {
+        slot = uid?.let(OfflineDrafts::recipientSlot) ?: OfflineDrafts.NEW
         error = null
     }
     var discard by remember { mutableStateOf(false) }
@@ -109,13 +106,19 @@ internal fun OfflineMessages(
             if (directRecipient != null) put(directRecipient.uid, directRecipient.name)
         }
     }
+    val defaultRecipient = slot?.takeIf { it != OfflineDrafts.NEW }?.removePrefix("to:").orEmpty()
+    val initialDraft = OfflineDraft(defaultRecipient, known[defaultRecipient].orEmpty())
+    val draft = saved[slot] ?: initialDraft
+    fun edit(change: (OfflineDraft) -> OfflineDraft) {
+        val key = slot ?: return
+        if (!busy) drafts.update(key, initialDraft, change)
+    }
     val recipient = draft.recipient
     val subject = draft.subject
     val content = draft.body
 
-    suspend fun request(action: OfflineMessageAction): Boolean {
-        if (!connectionAvailable()) return false
-        return when (val response = model.offlineMessage(action)) {
+    fun handleResponse(response: OfflineMessageResponse): Boolean {
+        return when (response) {
             is OfflineMessageResponse.Inbox -> { messages = response.messages; true }
             is OfflineMessageResponse.Message -> { message = response.body; true }
             OfflineMessageResponse.Confirmed -> true
@@ -127,6 +130,9 @@ internal fun OfflineMessages(
             }
         }
     }
+
+    suspend fun request(action: OfflineMessageAction): Boolean =
+        connectionAvailable() && handleResponse(model.offlineMessage(action))
 
     fun run(operation: suspend () -> Unit) {
         if (busy || !connectionAvailable()) return
@@ -175,14 +181,15 @@ internal fun OfflineMessages(
                 modifier = if (writing || message != null) Modifier.verticalScroll(rememberScrollState()) else Modifier,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (busy) LinearProgressIndicator()
+                if (busy || sending) LinearProgressIndicator()
                 if (!available) Text(stringResource(R.string.reconnecting))
                 error?.let { Text(it) }
                 val selected = message
                 when {
                     writing -> {
+                        if (draft.deliveryUnconfirmed) Text(stringResource(R.string.offline_delivery_unconfirmed))
                         if (slot == OfflineDrafts.NEW) {
-                            Field(stringResource(R.string.recipient_uid), recipient) { edit(draft.copy(recipient = it)) }
+                            Field(stringResource(R.string.recipient_uid), recipient) { edit { current -> current.copy(recipient = it) } }
                             known[recipient.trim()]?.let { Text(it) }
                             if (known.isNotEmpty()) {
                                 var picking by remember { mutableStateOf(false) }
@@ -191,7 +198,7 @@ internal fun OfflineMessages(
                                     DropdownMenu(expanded = picking, onDismissRequest = { picking = false },
                                         modifier = Modifier.heightIn(max = 240.dp)) {
                                         known.entries.sortedWith(compareBy({ it.value.lowercase() }, { it.key })).forEach { (uid, name) ->
-                                            DropdownMenuItem(text = { Text(name) }, onClick = { edit(draft.copy(recipient = uid)); picking = false })
+                                            DropdownMenuItem(text = { Text(name) }, onClick = { edit { current -> current.copy(recipient = uid) }; picking = false })
                                         }
                                     }
                                 }
@@ -199,11 +206,11 @@ internal fun OfflineMessages(
                         } else {
                             Text(stringResource(R.string.offline_message_to, known[recipient] ?: draft.name.ifBlank { recipient }))
                         }
-                        Field(stringResource(R.string.subject), subject) { edit(draft.copy(subject = it)) }
-                        OutlinedTextField(value = content, onValueChange = { edit(draft.copy(body = it)) },
+                        Field(stringResource(R.string.subject), subject) { edit { current -> current.copy(subject = it) } }
+                        OutlinedTextField(value = content, onValueChange = { edit { current -> current.copy(body = it) } },
                             label = { Text(stringResource(R.string.message)) }, maxLines = 5)
                         if (draft.revision.isNotEmpty()) {
-                            TextButton(enabled = !busy, onClick = { discard = true }) { Text(stringResource(R.string.discard_offline_draft)) }
+                            TextButton(enabled = !busy && !sending, onClick = { discard = true }) { Text(stringResource(R.string.discard_offline_draft)) }
                         }
                     }
                     selected != null -> {
@@ -212,7 +219,7 @@ internal fun OfflineMessages(
                         Text(selected.text)
                         Row {
                             TextButton(enabled = !busy, onClick = {
-                                composeFor(selected.senderUid, known[selected.senderUid].orEmpty())
+                                composeFor(selected.senderUid)
                             }) { Text(stringResource(R.string.offline_reply)) }
                             if (messages.any { it.id == selected.id && !it.isRead }) {
                                 TextButton(enabled = !busy, onClick = { run { markRead(selected.id) } }) {
@@ -254,21 +261,34 @@ internal fun OfflineMessages(
         },
         confirmButton = {
             if (writing) {
-                TextButton(enabled = available && !busy && recipient.isNotBlank() && subject.isNotBlank() &&
-                    content.isNotBlank(), onClick = {
-                    val submitted = draft
+                TextButton(enabled = available && !busy && !sending && recipient.isNotBlank() &&
+                    subject.isNotBlank() && content.isNotBlank(), onClick = {
                     val submittedSlot = slot ?: return@TextButton
-                    run {
-                        if (request(OfflineMessageAction.Send(submitted.recipient.trim(), submitted.subject.trim(), submitted.body))) {
-                            drafts.removeIfUnchanged(submittedSlot, submitted.revision)
-                            saved = drafts.list()
-                            Toast.makeText(context, R.string.offline_sent, Toast.LENGTH_SHORT).show()
-                            if (directRecipient != null) {
-                                close()
-                            } else {
-                                slot = null
-                                message = null
+                    val expectedGeneration = generation ?: return@TextButton
+                    val pending = model.sendOfflineDraft(account, expectedGeneration, submittedSlot, draft.revision)
+                        ?: return@TextButton
+                    error = null
+                    scope.launch {
+                        val result = pending.await()
+                        if (slot != submittedSlot) return@launch
+                        val response = result.response
+                        when {
+                            response == OfflineMessageResponse.Confirmed -> {
+                                Toast.makeText(context, R.string.offline_sent, Toast.LENGTH_SHORT).show()
+                                if (result.removed && submittedSlot !in drafts.entries) {
+                                    if (directRecipient != null) close()
+                                    else {
+                                        slot = null
+                                        message = null
+                                    }
+                                }
                             }
+                            offlineDeliveryUnconfirmed(response) -> {
+                                if (drafts.entries[submittedSlot]?.deliveryUnconfirmed != true) {
+                                    error = context.getString(R.string.offline_delivery_unconfirmed)
+                                }
+                            }
+                            response != null -> handleResponse(response)
                         }
                     }
                 }) { Text(stringResource(R.string.send)) }
@@ -285,10 +305,9 @@ internal fun OfflineMessages(
         title = { Text(stringResource(R.string.discard_offline_draft)) },
         confirmButton = {
             TextButton(onClick = {
-                slot?.let { drafts.removeIfUnchanged(it, draft.revision) }
-                saved = drafts.list()
+                val removed = slot?.let { !drafts.isSending(it) && drafts.removeIfUnchanged(it, draft.revision) }
                 discard = false
-                back()
+                if (removed == true) back()
             }) { Text(stringResource(R.string.delete)) }
         },
         dismissButton = { TextButton(onClick = { discard = false }) { Text(stringResource(R.string.cancel)) } },

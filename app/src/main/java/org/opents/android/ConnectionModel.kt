@@ -11,7 +11,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,6 +26,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.opents_core.ChatLine
 import uniffi.opents_core.ChatScope
 import uniffi.opents_core.LoginOptions
+import uniffi.opents_core.OfflineMessageAction
+import uniffi.opents_core.OfflineMessageResponse
 import uniffi.opents_core.Session
 import uniffi.opents_core.Snapshot
 import uniffi.opents_core.WhisperActivity
@@ -310,6 +316,36 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val result = current.offlineMessage(action, state.audioGeneration)
         return if (session === current && snapshot?.audioGeneration == state.audioGeneration) result
         else uniffi.opents_core.OfflineMessageResponse.Failed("Connection changed.")
+    }
+
+    internal fun sendOfflineDraft(
+        account: ChatHistoryAccount, generation: ULong, slot: String, expectedRevision: String,
+    ): Deferred<OfflineDraftSendResult>? {
+        val current = session ?: return null
+        val state = snapshot ?: return null
+        val scope = viewModelScope
+        if (!scope.isActive || state.reconnecting || state.currentChannel == null ||
+            state.audioGeneration != generation || state.serverKey != account.server ||
+            state.identityUid != account.identity) return null
+        val drafts = OfflineDrafts.forAccount(getApplication<Application>(), account)
+        val sent = drafts.beginSend(slot, expectedRevision) ?: return null
+        return scope.async(start = CoroutineStart.UNDISPATCHED) {
+            var response: OfflineMessageResponse? = null
+            var removed: Boolean
+            try {
+                response = current.offlineMessage(
+                    OfflineMessageAction.Send(sent.recipient.trim(), sent.subject.trim(), sent.body), generation,
+                )
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                // The native request may have reached the server before the exception.
+            } finally {
+                removed = drafts.finishSend(slot, sent, confirmed = response == OfflineMessageResponse.Confirmed,
+                    uncertain = offlineDeliveryUnconfirmed(response))
+            }
+            OfflineDraftSendResult(response, removed)
+        }
     }
 
     suspend fun listTemporaryPasswords(): uniffi.opents_core.TemporaryServerPasswordResponse {

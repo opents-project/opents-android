@@ -1,9 +1,12 @@
 package org.opents.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.opents_core.OfflineMessageResponse
 
 class OfflineDraftsTest {
     private val accounts = mutableMapOf<String, MutableMap<String, String>>()
@@ -15,27 +18,71 @@ class OfflineDraftsTest {
         })
     }
 
+    private val slot = OfflineDrafts.recipientSlot("uid")
+    private val initial = OfflineDraft("uid", "Peer")
+
+    private fun saveMessage(drafts: OfflineDrafts) =
+        drafts.update(slot, initial) { it.copy(subject = "title", body = "text") }
+
     @Test fun reopeningRestoresRecipientAndTextOnlyWithinSameAccount() {
-        val slot = OfflineDrafts.recipientSlot("uid")
-        val draft = open("one", "self").save(slot, OfflineDraft("uid", "Peer", "title", "text"))
-        val generic = open("one", "self").save(OfflineDrafts.NEW, OfflineDraft(subject = "other"))
-        assertEquals(draft, open("one", "self").list()[slot])
-        assertEquals(generic, open("one", "self").list()[OfflineDrafts.NEW])
-        assertNull(open("two", "self").list()[slot])
-        assertNull(open("one", "other").list()[slot])
+        val draft = saveMessage(open("one", "self"))
+        val generic = open("one", "self").update(OfflineDrafts.NEW, OfflineDraft()) { it.copy(subject = "other") }
+        assertEquals(draft, open("one", "self").entries[slot])
+        assertEquals(generic, open("one", "self").entries[OfflineDrafts.NEW])
+        assertNull(open("two", "self").entries[slot])
+        assertNull(open("one", "other").entries[slot])
+    }
+
+    @Test fun fieldEditsMergeAgainstLatestAcrossTabs() {
+        val first = open("one", "self")
+        val second = open("one", "self")
+        first.update(slot, initial) { it.copy(subject = "shared title") }
+        second.update(slot, initial) { it.copy(body = "other tab text") }
+        assertEquals("shared title", second.entries.getValue(slot).subject)
+        first.update(slot, initial) { it.copy(subject = "new title") }
+        assertEquals("other tab text", first.entries.getValue(slot).body)
     }
 
     @Test fun lateConfirmationCannotDeleteIdenticalTextWrittenAgainInAnotherTab() {
-        val slot = OfflineDrafts.recipientSlot("uid")
-        val first = open("one", "self")
-        val second = open("one", "self")
-        val sent = first.save(slot, OfflineDraft("uid", "Peer", "title", "text"))
-        second.save(slot, sent.copy(body = "different"))
-        val replacement = second.save(slot, sent)
+        val shared = open("one", "self")
+        val sent = saveMessage(shared)
+        checkNotNull(shared.beginSend(slot, sent.revision))
+        assertTrue(shared.isSending(slot))
+        assertNull(shared.beginSend(slot, sent.revision))
+        shared.update(slot, initial) { it.copy(body = "different") }
+        val replacement = shared.update(slot, initial) { it.copy(body = "text") }
         assertNotEquals(sent.revision, replacement.revision)
-        first.removeIfUnchanged(slot, sent.revision)
-        assertEquals(replacement, first.list()[slot])
-        second.removeIfUnchanged(slot, replacement.revision)
-        assertNull(first.list()[slot])
+        assertNull(shared.beginSend(slot, replacement.revision))
+        assertFalse(shared.finishSend(slot, sent, confirmed = true, uncertain = false))
+        assertEquals(replacement, shared.entries[slot])
+        val next = checkNotNull(shared.beginSend(slot, replacement.revision))
+        assertTrue(shared.finishSend(slot, next, confirmed = true, uncertain = false))
+        assertFalse(shared.isSending(slot))
+        assertNull(shared.entries[slot])
+    }
+
+    @Test fun failureKeepsDraftAndUnknownDeliverySurvivesReopen() {
+        val shared = open("one", "self")
+        val other = open("one", "other")
+        val draft = saveMessage(shared)
+        val otherDraft = saveMessage(other)
+        val sent = checkNotNull(shared.beginSend(slot, draft.revision))
+        assertEquals(otherDraft, other.beginSend(slot, otherDraft.revision))
+        assertFalse(shared.finishSend(slot, sent, confirmed = false, uncertain = false))
+        assertEquals(draft, shared.entries[slot])
+        val retry = checkNotNull(shared.beginSend(slot, draft.revision))
+        assertFalse(shared.finishSend(slot, retry, confirmed = false, uncertain = true))
+        assertEquals(draft.copy(deliveryUnconfirmed = true), open("one", "self").entries[slot])
+        assertFalse(shared.isSending(slot))
+        assertTrue(other.isSending(slot))
+    }
+
+    @Test fun classifiesTransportInterruptionWithoutTreatingRejectionAsUnknown() {
+        assertTrue(offlineDeliveryUnconfirmed(null))
+        assertTrue(offlineDeliveryUnconfirmed(OfflineMessageResponse.Failed("Connection closed")))
+        assertTrue(offlineDeliveryUnconfirmed(OfflineMessageResponse.Failed("Connection interrupted")))
+        assertTrue(offlineDeliveryUnconfirmed(OfflineMessageResponse.Failed("Offline message request timed out.")))
+        assertFalse(offlineDeliveryUnconfirmed(OfflineMessageResponse.Failed("The subject or message is too long.")))
+        assertFalse(offlineDeliveryUnconfirmed(OfflineMessageResponse.PermissionDenied(null)))
     }
 }

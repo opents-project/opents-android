@@ -9,4 +9,5 @@
     <string name="offline_permission">Permission denied.</string>
     <string name="offline_draft">Draft · %1$s</string>
     <string name="discard_offline_draft">Discard draft</string>
+    <string name="offline_delivery_unconfirmed">Delivery could not be confirmed. Check with the recipient before sending again.</string>
 </resources>
