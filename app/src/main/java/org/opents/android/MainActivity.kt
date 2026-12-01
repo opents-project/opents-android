@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) intent.dataString?.let(hub::receiveInvite)
+        if (savedInstanceState == null) receiveIntent(intent)
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
@@ -80,7 +80,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.dataString?.let(hub::receiveInvite)
+        receiveIntent(intent)
+    }
+
+    private fun receiveIntent(intent: Intent) {
+        if (intent.action == ClientNotifications.EVENT_ACTION) {
+            ClientNotifications(application).receive(intent)?.let(hub::receiveNotification)
+        } else {
+            intent.dataString?.let(hub::receiveInvite)
+        }
     }
 
     override fun onStart() {
@@ -139,6 +147,24 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     var showClientDiagnostics by rememberSaveable { mutableStateOf(false) }
     var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
     var currentServerBookmark by remember(selected.id, model.active) { mutableStateOf<Bookmark?>(null) }
+    val event = hub.notificationEvent
+    val connectedEvent = event?.takeIf { model.active && it.connection == model.notificationConnection }
+    val chatEvent = connectedEvent?.takeIf {
+        it.kind == NotificationKind.CHAT && model.chatThreads[it.chatKey]?.messages?.any { message ->
+            message.id == it.chatMessageId
+        } == true
+    }
+    val routedEvent = connectedEvent?.takeIf { it.kind == NotificationKind.WHISPER || it == chatEvent }
+    LaunchedEffect(event) {
+        if (event != null) {
+            showUpdates = false
+            showContacts = false
+            showClientDiagnostics = false
+            manageConnectedBookmarks = false
+            currentServerBookmark = null
+            requestedPanel = null
+        }
+    }
     val snackbar = remember(selected.id) { SnackbarHostState() }
     LaunchedEffect(selected.id, model.error, model.errorSequence, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
@@ -210,7 +236,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
-                    Connected(model, split, tabs, requestedPanel, { requestedPanel = null }) { showContacts = true }
+                    Connected(model, split, tabs, requestedPanel, { requestedPanel = null },
+                        routedEvent, hub::dismissNotification) { showContacts = true }
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split,
                     diagnostics = { showClientDiagnostics = true },
@@ -230,7 +257,23 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
     if (showClientDiagnostics) ClientDiagnosticsScreen(model.clientDiagnostics) { showClientDiagnostics = false }
-    model.poke?.let { poke ->
+    if (event != null && event != chatEvent) {
+        AlertDialog(
+            onDismissRequest = hub::dismissNotification,
+            title = { Text(event.heading.ifBlank { stringResource(event.kind.title) }) },
+            text = {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (event.server.isNotBlank()) Text(event.server, style = MaterialTheme.typography.labelMedium)
+                    Text(event.message.ifBlank {
+                        stringResource(if (event.kind == NotificationKind.POKE) R.string.poked_you else event.kind.title)
+                    })
+                }
+            },
+            confirmButton = { TextButton(onClick = hub::dismissNotification) { Text(stringResource(R.string.close)) } },
+        )
+    }
+    model.poke?.takeIf { event == null }?.let { poke ->
         AlertDialog(
             onDismissRequest = model::dismissPoke,
             title = { Text(poke.sender) },
@@ -459,7 +502,11 @@ internal fun IdentityPicker(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Composable () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, contacts: () -> Unit) {
+private fun Connected(
+    model: ConnectionModel, split: ConnectionSplit?, tabs: @Composable () -> Unit,
+    panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
+    contacts: () -> Unit,
+) {
     val wide = split != null
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
@@ -529,6 +576,30 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
             null -> return@LaunchedEffect
         }
         onPanelOpened()
+    }
+    LaunchedEffect(event) {
+        if (event == null) return@LaunchedEffect
+        files = null
+        channelEdit = null
+        offlineRecipient = null
+        showOfflineMessages = false
+        showProfile = false
+        showNotificationSettings = false
+        showTemporaryPasswords = false
+        showTalkRequest = false
+        showPrivilegeKey = false
+        showRecordings = false
+        showAudioDiagnostics = false
+        showAudioSettings = false
+        showChannelSounds = false
+        confirmClearWhispers = false
+        privateChatOrigin = null
+        if (event.kind == NotificationKind.CHAT) {
+            chatSelection = event.chatKey
+            tab = 1
+        } else {
+            tab = 2
+        }
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
     var awayReason by rememberSaveable { mutableStateOf("") }
@@ -619,7 +690,9 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
                                 VerticalDivider()
                             }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
-                                ChatScreen(model, state, chatSelection) { chatSelection = it }
+                                ChatScreen(model, state, chatSelection,
+                                    event?.takeIf { it.chatKey == chatSelection }?.chatMessageId,
+                                    onNotificationOpened) { chatSelection = it }
                             }
                         }
                         2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {

@@ -73,7 +73,8 @@ internal class ChatHistoryStore(
     fun receive(
         account: ChatHistoryAccount, lines: List<ChatLine>, reading: String?, names: Map<String, String>,
         receivedAtMillis: Long = System.currentTimeMillis(),
-    ) {
+    ): List<ChatHistoryMessage> {
+        val received = ArrayList<ChatHistoryMessage>(lines.size)
         update(account) { threads ->
             for (line in lines) {
                 val key = line.scope.draftKey()
@@ -81,6 +82,7 @@ internal class ChatHistoryStore(
                 val name = names[key] ?: line.sender.takeIf { line.scope is ChatScope.Direct && !line.outgoing }
                 val message = ChatHistoryMessage(UUID.randomUUID().toString(), line.sender, line.text,
                     line.outgoing, receivedAtMillis)
+                received += message
                 threads[key] = thread.copy(
                     name = name ?: thread.name,
                     messages = (thread.messages + message).takeLast(500),
@@ -90,6 +92,7 @@ internal class ChatHistoryStore(
                 )
             }
         }
+        return received
     }
 
     fun editDraft(account: ChatHistoryAccount, key: String, draft: String, name: String?) {

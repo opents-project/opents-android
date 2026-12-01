@@ -1,5 +1,6 @@
 package org.opents.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,7 +29,10 @@ import java.text.Normalizer
 import java.util.Date
 
 @Composable
-internal fun ChatScreen(model: ConnectionModel, state: Snapshot, selection: String?, select: (String?) -> Unit) {
+internal fun ChatScreen(
+    model: ConnectionModel, state: Snapshot, selection: String?, targetMessage: String?,
+    onTargetOpened: () -> Unit, select: (String?) -> Unit,
+) {
     val current = state.currentChannel?.let { ChatScope.Channel(it) }
     val threads = model.chatThreads
     val destination = selection ?: current?.draftKey() ?: return
@@ -69,6 +73,14 @@ internal fun ChatScreen(model: ConnectionModel, state: Snapshot, selection: Stri
     val account = state.serverKey to state.identityUid
     var searching by rememberSaveable(account, destination) { mutableStateOf(false) }
     var query by rememberSaveable(account, destination) { mutableStateOf("") }
+    var highlightedMessage by rememberSaveable(account, destination) { mutableStateOf<String?>(null) }
+    LaunchedEffect(targetMessage) {
+        if (targetMessage != null) {
+            menu = false
+            searching = false
+            query = ""
+        }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -128,6 +140,14 @@ internal fun ChatScreen(model: ConnectionModel, state: Snapshot, selection: Stri
         key(account, destination, searching) {
             val scroll = rememberLazyListState()
             val coroutine = rememberCoroutineScope()
+            val targetIndex = if (targetMessage == null) -1 else lines.asReversed().indexOfFirst { it.id == targetMessage }
+            LaunchedEffect(targetMessage, targetIndex, searching) {
+                if (!searching && targetIndex >= 0) {
+                    scroll.scrollToItem(targetIndex)
+                    highlightedMessage = targetMessage
+                    onTargetOpened()
+                }
+            }
             val atEnd by remember { derivedStateOf { scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < 24 } }
             DisposableEffect(model, destination, atEnd, searching, state.reconnecting) {
                 if (atEnd && !searching && !state.reconnecting) model.enterChat(destination)
@@ -142,7 +162,10 @@ internal fun ChatScreen(model: ConnectionModel, state: Snapshot, selection: Stri
                         val time = remember(line.receivedAtMillis) {
                             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(line.receivedAtMillis))
                         }
-                        Column {
+                        val highlight = if (line.id == highlightedMessage) {
+                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
+                        } else Modifier
+                        Column(highlight) {
                             Text("${if (line.outgoing) stringResource(R.string.you) else line.sender}  ·  $time",
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             SelectionContainer { ChatMessageText(line.text) }

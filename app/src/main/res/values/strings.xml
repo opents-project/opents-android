@@ -143,6 +143,8 @@
     <string name="connection_tab">Connection %1$d</string>
     <string name="close_tab">Close tab</string>
     <string name="bookmark_folder">Folder (optional)</string>
+    <string name="notifications_blocked_by_system">Android is blocking OpenTS notifications.</string>
+    <string name="open_system_notification_settings">Open system notification settings</string>
     <string name="notifications">Notifications</string>
     <string name="background_notifications">Background notifications</string>
     <string name="chat_notifications">Chat messages</string>

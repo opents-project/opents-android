@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -60,6 +61,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 !state.reconnecting && state.rooms.any { it.id == state.currentChannel && it.audioSupported }
             } == true
     private val alerts by lazy { ClientNotifications(application) }
+    internal var notificationConnection = UUID.randomUUID().toString()
+        private set
     private var polling: Job? = null
     private var testCapture: Job? = null
     var testingMicrophone by mutableStateOf(false)
@@ -786,12 +789,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     }
                     val incoming = connected.takeChat()
                     receiveChat(incoming)
-                    val lastPoke = connected.takePokes(state.audioGeneration).lastOrNull()
-                    if (lastPoke != null && visible) poke = lastPoke
-                    else if (lastPoke != null) alerts.post(
-                        NotificationKind.POKE, state.server,
-                        getApplication<Application>().getString(R.string.mention_poke, lastPoke.sender),
-                    )
+                    val pokes = connected.takePokes(state.audioGeneration)
+                    if (visible) pokes.lastOrNull()?.let { poke = it }
+                    else for (event in pokes) {
+                        alerts.post(NotificationEvent(
+                            NotificationKind.POKE, notificationConnection, state.server,
+                            getApplication<Application>().getString(R.string.mention_poke, event.sender), event.message,
+                        ))
+                    }
                     sharingMicrophone = audio?.isRecording == true
                     if (sharingMicrophone && transmission?.stillAvailable(state, whisperChannels.keys, whisperMembers.keys) != true) {
                         // A recipient leaving stops audio; only releasing the whisper control opens public VAD again.
@@ -805,14 +810,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         whispers = if (account == null) (whispers + events).takeLast(100)
                             else store.appendWhisperHistory(account, events)
                     }
-                    if (!visible) {
-                        incoming.lastOrNull { !it.outgoing }?.let { line ->
-                            alerts.post(NotificationKind.CHAT, state.server, "${line.sender}: ${line.text}")
-                        }
-                        events.lastOrNull { !it.outgoing }?.let {
-                            alerts.post(NotificationKind.WHISPER, state.server,
-                                getApplication<Application>().getString(R.string.received_whisper))
-                        }
+                    if (!visible) for (event in events.filterNot { it.outgoing }) {
+                        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.timestampMs.toLong()))
+                        val detail = listOf(event.members.joinToString(), event.channels.joinToString(), date)
+                            .filter { it.isNotBlank() }.joinToString("\n")
+                        alerts.post(NotificationEvent(
+                            NotificationKind.WHISPER, notificationConnection, state.server,
+                            getApplication<Application>().getString(R.string.received_whisper), detail,
+                        ))
                     }
                     delay(160)
                 }
@@ -845,6 +850,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun release() {
+        notificationConnection = UUID.randomUUID().toString()
         cancelCalibration()
         updateChannelCues(null)
         captureServer = null
@@ -918,7 +924,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             } else emptyMap()
-            chatHistory.receive(account, batch, readingChat.takeIf { selected && visible }, names)
+            val messages = chatHistory.receive(account, batch, readingChat.takeIf { selected && visible }, names)
+            if (!visible && selected) for ((line, message) in batch.zip(messages)) {
+                if (line.outgoing || (line.scope as? ChatScope.Direct)?.uid?.let(blockedUids::contains) == true) continue
+                alerts.post(NotificationEvent(
+                    NotificationKind.CHAT, notificationConnection, snapshot?.server.orEmpty(),
+                    line.sender, line.text, line.scope.draftKey(), message.id,
+                ))
+            }
         }
     }
 

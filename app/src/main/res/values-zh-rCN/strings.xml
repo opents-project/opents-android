@@ -143,6 +143,8 @@
     <string name="connection_tab">连接 %1$d</string>
     <string name="close_tab">关闭标签</string>
     <string name="bookmark_folder">文件夹（可选）</string>
+    <string name="notifications_blocked_by_system">Android 已阻止 OpenTS 通知。</string>
+    <string name="open_system_notification_settings">打开系统通知设置</string>
     <string name="notifications">通知</string>
     <string name="background_notifications">后台通知</string>
     <string name="chat_notifications">聊天消息</string>

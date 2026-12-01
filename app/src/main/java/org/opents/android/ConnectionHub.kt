@@ -77,6 +77,19 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         selected.model.receiveInvite(link)
     }
 
+    internal var notificationEvent by mutableStateOf<NotificationEvent?>(null)
+        private set
+
+    internal fun receiveNotification(event: NotificationEvent) {
+        tabs.firstOrNull { it.model.active && it.model.notificationConnection == event.connection }
+            ?.let { select(it.id) }
+        notificationEvent = event
+    }
+
+    internal fun dismissNotification() {
+        notificationEvent = null
+    }
+
     private fun create(): ConnectionTab {
         val store = ViewModelStore()
         val model = ViewModelProvider(store, factory)[ConnectionModel::class.java]
