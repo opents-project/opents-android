@@ -1,4 +1,10 @@
 <resources>
     <string name="write_offline_message">Write offline message</string>
     <string name="offline_message_to">To %1$s</string>
+    <string name="known_recipients">Known recipients</string>
+    <string name="offline_reply">Reply</string>
+    <string name="offline_sent">Message sent</string>
+    <string name="offline_back">Back</string>
+    <string name="offline_permission_id">Permission denied (#%1$s).</string>
+    <string name="offline_permission">Permission denied.</string>
 </resources>

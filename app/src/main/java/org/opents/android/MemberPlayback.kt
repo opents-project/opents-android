@@ -21,10 +21,11 @@ import uniffi.opents_core.SpeakerSpatialPosition
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MemberPlayback(
+internal fun MemberPlayback(
     model: ConnectionModel,
     member: RoomMember,
     onChat: ((RoomMember) -> Unit)? = null,
+    onWriteOffline: (OfflineMessageRecipient) -> Unit,
     onClose: () -> Unit,
 ) {
     val connection = model.snapshot
@@ -48,7 +49,6 @@ fun MemberPlayback(
     var speaking by remember(generation, member.databaseId) { mutableStateOf(false) }
     var writingComplaint by remember { mutableStateOf(false) }
     var showPoke by remember { mutableStateOf(false) }
-    var offlineRecipient by remember { mutableStateOf<OfflineMessageRecipient?>(null) }
     var removeAvatar by remember { mutableStateOf(false) }
     val chooseAvatar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
         if (source != null && currentMember()?.isSelf == true) model.changeAvatar(source)
@@ -58,7 +58,7 @@ fun MemberPlayback(
             onClose()
             return@LaunchedEffect
         }
-        if (generation != null) currentMember()?.let { model.requestMemberDetails(it, generation) }
+        currentMember()?.let { model.requestMemberDetails(it, generation) }
         while (true) {
             val latest = currentMember()
             quality = latest?.let(model::memberQuality)
@@ -126,13 +126,13 @@ fun MemberPlayback(
                         val snapshot = model.snapshot
                         if (latest != null && !latest.isSelf && !latestUid.isNullOrBlank() &&
                             latest.name.isNotBlank() && snapshot != null) {
-                            offlineRecipient = OfflineMessageRecipient(
+                            onWriteOffline(OfflineMessageRecipient(
                                 uid = latestUid,
                                 name = latest.name,
                                 serverKey = snapshot.serverKey,
                                 identityUid = snapshot.identityUid,
                                 generation = snapshot.audioGeneration,
-                            )
+                            ))
                         }
                     }) { Text(stringResource(R.string.write_offline_message)) }
                 }
@@ -264,10 +264,6 @@ fun MemberPlayback(
                 }
             }
         }
-    }
-
-    offlineRecipient?.let { recipient ->
-        OfflineMessages(model, directRecipient = recipient) { offlineRecipient = null }
     }
 
     if (showPoke) {
