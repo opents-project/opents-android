@@ -45,7 +45,9 @@
     <string name="clear">清除</string>
     <string name="status">状态</string>
     <string name="my_status">我的状态</string>
-    <string name="mute_output">静音输出</string>
+    <string name="mute_output">静音输出并暂停发言</string>
+    <string name="voice_output_paused">输出已静音，发言已暂停</string>
+    <string name="voice_output_unavailable">音频输出不可用</string>
     <string name="unmute_output">恢复输出</string>
     <string name="mute_microphone">关闭麦克风</string>
     <string name="enable_microphone">开启麦克风</string>

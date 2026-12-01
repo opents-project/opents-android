@@ -45,7 +45,9 @@
     <string name="clear">Clear</string>
     <string name="status">Status</string>
     <string name="my_status">My status</string>
-    <string name="mute_output">Mute output</string>
+    <string name="mute_output">Mute output and pause voice</string>
+    <string name="voice_output_paused">Output muted · voice paused</string>
+    <string name="voice_output_unavailable">Audio output unavailable</string>
     <string name="unmute_output">Unmute output</string>
     <string name="mute_microphone">Mute microphone</string>
     <string name="enable_microphone">Enable microphone</string>

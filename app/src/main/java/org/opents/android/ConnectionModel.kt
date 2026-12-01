@@ -66,7 +66,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     private var connectionAttempt = 0
     private var session: Session? = null
-    private var audio: AndroidVoice? = null
+    private var audio by mutableStateOf<AndroidVoice?>(null)
     private var audioGeneration: ULong? = null
     private val artworkMutex = Mutex()
     private val artworkCache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
@@ -733,7 +733,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         }
                         releaseAudio()
                         val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
-                        audio = AndroidVoice(manager, connected.audio(), viewModelScope, { echoCancellation = it }) {
+                        audio = AndroidVoice(manager, connected.audio(), viewModelScope, { echoCancellation = it }, ::stopRecording) {
                             if (attempt == connectionAttempt) error = it
                         }
                         audio?.blockSpeakers(blockedUids)
@@ -939,6 +939,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         audio?.muteInput(microphoneMuted)
     }
 
+    val playbackEnabled get() = audio?.outputEnabled == true
+
     val speakerRequested get() = audio?.speakerRequested == true
 
     fun toggleSpeakerRoute() {
@@ -949,7 +951,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleOutput() {
-        if (!outputMuted) stopRecording()
+        if (!outputMuted) {
+            endTalk()
+            stopRecording()
+        }
         outputMuted = !outputMuted
         refreshAudio()
     }

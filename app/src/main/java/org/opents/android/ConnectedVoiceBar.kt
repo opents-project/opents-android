@@ -39,6 +39,8 @@ internal fun ConnectedVoiceBar(
         room == null -> R.string.voice_no_channel
         !room.audioSupported -> R.string.unsupported_codec
         model.microphoneMuted -> R.string.tree_mic_muted
+        model.outputMuted -> R.string.voice_output_paused
+        !model.playbackEnabled -> R.string.voice_output_unavailable
         model.calibrating -> R.string.voice_calibrating
         !room.mayTransmit() -> R.string.tree_talk_power_required
         else -> null

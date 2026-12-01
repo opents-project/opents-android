@@ -37,11 +37,13 @@ class AndroidVoice(
     private val voice: Voice,
     private val scope: CoroutineScope,
     private val reportEcho: (EchoCancellation) -> Unit,
+    private val stopSessionRecording: () -> Unit,
     private val reportError: (String) -> Unit,
 ) {
     private var playbackJob: Job? = null
     private var captureJob: Job? = null
-    private var outputEnabled = false
+    var outputEnabled by mutableStateOf(false)
+        private set
     private var inputMuted = false
     private var muted = false
     private var recording = false
@@ -122,8 +124,9 @@ class AndroidVoice(
                     } catch (failure: CancellationException) {
                         throw failure
                     } catch (failure: Exception) {
-                        outputEnabled = false
-                        updateDevices()
+                        stopTalking()
+                        playback(false, muted)
+                        stopSessionRecording()
                         reportError(failure.localizedMessage ?: "Audio output failed.")
                     }
                 }
@@ -164,6 +167,7 @@ class AndroidVoice(
 
     @SuppressLint("MissingPermission")
     internal fun talk(targets: WhisperTargets?, gate: VoiceActivity?, reportLevel: (Float) -> Unit): Boolean {
+        if (!canRecord) return false
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
         recording = true
