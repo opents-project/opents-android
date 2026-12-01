@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -93,7 +94,10 @@ private enum class ServerPanel { PROFILE, INBOX }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OpenTS(hub: ConnectionHub) {
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+    ) {
         val split = if (maxWidth >= connectionSplitMinimumWidth) {
             ConnectionSplit(maxWidth, { hub.sidebarFraction }, hub::resizeSidebar, hub::saveSidebarWidth)
         } else null
