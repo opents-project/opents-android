@@ -194,7 +194,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun importIdentity(source: Uri) {
         viewModelScope.launch {
             report {
-                withContext(Dispatchers.IO) {
+                val importedUid = withContext(Dispatchers.IO) {
                     val resolver = getApplication<Application>().contentResolver
                     val bytes = resolver.openInputStream(source)?.use { stream ->
                         val output = java.io.ByteArrayOutputStream()
@@ -209,8 +209,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     } ?: error("Identity file is unavailable.")
                     val imported = parseIdentityExport(bytes) ?: error("Invalid TeamSpeak identity file.")
                     store.importIdentity(imported.uid, imported.credential)
+                    imported.uid
                 }
                 refreshIdentities()
+                if (importedUid in identityUids) selectIdentity(importedUid)
             }
         }
     }
