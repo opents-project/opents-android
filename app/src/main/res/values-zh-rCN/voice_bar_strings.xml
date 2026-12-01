@@ -13,4 +13,17 @@
     <string name="voice_stop_talk">停止发言</string>
     <string name="voice_microphone_interrupted">麦克风输入已中断</string>
     <string name="voice_retry_capture">麦克风中断，重试</string>
+    <string name="route_input">输入设备：%1$s</string>
+    <string name="route_output">输出设备：%1$s</string>
+    <string name="route_unreported">暂无活动路由</string>
+    <string name="route_microphone">内置麦克风</string>
+    <string name="route_earpiece">听筒</string>
+    <string name="route_speaker">内置扬声器</string>
+    <string name="route_wired">有线耳机</string>
+    <string name="route_usb">USB 音频设备</string>
+    <string name="route_bluetooth_call">蓝牙通话（SCO）</string>
+    <string name="route_bluetooth_media">蓝牙媒体（A2DP）</string>
+    <string name="route_bluetooth_le">蓝牙 LE 音频</string>
+    <string name="route_hearing_aid">助听器</string>
+    <string name="route_other">其他音频设备</string>
 </resources>

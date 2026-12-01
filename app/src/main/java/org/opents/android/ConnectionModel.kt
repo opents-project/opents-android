@@ -510,6 +510,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun diagnostics() = audio?.diagnostics()
+    internal fun voiceRoutes() = audio?.routes() ?: VoiceRoutes(null, null)
     fun connectionQuality() = audio?.connectionQuality()
     fun spatialPosition(memberId: ULong) = audio?.spatialPosition(memberId)
     fun setSpatialPosition(memberId: ULong, position: uniffi.opents_core.SpeakerSpatialPosition?) {

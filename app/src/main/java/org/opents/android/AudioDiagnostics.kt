@@ -1,6 +1,9 @@
 package org.opents.android
 
 import android.content.Intent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -16,17 +19,21 @@ import kotlin.math.roundToInt
 @Composable
 fun AudioDiagnostics(model: ConnectionModel, close: () -> Unit) {
     var diagnostics by remember { mutableStateOf(model.diagnostics()) }
+    var routes by remember(model) { mutableStateOf(model.voiceRoutes()) }
     var quality by remember { mutableStateOf(model.connectionQuality()) }
     LaunchedEffect(model) {
         while (true) {
             diagnostics = model.diagnostics()
             quality = model.connectionQuality()
+            routes = model.voiceRoutes()
             delay(350)
         }
     }
     val context = LocalContext.current
     val data = diagnostics
     val stats = buildList {
+        add(stringResource(R.string.route_input, stringResource(routeLabel(routes.input))))
+        add(stringResource(R.string.route_output, stringResource(routeLabel(routes.output))))
         if (data != null) {
             add(stringResource(R.string.audio_received, data.rxPackets.toLong()))
             add(stringResource(R.string.audio_sent, data.txSent.toLong()))
@@ -40,8 +47,7 @@ fun AudioDiagnostics(model: ConnectionModel, close: () -> Unit) {
         onDismissRequest = close,
         title = { Text(stringResource(R.string.voice_diagnostics)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (stats.isEmpty()) Text(stringResource(R.string.member_unavailable))
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 stats.forEach { Text(it) }
             }
         },

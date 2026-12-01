@@ -13,4 +13,17 @@
     <string name="voice_stop_talk">Stop transmitting</string>
     <string name="voice_microphone_interrupted">Microphone input was interrupted</string>
     <string name="voice_retry_capture">Microphone interrupted · Retry</string>
+    <string name="route_input">Input route: %1$s</string>
+    <string name="route_output">Output route: %1$s</string>
+    <string name="route_unreported">No active route reported</string>
+    <string name="route_microphone">Built-in microphone</string>
+    <string name="route_earpiece">Earpiece</string>
+    <string name="route_speaker">Built-in speaker</string>
+    <string name="route_wired">Wired headphones</string>
+    <string name="route_usb">USB audio</string>
+    <string name="route_bluetooth_call">Bluetooth call audio (SCO)</string>
+    <string name="route_bluetooth_media">Bluetooth media (A2DP)</string>
+    <string name="route_bluetooth_le">Bluetooth LE audio</string>
+    <string name="route_hearing_aid">Hearing aid</string>
+    <string name="route_other">Other audio device</string>
 </resources>

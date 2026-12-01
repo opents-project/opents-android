@@ -39,6 +39,10 @@ class AndroidVoice(
     private val reportEcho: (EchoCancellation) -> Unit,
     private val stopSessionRecording: () -> Unit,
 ) {
+    private val inputRoute = StreamRoute()
+    private val outputRoute = StreamRoute()
+    internal fun routes() = VoiceRoutes(inputRoute.deviceType(), outputRoute.deviceType())
+
     private var playbackJob: Job? = null
     private var captureJob: Job? = null
     var outputEnabled by mutableStateOf(false)
@@ -159,6 +163,7 @@ class AndroidVoice(
         try {
             check(track.state == AudioTrack.STATE_INITIALIZED) { "Audio output unavailable." }
             track.play()
+            outputRoute.attach(track)
             while (kotlin.coroutines.coroutineContext.isActive) {
                 val frame = voice.playbackFrame().toFloatArray()
                 wavRecording?.render(frame)
@@ -167,6 +172,7 @@ class AndroidVoice(
                 }
             }
         } finally {
+            outputRoute.detach(track)
             track.release()
         }
     }
@@ -190,7 +196,7 @@ class AndroidVoice(
             try {
                 withContext(Dispatchers.IO) {
                     var levelFrame = 0
-                    captureCommunicationAudio(reportEcho) {
+                    captureCommunicationAudio(reportEcho, inputRoute) {
                         if (gate != null && ++levelFrame % 4 == 0) {
                             val level = levelDbfs(rms(it))
                             scope.launch { if (recording && voice.captureEpoch() == epoch) reportLevel(level) }
@@ -250,6 +256,7 @@ class AndroidVoice(
 @SuppressLint("MissingPermission")
 internal suspend fun captureCommunicationAudio(
     reportEcho: (EchoCancellation) -> Unit,
+    route: StreamRoute? = null,
     frame: (ShortArray) -> Unit,
 ) {
     val channels = AudioFormat.CHANNEL_IN_MONO
@@ -272,6 +279,7 @@ internal suspend fun captureCommunicationAudio(
             }
             runCatching { noise?.enabled = true }
             input.startRecording()
+            route?.attach(input)
             withContext(Dispatchers.Main.immediate) { reportEcho(aec) }
             val samples = ShortArray(CAPTURE_FRAME)
             while (kotlin.coroutines.coroutineContext.isActive) {
@@ -290,6 +298,7 @@ internal suspend fun captureCommunicationAudio(
             noise?.release()
         }
     } finally {
+        route?.detach(input)
         input.release()
     }
 }
