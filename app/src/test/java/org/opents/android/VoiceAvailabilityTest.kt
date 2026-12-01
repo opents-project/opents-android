@@ -78,6 +78,30 @@ class VoiceAvailabilityTest {
         }
     }
 
+    @Test
+    fun savedTargetsResolveOnlyAgainstTheLatestLiveSnapshot() {
+        val peer = member(9u, "stable-peer")
+        val state = snapshot(room(1uL), room(2uL, peer))
+        val account = checkNotNull(state.connectedChatAccount())
+        val disk = mutableMapOf<String, String>()
+        fun store() = WhisperTargetStore(disk::get) { key, value ->
+            if (value == null) disk.remove(key) else disk[key] = value
+        }
+        store().update(account) { it.toggleChannel(2uL, "Room").toggleMember("stable-peer", "Peer") }
+        val reopened = store().apply { open(account) }
+        val restored = reopened.selection(account)
+
+        val reconnected = state.copy(audioGeneration = 2uL, rooms = listOf(room(1uL), room(2uL, peer.copy(clientId = 15u))))
+        assertEquals(account, reconnected.connectedChatAccount())
+        assertEquals(WhisperTargets(listOf(2uL), listOf("stable-peer")), restored.active(reconnected))
+        val noLongerVisible = reconnected.copy(rooms = listOf(room(1uL, peer.copy(uid = "unrelated"))))
+        assertNull(restored.active(noLongerVisible))
+        assertEquals(restored, reopened.selection(account))
+        assertNull(state.copy(reconnecting = true).connectedChatAccount())
+        assertNull(state.copy(currentChannel = null).connectedChatAccount())
+        assertNull(state.copy(serverKey = null).connectedChatAccount())
+    }
+
     private fun snapshot(vararg rooms: Room) = Snapshot(
         server = "Fixture",
         serverKey = "fixture",

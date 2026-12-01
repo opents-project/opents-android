@@ -44,7 +44,7 @@ internal fun ConnectedVoiceBar(
     }
     val targets = model.whisperChannels.values + model.whisperMembers.values
     val whisper = targets.isNotEmpty()
-    val activeTargets = remember(snapshot.rooms, model.whisperChannels, model.whisperMembers) { model.activeWhisperTargets(snapshot) }
+    val activeTargets = remember(snapshot, model.whisperChannels, model.whisperMembers) { model.activeWhisperTargets(snapshot) }
     var showAudioMenu by remember { mutableStateOf(false) }
 
     DisposableEffect(model, snapshot.currentChannel, snapshot.audioGeneration, unavailable) {
@@ -67,7 +67,7 @@ internal fun ConnectedVoiceBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(onClick = model::clearWhisperTargets) { Text(stringResource(R.string.clear)) }
+                    TextButton(enabled = !snapshot.reconnecting, onClick = { model.clearWhisperTargets(snapshot) }) { Text(stringResource(R.string.clear)) }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

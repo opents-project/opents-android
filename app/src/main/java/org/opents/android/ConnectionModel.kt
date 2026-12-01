@@ -90,10 +90,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         get() = chatThreads.values.sumOf { it.unread.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     var poke by mutableStateOf<uniffi.opents_core.ClientPoke?>(null)
         private set
-    var whisperChannels by mutableStateOf(emptyMap<ULong, String>())
-        private set
-    var whisperMembers by mutableStateOf(emptyMap<String, String>())
-        private set
+    private val whisperTargetStore by lazy { WhisperTargetStore.shared(application) }
+    private val whisperTargets: WhisperTargetSelection
+        get() = chatAccount?.let(whisperTargetStore::selection) ?: WhisperTargetSelection.EMPTY
+    val whisperChannels: Map<ULong, String> get() = whisperTargets.channels
+    val whisperMembers: Map<String, String> get() = whisperTargets.members
     private var whisperAccount: String? = null
     var whispers by mutableStateOf(emptyList<WhisperActivity>())
         private set
@@ -627,8 +628,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         artworkCache.evictAll()
         whispers = emptyList()
         whisperAccount = null
-        whisperChannels = emptyMap()
-        whisperMembers = emptyMap()
         polling = viewModelScope.launch {
             var established = false
             try {
@@ -661,12 +660,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     val state = connected.snapshot()
                     snapshot = visibleSnapshot(lastReady, state)
                     if (!state.reconnecting && state.currentChannel != null) {
-                        val account = state.serverKey?.takeIf { it.isNotEmpty() }?.let { server ->
-                            state.identityUid.takeIf { it.isNotEmpty() }?.let { ChatHistoryAccount(server, it) }
-                        }
-                        if (account != null && account != chatAccount) {
+                        val account = state.connectedChatAccount()
+                        if (account != chatAccount) {
+                            endTalk()
                             readingChat = null
-                            chatHistory.open(account)
+                            if (account != null) {
+                                chatHistory.open(account)
+                                whisperTargetStore.open(account)
+                            }
                             chatAccount = account
                         }
                     }
@@ -1004,15 +1005,21 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         calibrationJob?.cancel()
     }
 
-    fun toggleWhisperTarget(channel: ULong?, memberUid: String?, name: String) {
-        endTalk()
-        if (channel != null) {
-            whisperChannels = if (channel in whisperChannels) whisperChannels - channel
-                else whisperChannels + (channel to name)
+    fun toggleWhisperTarget(expected: Snapshot, channel: ULong?, memberUid: String?) {
+        val state = currentWhisperTargetSnapshot(expected) ?: return
+        val account = state.connectedChatAccount() ?: return
+        val selected = whisperTargetStore.selection(account)
+        val updated = if (channel != null) {
+            val room = state.rooms.firstOrNull { it.id == channel } ?: return
+            selected.toggleChannel(room.id, room.name)
+        } else {
+            val member = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
+                .firstOrNull { it.uid == memberUid && !it.isSelf } ?: return
+            selected.toggleMember(memberUid ?: return, member.name)
         }
-        if (memberUid != null) {
-            whisperMembers = if (memberUid in whisperMembers) whisperMembers - memberUid
-                else whisperMembers + (memberUid to name)
+        if (updated != selected) {
+            endTalk()
+            whisperTargetStore.update(account) { updated }
         }
     }
 
@@ -1021,14 +1028,26 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         whisperAccount?.let { store.saveWhisperHistory(it, emptyList()) }
     }
 
-    fun clearWhisperTargets() {
+    fun clearWhisperTargets(expected: Snapshot) {
+        val account = currentWhisperTargetSnapshot(expected)?.connectedChatAccount() ?: return
         endTalk()
-        whisperChannels = emptyMap()
-        whisperMembers = emptyMap()
+        whisperTargetStore.update(account) { WhisperTargetSelection.EMPTY }
     }
 
-    fun activeWhisperTargets(state: Snapshot) =
-        state.visibleWhisperTargets(whisperChannels.keys, whisperMembers.keys)
+    private fun currentWhisperTargetSnapshot(expected: Snapshot): Snapshot? {
+        val account = expected.connectedChatAccount() ?: return null
+        if (!visible || account != chatAccount) return null
+        val current = session?.snapshot() ?: return null
+        return current.takeIf {
+            it.audioGeneration == expected.audioGeneration && it.connectedChatAccount() == account
+        }
+    }
+
+    fun activeWhisperTargets(state: Snapshot): uniffi.opents_core.WhisperTargets? {
+        val account = state.connectedChatAccount() ?: return null
+        if (account != chatAccount) return null
+        return whisperTargetStore.selection(account).active(state)
+    }
 
     fun beginTalk(whisper: Boolean = false): Boolean {
         if (sharingMicrophone) return false

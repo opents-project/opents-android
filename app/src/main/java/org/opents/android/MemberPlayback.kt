@@ -229,8 +229,8 @@ internal fun MemberPlayback(
                     }
                 } else if (uid != null) {
                     TextButton(enabled = canAct, onClick = {
-                        currentMember()?.let {
-                            model.toggleWhisperTarget(null, uid, it.name)
+                        if (connection != null && currentMember() != null) {
+                            model.toggleWhisperTarget(connection, null, uid)
                             onClose()
                         }
                     }) {

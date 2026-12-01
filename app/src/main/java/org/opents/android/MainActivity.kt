@@ -489,6 +489,7 @@ private fun Connected(model: ConnectionModel, wide: Boolean, tabs: @Composable (
         } else if (displayedRoom != null) {
             ChannelDialog(
                 model = model,
+                snapshot = state,
                 inline = wide,
                 room = displayedRoom,
                 online = !state.reconnecting,
@@ -707,6 +708,7 @@ private fun Connected(model: ConnectionModel, wide: Boolean, tabs: @Composable (
 @Composable
 private fun ChannelDialog(
     model: ConnectionModel,
+    snapshot: Snapshot,
     inline: Boolean,
     room: Room,
     online: Boolean,
@@ -820,7 +822,7 @@ private fun ChannelDialog(
                     TextButton(enabled = online && !joining, onClick = { subscription(true) }) {
                         Text(stringResource(if (room.subscribed) R.string.unsubscribe_subtree else R.string.subscribe_subtree))
                     }
-                    TextButton(enabled = online && !joining, onClick = { model.toggleWhisperTarget(room.id, null, room.name) }) {
+                    TextButton(enabled = online && !joining, onClick = { model.toggleWhisperTarget(snapshot, room.id, null) }) {
                         Text(stringResource(if (room.id in model.whisperChannels) R.string.remove_whisper_target else R.string.whisper_to_channel))
                     }
                     share?.let { TextButton(onClick = it) { Text(stringResource(R.string.share_invite)) } }
