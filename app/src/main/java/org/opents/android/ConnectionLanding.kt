@@ -30,6 +30,7 @@ internal fun HomeIcon(icon: Int, description: String? = null) {
 @Composable
 internal fun ConnectionLanding(
     model: ConnectionModel,
+    split: ConnectionSplit?,
     formTitle: Int,
     tabs: @Composable () -> Unit,
     newConnection: () -> Unit,
@@ -43,8 +44,8 @@ internal fun ConnectionLanding(
     var menu by remember { mutableStateOf(false) }
     val editing = model.showConnectionForm
     BackHandler(enabled = editing) { model.showConnectionForm = false }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 740.dp
+    Box(Modifier.fillMaxSize()) {
+        val wide = split != null
         val colors = MaterialTheme.colorScheme
         Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
             TopAppBar(
@@ -84,7 +85,7 @@ internal fun ConnectionLanding(
             }
             Row(Modifier.fillMaxSize()) {
                 if (wide || model.bookmarkLibrary.root.isNotEmpty()) {
-                    Column(if (wide) Modifier.fillMaxWidth(0.37f) else Modifier.fillMaxWidth()) {
+                    Column(if (split != null) Modifier.width(split.sidebarWidth) else Modifier.fillMaxWidth()) {
                         if (wide) tabs()
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +97,7 @@ internal fun ConnectionLanding(
                             Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         BookmarkList(model, edit)
                     }
-                    if (wide) VerticalDivider()
+                    if (split != null) ConnectionSplitHandle(split)
                 }
                 if (wide || model.bookmarkLibrary.root.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

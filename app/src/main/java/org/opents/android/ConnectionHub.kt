@@ -2,8 +2,10 @@ package org.opents.android
 
 import android.app.Application
 import android.content.Intent
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -19,6 +21,18 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     private val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(application)
     private var generation = 0L
     private var visible = false
+    private val layoutPreferences = application.getSharedPreferences("connection_layout", Context.MODE_PRIVATE)
+    internal var sidebarFraction by mutableFloatStateOf(layoutPreferences.getFloat("sidebar_fraction", 0f))
+        private set
+
+    internal fun resizeSidebar(fraction: Float) {
+        sidebarFraction = fraction
+    }
+
+    internal fun saveSidebarWidth() {
+        layoutPreferences.edit().putFloat("sidebar_fraction", sidebarFraction).apply()
+    }
+
     var tabs by mutableStateOf(listOf(create()))
         private set
     var selectedId by mutableStateOf(tabs.first().id)

@@ -93,14 +93,18 @@ private enum class ServerPanel { PROFILE, INBOX }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OpenTS(hub: ConnectionHub) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        OpenTSContent(hub, wide = maxWidth >= 740.dp)
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        val split = if (maxWidth >= connectionSplitMinimumWidth) {
+            ConnectionSplit(maxWidth, { hub.sidebarFraction }, hub::resizeSidebar, hub::saveSidebarWidth)
+        } else null
+        OpenTSContent(hub, split)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenTSContent(hub: ConnectionHub, wide: Boolean) {
+private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
+    val wide = split != null
     val selected = hub.selected
     val model = selected.model
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -182,7 +186,7 @@ private fun OpenTSContent(hub: ConnectionHub, wide: Boolean) {
     ) { padding ->
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
-                if (model.active) Connected(model, wide, tabs, requestedPanel, { requestedPanel = null }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add, tabs)
+                if (model.active) Connected(model, split, tabs, requestedPanel, { requestedPanel = null }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split)
             }
         }
     }
@@ -199,7 +203,7 @@ private fun OpenTSContent(hub: ConnectionHub, wide: Boolean) {
 }
 
 @Composable
-private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: () -> Unit, newTab: () -> Unit, tabs: @Composable () -> Unit) {
+private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: () -> Unit, newTab: () -> Unit, tabs: @Composable () -> Unit, split: ConnectionSplit?) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
     var bookmarkId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -233,7 +237,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
         model.login = bookmark.login
         model.showConnectionForm = true
     }
-    ConnectionLanding(model, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
+    ConnectionLanding(model, split, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
         newConnection = ::newConnection, newTab = newTab, tabs = tabs,
         manageBookmarks = { managingBookmarks = true; model.showConnectionForm = false },
         editFailedConnection = {
@@ -419,14 +423,15 @@ private fun IdentityPicker(model: ConnectionModel) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun Connected(model: ConnectionModel, wide: Boolean, tabs: @Composable () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, contacts: () -> Unit) {
+private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Composable () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, contacts: () -> Unit) {
+    val wide = split != null
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
         BackHandler(onBack = model::disconnect)
         Row(Modifier.fillMaxSize()) {
-            if (wide) {
-                Column(Modifier.fillMaxWidth(0.37f)) { tabs() }
-                VerticalDivider()
+            if (split != null) {
+                Column(Modifier.width(split.sidebarWidth)) { tabs() }
+                ConnectionSplitHandle(split)
             }
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
@@ -533,12 +538,12 @@ private fun Connected(model: ConnectionModel, wide: Boolean, tabs: @Composable (
             Text(stringResource(R.string.reconnecting), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         Row(Modifier.weight(1f).fillMaxWidth()) {
-            if (wide) {
-                Column(Modifier.fillMaxWidth(0.37f).fillMaxHeight()) {
+            if (split != null) {
+                Column(Modifier.width(split.sidebarWidth).fillMaxHeight()) {
                     tabs()
                     tree()
                 }
-                VerticalDivider()
+                ConnectionSplitHandle(split)
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
