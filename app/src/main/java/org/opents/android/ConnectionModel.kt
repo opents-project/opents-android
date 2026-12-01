@@ -126,7 +126,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var voiceThreshold by mutableStateOf(capturePreferences.threshold)
         private set
     private var transmission by mutableStateOf<ActiveTransmission?>(null)
+    private var voiceControlsVisible = false
+    private var activationAttempted = false
+    private var pendingWhisper: ActiveTransmission? = null
+    var whisperHeld by mutableStateOf(false)
+        private set
     val transmittingWhisper: Boolean get() = transmission?.targets != null
+    var locallySpeaking by mutableStateOf(false)
+        private set
     var sharingMicrophone by mutableStateOf(false)
         private set
     var echoCancellation by mutableStateOf(EchoCancellation.IDLE)
@@ -752,6 +759,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     if (sharingMicrophone && transmission?.stillAvailable(state, whisperChannels.keys, whisperMembers.keys) != true) {
                         endTalk()
                     }
+                    locallySpeaking = sharingMicrophone && audio?.locallySpeaking == true
+                    updateAutomaticCapture(state)
                     val events = audio?.whisperEvents().orEmpty()
                     if (events.isNotEmpty()) {
                         val account = whisperAccount
@@ -813,11 +822,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun releaseAudio() {
+        pendingWhisper = null
+        activationAttempted = false
         if (recordingVoice || recordingPending) stopRecording()
         audio?.close()
         audio = null
         audioGeneration = null
         transmission = null
+        locallySpeaking = false
         sharingMicrophone = false
     }
 
@@ -1093,14 +1105,68 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         return whisperTargetStore.selection(account).active(state)
     }
 
-    fun beginTalk(whisper: Boolean = false): Boolean {
+    fun setVoiceControlsVisible(shown: Boolean) {
+        voiceControlsVisible = shown
+        if (!shown) {
+            whisperHeld = false
+            endTalk()
+        }
+    }
+
+    fun beginWhisperHold(): Boolean {
+        if (whisperHeld || (sharingMicrophone && transmissionMode != TransmissionMode.VOICE_ACTIVATION)) return false
+        val state = session?.snapshot() ?: return false
+        val channel = state.currentChannel ?: return false
+        val targets = activeWhisperTargets(state) ?: return false
+        val request = ActiveTransmission(channel, state.audioGeneration, targets)
+        if (!request.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) return false
+        endTalk()
+        whisperHeld = true
+        pendingWhisper = request
+        updateAutomaticCapture(state)
+        return true
+    }
+
+    fun endWhisperHold() {
+        if (!whisperHeld) return
+        whisperHeld = false
+        endTalk()
+    }
+
+    private fun updateAutomaticCapture(state: Snapshot) {
+        val input = audio ?: return
+        if (!visible || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted ||
+            state.reconnecting || state.audioGeneration != audioGeneration || !input.canRecord) return
+        if (whisperHeld) {
+            val request = pendingWhisper ?: return
+            if (!request.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) {
+                pendingWhisper = null
+            } else if (input.captureIdle) {
+                pendingWhisper = null
+                startTransmission(request)
+            }
+            return
+        }
+        if (transmissionMode != TransmissionMode.VOICE_ACTIVATION || activationAttempted ||
+            sharingMicrophone || !input.captureIdle ||
+            state.rooms.firstOrNull { it.id == state.currentChannel }?.mayTransmit() != true) return
+        if (getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            activationAttempted = beginTalk()
+        }
+    }
+
+    fun beginTalk(): Boolean = startTransmission(null)
+
+    private fun startTransmission(whisper: ActiveTransmission?): Boolean {
         if (sharingMicrophone) return false
         if (calibrating || microphoneMuted) return false
         val state = session?.snapshot() ?: return false
         val channel = state.currentChannel ?: return false
         if (!visible || state.reconnecting || state.audioGeneration != audioGeneration ||
             state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
-        val targets = if (whisper) activeWhisperTargets(state) ?: return false else null
+        if (whisper != null && !whisper.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) return false
+        val targets = whisper?.targets
         val useGate = targets == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
         val gate = if (useGate) VoiceActivity(voiceThreshold) else null
         if (audio?.talk(targets, gate) { captureLevel = it } != true) return false
@@ -1110,7 +1176,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun endTalk() {
+        activationAttempted = false
+        pendingWhisper = null
         transmission = null
+        locallySpeaking = false
         captureLevel = -100f
         audio?.stopTalking()
         sharingMicrophone = false

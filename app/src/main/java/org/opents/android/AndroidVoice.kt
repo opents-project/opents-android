@@ -79,6 +79,8 @@ class AndroidVoice(
     }
 
     val isRecording get() = recording
+    val locallySpeaking get() = voice.isLocallySpeaking()
+    internal val captureIdle get() = !recording && captureJob?.isCompleted != false
     internal val canRecord get() = outputEnabled && !muted && playbackJob?.isActive == true
 
     fun whisperEvents() = voice.takeWhisperActivity()

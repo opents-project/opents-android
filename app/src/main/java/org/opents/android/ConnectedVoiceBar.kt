@@ -85,6 +85,11 @@ internal fun ConnectedVoiceBar(
         )
     }
 
+    DisposableEffect(model) {
+        model.setVoiceControlsVisible(true)
+        onDispose { model.setVoiceControlsVisible(false) }
+    }
+
     DisposableEffect(model, snapshot.currentChannel, snapshot.audioGeneration, unavailable) {
         onDispose { model.endTalk() }
     }
@@ -160,10 +165,50 @@ internal fun ConnectedVoiceBar(
                 }
                 if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK) {
                     PushToTalk(model, false, unavailable, action)
+                } else if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
+                    VoiceActivationStatus(model, unavailable, action)
                 } else {
                     ToggleMicrophone(model, unavailable, action)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, modifier: Modifier) {
+    val context = LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    var requested by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var granted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    androidx.lifecycle.compose.LifecycleResumeEffect(context) {
+        granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(unavailable, granted) {
+        if (unavailable == null && !granted && !requested) {
+            requested = true
+            permission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    if (unavailable == null && !granted) {
+        TextButton(modifier = modifier, onClick = {
+            if (activity != null && requested && !activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null)))
+            } else permission.launch(Manifest.permission.RECORD_AUDIO)
+        }) { Text(stringResource(R.string.voice_allow_microphone)) }
+    } else {
+        val label = when {
+            unavailable != null -> unavailable
+            model.transmittingWhisper -> R.string.voice_whispering
+            model.locallySpeaking -> R.string.talking
+            model.sharingMicrophone -> R.string.voice_listening
+            else -> R.string.voice_input_idle
+        }
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -198,8 +243,7 @@ private fun ToggleMicrophone(model: ConnectionModel, unavailable: Int?, modifier
         val label = when {
             active -> R.string.mute_microphone
             unavailable != null -> unavailable
-            model.transmissionMode == TransmissionMode.CONTINUOUS -> R.string.voice_start_continuous
-            else -> R.string.voice_enable_activation
+            else -> R.string.voice_start_continuous
         }
         Text(stringResource(label), maxLines = 2)
     }
@@ -209,15 +253,21 @@ private fun ToggleMicrophone(model: ConnectionModel, unavailable: Int?, modifier
 private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: Int?, modifier: Modifier) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val active = model.sharingMicrophone && model.transmittingWhisper == whisper
-    val allowed = unavailable == null && (!model.sharingMicrophone || active)
+    val active = if (whisper) model.whisperHeld else model.sharingMicrophone && !model.transmittingWhisper
+    val allowed by rememberUpdatedState(unavailable == null && (!model.sharingMicrophone || active ||
+        (whisper && model.transmissionMode == TransmissionMode.VOICE_ACTIVATION)))
+    fun begin() = if (whisper) model.beginWhisperHold() else model.beginTalk()
+    fun end() = if (whisper) model.endWhisperHold() else model.endTalk()
+    DisposableEffect(model, whisper) {
+        onDispose { if (whisper) model.endWhisperHold() }
+    }
     val hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val colors = MaterialTheme.colorScheme
     val label = when {
         unavailable != null -> unavailable
-        active && whisper -> R.string.voice_whispering
-        active -> R.string.talking
+        active && whisper && model.transmittingWhisper -> R.string.voice_whispering
         whisper -> R.string.hold_to_whisper
+        active -> R.string.talking
         else -> R.string.hold_to_talk
     }
     val startAction = stringResource(if (whisper) R.string.voice_start_whisper else R.string.voice_start_talk)
@@ -234,28 +284,28 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
             active -> colors.onErrorContainer
             else -> colors.onPrimary
         },
-        modifier = modifier.pointerInput(allowed, whisper, model.whisperChannels, model.whisperMembers) {
-            if (!allowed) return@pointerInput
+        modifier = modifier.pointerInput(model, whisper) {
             detectTapGestures(onPress = {
+                if (!allowed) return@detectTapGestures
                 if (!hasPermission()) {
                     permission.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
-                    if (!model.beginTalk(whisper)) return@detectTapGestures
+                    if (!begin()) return@detectTapGestures
                     try {
                         tryAwaitRelease()
                     } finally {
-                        model.endTalk()
+                        end()
                     }
                 }
             })
         }.semantics(mergeDescendants = true) {
             role = Role.Button
-            if (!allowed) disabled()
+            if (!allowed && !active) disabled()
             onClick(label = if (active) stopAction else startAction) {
-                if (!allowed) false
+                if (!allowed && !active) false
                 else {
-                    if (active) model.endTalk()
-                    else if (hasPermission()) model.beginTalk(whisper)
+                    if (active) end()
+                    else if (hasPermission()) begin()
                     else permission.launch(Manifest.permission.RECORD_AUDIO)
                     true
                 }
