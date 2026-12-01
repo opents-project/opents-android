@@ -231,6 +231,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     val state = model.snapshot
@@ -255,6 +256,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
         mutableStateOf<Pair<Room, String>?>(null)
     }
     var playbackMember by remember { mutableStateOf<uniffi.opents_core.RoomMember?>(null) }
+    var showAudioSettings by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var newNickname by rememberSaveable { mutableStateOf("") }
     var awayReason by rememberSaveable { mutableStateOf("") }
@@ -304,12 +306,19 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
             if (model.echoCancellation != EchoCancellation.IDLE) {
                 Text(model.echoCancellation.label, style = MaterialTheme.typography.labelMedium)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { showProfile = true }, enabled = !state.reconnecting) { Text("Status") }
                 OutlinedButton(onClick = model::toggleOutput) {
                     Text(if (model.outputMuted) "Unmute output" else "Mute output")
                 }
-                PushToTalk(model, whisperChannel?.toULongOrNull(), whisperUid)
+                if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK || whisperName != null) {
+                    PushToTalk(model, whisperChannel?.toULongOrNull(), whisperUid)
+                } else {
+                    val available = !state.reconnecting && state.rooms.any {
+                        it.id == state.currentChannel && it.audioSupported
+                    }
+                    ToggleMicrophone(model, available)
+                }
             }
         }
     }
@@ -320,6 +329,29 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
         val latest = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
             .firstOrNull { it.clientId == selectedMember.clientId && it.uid == selectedMember.uid }
         if (latest != null) MemberPlayback(model, latest) { playbackMember = null }
+    }
+    if (showAudioSettings) {
+        AlertDialog(
+            onDismissRequest = { showAudioSettings = false },
+            title = { Text("Transmission mode") },
+            text = {
+                Column {
+                    TransmissionMode.entries.forEach { mode ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = model.transmissionMode == mode,
+                                onClick = { model.changeTransmissionMode(mode) })
+                            Text(mode.label)
+                        }
+                    }
+                    if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
+                        Text("Threshold: ${model.voiceThreshold.toInt()} dBFS")
+                        Slider(value = model.voiceThreshold, onValueChange = model::changeVoiceThreshold,
+                            valueRange = -65f..-12f)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAudioSettings = false }) { Text("Close") } },
+        )
     }
     if (showProfile) {
         AlertDialog(
@@ -336,6 +368,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                     TextButton(onClick = { model.updateAway(awayReason); showProfile = false }) { Text("Set away") }
                     TextButton(onClick = { model.updateAway(null); showProfile = false }) { Text("Clear away") }
                     TextButton(onClick = { showProfile = false; contacts() }) { Text("Contacts") }
+                    TextButton(onClick = { showProfile = false; showAudioSettings = true }) { Text("Transmission mode") }
                 }
             },
             confirmButton = { TextButton(onClick = { showProfile = false }) { Text("Close") } },
@@ -352,6 +385,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                 selected = null
             },
             whisper = { channel, uid, name ->
+                model.endTalk()
                 whisperChannel = channel?.toString()
                 whisperUid = uid
                 whisperName = name
@@ -541,6 +575,22 @@ private fun Chat(
             }) { Text("Send") }
         }
     }
+}
+
+@Composable
+private fun ToggleMicrophone(model: ConnectionModel, available: Boolean) {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) model.beginTalk()
+    }
+    Button(enabled = available, onClick = {
+        when {
+            model.sharingMicrophone -> model.endTalk()
+            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                model.beginTalk()
+            else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }) { Text(if (model.sharingMicrophone) "Mute microphone" else "Enable microphone") }
 }
 
 @Composable

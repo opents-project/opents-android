@@ -114,7 +114,7 @@ class AndroidVoice(
     }
 
     @SuppressLint("MissingPermission")
-    fun talk(channel: ULong?, memberUid: String?): Boolean {
+    internal fun talk(channel: ULong?, memberUid: String?, gate: VoiceActivity?): Boolean {
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
         val targets = if (channel != null || memberUid != null) {
@@ -131,7 +131,11 @@ class AndroidVoice(
         captureJob = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    captureCommunicationAudio(reportEcho) { voice.submitPcm(epoch, it.map { sample -> sample / 32768f }) }
+                    captureCommunicationAudio(reportEcho) {
+                        if (gate?.shouldSend(it) != false) {
+                            voice.submitPcm(epoch, it.map { sample -> sample / 32768f })
+                        }
+                    }
                 }
             } catch (failure: CancellationException) {
                 throw failure

@@ -65,6 +65,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var outputMuted by mutableStateOf(false)
         private set
+    var transmissionMode by mutableStateOf(TransmissionMode.PUSH_TO_TALK)
+        private set
+    var voiceThreshold by mutableStateOf(-35f)
+        private set
     var sharingMicrophone by mutableStateOf(false)
         private set
     var echoCancellation by mutableStateOf(EchoCancellation.IDLE)
@@ -330,9 +334,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         var frames = 0
                         captureCommunicationAudio({ echoCancellation = it }) { samples ->
                             if (++frames % 4 == 0) {
-                                val mean = samples.sumOf { sample -> (sample.toDouble() / 32768).let { it * it } } /
-                                    samples.size
-                                val level = kotlin.math.sqrt(mean).toFloat()
+                                val level = rms(samples)
                                 viewModelScope.launch {
                                     if (testingMicrophone) microphoneLevel = level
                                 }
@@ -371,9 +373,23 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         refreshAudio()
     }
 
+    fun changeTransmissionMode(mode: TransmissionMode) {
+        endTalk()
+        transmissionMode = mode
+    }
+
+    fun changeVoiceThreshold(db: Float) {
+        if (voiceThreshold != db) {
+            endTalk()
+            voiceThreshold = db
+        }
+    }
+
     fun beginTalk(channel: ULong? = null, memberUid: String? = null) {
         if (!visible || snapshot?.reconnecting != false || snapshot?.currentChannel == null) return
-        sharingMicrophone = audio?.talk(channel, memberUid) == true
+        val useGate = channel == null && memberUid == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
+        val gate = if (useGate) VoiceActivity(voiceThreshold) else null
+        sharingMicrophone = audio?.talk(channel, memberUid, gate) == true
     }
 
     fun endTalk() {
