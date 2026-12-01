@@ -52,7 +52,9 @@ internal fun ConnectedVoiceBar(
     }
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        // A long press near the gesture handle can invoke the system assistant even with a hidden navigation bar.
+        val gestureSpace = WindowInsets.safeGestures.only(WindowInsetsSides.Bottom)
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(gestureSpace).padding(horizontal = 8.dp, vertical = 4.dp)) {
             if (whisper) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 12.dp),

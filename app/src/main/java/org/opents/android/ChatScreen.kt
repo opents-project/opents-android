@@ -123,8 +123,7 @@ internal fun ChatScreen(model: ConnectionModel, state: Snapshot, selection: Stri
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (lines.isEmpty() && searching && query.isNotBlank()) {
                     Text(stringResource(R.string.chat_no_matches), Modifier.align(Alignment.Center))
-                }
-                LazyColumn(state = scroll, reverseLayout = true, modifier = Modifier.fillMaxSize(),
+                } else LazyColumn(state = scroll, reverseLayout = true, modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
                     items(lines.asReversed(), key = { it.id }) { line ->
                         val time = remember(line.receivedAtMillis) {

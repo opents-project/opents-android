@@ -86,6 +86,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class ServerPanel { PROFILE, INBOX }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OpenTS(hub: ConnectionHub) {
@@ -109,7 +111,7 @@ private fun OpenTS(hub: ConnectionHub) {
         }
     }
     var showUpdates by rememberSaveable { mutableStateOf(false) }
-    var requestedProfile by rememberSaveable(selected.id) { mutableStateOf(false) }
+    var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember(selected.id) { SnackbarHostState() }
     LaunchedEffect(selected.id, model.error, model.active) {
@@ -131,7 +133,10 @@ private fun OpenTS(hub: ConnectionHub) {
                             DropdownMenu(open, onDismissRequest = { open = false }) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.my_status)) },
                                     enabled = model.snapshot?.currentChannel != null,
-                                    onClick = { open = false; requestedProfile = true })
+                                    onClick = { open = false; requestedPanel = ServerPanel.PROFILE })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.offline_messages)) },
+                                    enabled = model.snapshot?.currentChannel != null && model.snapshot?.reconnecting == false,
+                                    onClick = { open = false; requestedPanel = ServerPanel.INBOX })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.new_connection)) },
                                     onClick = { open = false; hub.add() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
@@ -141,7 +146,8 @@ private fun OpenTS(hub: ConnectionHub) {
                     },
                 )
                 if (hub.tabs.size > 1) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    val insets = if (model.active) Modifier else Modifier.statusBarsPadding()
+                    Row(insets.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         hub.tabs.forEach { tab ->
                             val label = tab.model.snapshot?.server?.takeIf { it.isNotBlank() }
@@ -161,9 +167,9 @@ private fun OpenTS(hub: ConnectionHub) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
-                if (model.active) Connected(model, requestedProfile, { requestedProfile = false }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add)
+                if (model.active) Connected(model, requestedPanel, { requestedPanel = null }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add)
             }
         }
     }
@@ -335,7 +341,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfileOpened: () -> Unit, contacts: () -> Unit) {
+private fun Connected(model: ConnectionModel, panel: ServerPanel?, onPanelOpened: () -> Unit, contacts: () -> Unit) {
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -370,11 +376,13 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
     var showChannelSounds by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(profileRequested) {
-        if (profileRequested) {
-            showProfile = true
-            onProfileOpened()
+    LaunchedEffect(panel) {
+        when (panel) {
+            ServerPanel.PROFILE -> showProfile = true
+            ServerPanel.INBOX -> showOfflineMessages = true
+            null -> return@LaunchedEffect
         }
+        onPanelOpened()
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
     var awayReason by rememberSaveable { mutableStateOf("") }
