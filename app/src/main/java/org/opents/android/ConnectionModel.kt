@@ -937,6 +937,15 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         audio?.muteInput(microphoneMuted)
     }
 
+    val speakerRequested get() = audio?.speakerRequested == true
+
+    fun toggleSpeakerRoute() {
+        val current = audio ?: return
+        if (!current.requestSpeaker(!current.speakerRequested)) {
+            error = getApplication<Application>().getString(R.string.speaker_route_failed)
+        }
+    }
+
     fun toggleOutput() {
         if (!outputMuted) stopRecording()
         outputMuted = !outputMuted

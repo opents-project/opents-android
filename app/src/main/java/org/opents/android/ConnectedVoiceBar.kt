@@ -132,6 +132,11 @@ internal fun ConnectedVoiceBar(
                     }
                     DropdownMenu(expanded = showAudioMenu, onDismissRequest = { showAudioMenu = false }) {
                         DropdownMenuItem(
+                            text = { Text(stringResource(if (model.speakerRequested) R.string.system_audio_route else R.string.speaker_audio_route)) },
+                            enabled = !snapshot.reconnecting,
+                            onClick = { showAudioMenu = false; model.toggleSpeakerRoute() },
+                        )
+                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.capture_settings)) },
                             onClick = { showAudioMenu = false; showCaptureSettings() },
                         )

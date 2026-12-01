@@ -1,6 +1,11 @@
 package org.opents.android
 
 import android.annotation.SuppressLint
+import android.media.AudioDeviceInfo
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -44,6 +49,33 @@ class AndroidVoice(
     @Volatile private var wavRecording: WavRecording? = null
     private var previousMode: Int? = null
 
+    var speakerRequested by mutableStateOf(false)
+        private set
+    private var legacySpeakerRoute = false
+
+    @Suppress("DEPRECATION")
+    fun requestSpeaker(enabled: Boolean): Boolean {
+        if (speakerRequested == enabled) return true
+        if (!outputEnabled && enabled) return false
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (enabled) {
+                    val speaker = manager.availableCommunicationDevices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    } ?: return false
+                    if (!manager.setCommunicationDevice(speaker)) return false
+                } else manager.clearCommunicationDevice()
+            } else {
+                if (enabled) legacySpeakerRoute = manager.isSpeakerphoneOn
+                manager.isSpeakerphoneOn = if (enabled) true else legacySpeakerRoute
+            }
+        } catch (_: RuntimeException) {
+            return false
+        }
+        speakerRequested = enabled
+        return true
+    }
+
     val isRecording get() = recording
     internal val canRecord get() = outputEnabled && !muted && playbackJob?.isActive == true
 
@@ -76,6 +108,7 @@ class AndroidVoice(
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
         }
         if (!enabled) {
+            if (speakerRequested) requestSpeaker(false)
             previousMode?.let { manager.mode = it }
             previousMode = null
         }

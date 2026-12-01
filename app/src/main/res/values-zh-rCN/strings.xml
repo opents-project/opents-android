@@ -219,4 +219,7 @@
     <string name="home_bookmark_options">书签选项</string>
     <string name="home_remove_bookmark">移除书签？</string>
     <string name="home_new_tab">新标签页</string>
+    <string name="speaker_audio_route">扬声器外放</string>
+    <string name="system_audio_route">恢复系统音频路由</string>
+    <string name="speaker_route_failed">未能切换通话音频路由。</string>
 </resources>
