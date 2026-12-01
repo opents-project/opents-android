@@ -1,0 +1,127 @@
+package org.opents.android
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import uniffi.opents_core.generateIdentity
+import uniffi.opents_core.storedIdentityUid
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class Login(
+    val address: String = "",
+    val nickname: String = "",
+    val password: String = "",
+    val channel: String = "",
+    val channelPassword: String = "",
+)
+
+data class Bookmark(val name: String, val login: Login)
+
+class ConnectionStore(context: Context) {
+    private val preferences = context.getSharedPreferences("connections", Context.MODE_PRIVATE)
+    private val keyAlias = "OpenTS connection credentials"
+    private val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    @Synchronized
+    private fun defaultIdentity(): String {
+        preferences.getString("identity", null)?.let { return decrypt(it) }
+        val identity = generateIdentity()
+        check(preferences.edit().putString("identity", encrypt(identity)).commit())
+        return identity
+    }
+
+    @Synchronized
+    fun identity(): String {
+        val selected = preferences.getString("activeIdentity", null) ?: return defaultIdentity()
+        return decrypt(checkNotNull(preferences.getString("identity:$selected", null)))
+    }
+
+    @Synchronized
+    fun identityUids(): List<String> {
+        val defaultUid = checkNotNull(storedIdentityUid(defaultIdentity()))
+        return listOf(defaultUid) + preferences.getStringSet("identities", emptySet()).orEmpty().sorted()
+    }
+
+    @Synchronized
+    fun selectIdentity(uid: String) {
+        val entries = identityUids()
+        require(uid in entries) { "Identity is unavailable." }
+        check(preferences.edit().putString("activeIdentity", uid.takeUnless { it == entries.first() }).commit())
+    }
+
+    @Synchronized
+    fun importIdentity(uid: String, credential: String) {
+        val entries = identityUids()
+        if (uid !in entries) {
+            val imported = preferences.getStringSet("identities", emptySet()).orEmpty() + uid
+            check(preferences.edit().putStringSet("identities", imported)
+                .putString("identity:$uid", encrypt(credential)).commit())
+        }
+        selectIdentity(uid)
+    }
+
+    fun bookmarks(): List<Bookmark> {
+        val entries = JSONArray(preferences.getString("bookmarks", "[]"))
+        return List(entries.length()) { index ->
+            val entry = entries.getJSONObject(index)
+            Bookmark(
+                entry.getString("name"),
+                Login(
+                    address = entry.getString("address"),
+                    nickname = entry.getString("nickname"),
+                    password = entry.optString("password").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
+                    channel = entry.optString("channel"),
+                    channelPassword = entry.optString("channelPassword").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
+                ),
+            )
+        }
+    }
+
+    @Synchronized
+    fun saveBookmarks(bookmarks: List<Bookmark>) {
+        val entries = JSONArray()
+        bookmarks.forEach { (name, login) ->
+            entries.put(JSONObject().apply {
+                put("name", name)
+                put("address", login.address)
+                put("nickname", login.nickname)
+                put("channel", login.channel)
+                if (login.password.isNotEmpty()) put("password", encrypt(login.password))
+                if (login.channelPassword.isNotEmpty()) put("channelPassword", encrypt(login.channelPassword))
+            })
+        }
+        check(preferences.edit().putString("bookmarks", entries.toString()).commit())
+    }
+
+    private fun key(): SecretKey {
+        (keystore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+        check(!preferences.contains("identity")) { "The stored identity key is unavailable." }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(
+                keyAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
+        }
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
+    }
+
+    private fun decrypt(value: String): String {
+        val data = Base64.decode(value, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data.copyOfRange(0, 12)))
+        return cipher.doFinal(data, 12, data.size - 12).decodeToString()
+    }
+}

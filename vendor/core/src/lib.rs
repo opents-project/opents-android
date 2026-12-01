@@ -1,0 +1,1508 @@
+mod app_metadata;
+mod channel_management;
+mod channel_subscriptions;
+pub use channel_subscriptions::SubscriptionFailure;
+mod chat;
+pub use channel_management::{ChannelCapacity, ChannelChange, ChannelLifetime, ManagedCodec};
+mod files;
+pub use files::{ChannelFileJob, ChannelFileResult, RemoteChannelFile};
+mod identity;
+pub use identity::{export_identity_backup, parse_identity_export, stored_identity_uid, ImportedIdentity};
+mod group_management;
+pub use group_management::{
+    GroupPermission, GroupPermissionResponse, MemberModeration, PermissionDefinition, ServerBan, ServerBanResponse, ServerGroupMember,
+    ServerPropertyPatch,
+    ServerMemberPage, ServerMemberRecord,
+};
+mod member_quality;
+mod permissions;
+pub use permissions::{
+    DirectPermissionTarget,
+    EffectivePermission, GroupKind, ListedGroup, PermissionAssignment, PermissionOverview, PermissionOverviewResponse,
+    PermissionSource,
+};
+mod receive_audio;
+mod server_log;
+mod offline_messages;
+pub use offline_messages::{
+    OfflineMessageAction, OfflineMessageBody, OfflineMessageHeader, OfflineMessageResponse,
+};
+pub use server_log::ServerLogResponse;
+mod talk_power;
+pub use talk_power::{TalkPowerChange, TalkPowerFailure};
+mod voice;
+pub use chat::{ChatLine, ChatScope, ClientPoke};
+use futures::StreamExt;
+use tsclientlib::Identity;
+
+/// The returned private identity belongs only in the platform credential store.
+#[uniffi::export]
+pub fn generate_identity() -> String {
+    let id = Identity::create();
+    format!("{}V{}", id.counter(), id.key().to_ts())
+}
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot, watch};
+use tsclientlib::prelude::*;
+use tsclientlib::{Connection, DisconnectOptions, InMessage, StreamItem};
+use tsproto_packets::packets::{AudioData, CodecType, Direction, Flags, OutCommand, PacketType};
+pub use voice::{
+    ConnectionQuality, SpeakerMix, SpeakerSpatialPosition, Voice, VoiceDiagnostics, WhisperActivity, WhisperTargets,
+};
+
+uniffi::setup_scaffolding!();
+
+#[derive(Clone, uniffi::Record)]
+pub struct RoomMember {
+    pub client_id: u16,
+    pub database_id: u64,
+    pub name: String,
+    pub is_self: bool,
+    pub uid: Option<String>,
+    pub avatar_revision: Option<String>,
+    pub icon_id: u32,
+    pub away_message: Option<String>,
+    pub talk_power: i32,
+    pub talk_power_granted: bool,
+    pub talk_power_request: Option<String>,
+    pub priority_speaker: bool,
+    pub is_recording: bool,
+    pub server_groups: Vec<ListedGroup>,
+    pub channel_group: Option<ListedGroup>,
+    pub client_version: Option<String>,
+    pub opents_version: Option<String>,
+    pub client_platform: Option<String>,
+    pub connected_seconds: Option<u64>,
+    pub inherited_channel_group_from: Option<u64>,
+    pub microphone_enabled: bool,
+    pub microphone_muted: bool,
+    pub output_enabled: bool,
+    pub output_muted: bool,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct Room {
+    pub id: u64,
+    pub parent: u64,
+    pub predecessor: u64,
+    pub name: String,
+    pub icon_id: u32,
+    pub codec: String,
+    pub audio_supported: bool,
+    pub kind: String,
+    pub members: Vec<String>,
+    pub member_details: Vec<RoomMember>,
+    pub subscribed: bool,
+    pub password_required: bool,
+    pub topic: Option<String>,
+    pub description: Option<String>,
+    pub capacity: Option<ChannelCapacity>,
+    pub needed_talk_power: Option<i32>,
+}
+
+#[derive(Clone, Default, uniffi::Record)]
+pub struct Snapshot {
+    pub server: String,
+    pub server_key: Option<String>,
+    pub reconnecting: bool,
+    pub audio_generation: u64,
+    pub rooms: Vec<Room>,
+    pub channel_groups: Vec<ListedGroup>,
+    pub current_channel: Option<u64>,
+    pub peer_ids: Vec<u16>,
+    pub identity_uid: String,
+    pub error: Option<String>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum JoinFailure {
+    PermissionDenied { permission: Option<u32> },
+    ServerRejected { code: u32, reason: String },
+    Other { message: String },
+}
+
+impl From<&str> for JoinFailure {
+    fn from(message: &str) -> Self {
+        Self::Other {
+            message: message.into(),
+        }
+    }
+}
+
+struct JoinRequest {
+    channel: u64,
+    password: String,
+    reply: oneshot::Sender<Option<JoinFailure>>,
+}
+
+#[derive(Clone, Copy)]
+struct MemberDetailsRequest {
+    client_id: u16,
+    database_id: u64,
+    generation: u64,
+}
+
+impl MemberDetailsRequest {
+    fn send(self, con: &mut Connection) {
+        let Ok(book) = con.get_state() else { return };
+        let Some(client) = book
+            .clients
+            .get(&tsclientlib::ClientId(self.client_id))
+            .filter(|c| c.database_id.0 == self.database_id)
+        else {
+            return;
+        };
+        let variables = client.variables();
+        let connection_info = client.connection_info();
+        // The book records whichever details the server makes available.
+        let _ = variables.send(con);
+        let _ = connection_info.send(con);
+    }
+}
+
+struct AwayRequest {
+    reason: Option<String>,
+    generation: u64,
+    reply: oneshot::Sender<Option<String>>,
+}
+
+struct NicknameRequest {
+    nickname: String,
+    generation: u64,
+    reply: oneshot::Sender<Option<String>>,
+}
+
+struct PendingNickname {
+    handle: tsclientlib::MessageHandle,
+    request: NicknameRequest,
+    accepted: bool,
+}
+
+#[derive(uniffi::Object)]
+pub struct Session {
+    state: Arc<Mutex<Snapshot>>,
+    voice: Arc<Mutex<Arc<Voice>>>,
+    inbox: Arc<Mutex<chat::Inbox>>,
+    messages: mpsc::Sender<chat::SendRequest>,
+    group_requests: mpsc::Sender<group_management::Request>,
+    log_requests: mpsc::Sender<server_log::Request>,
+    offline_message_requests: mpsc::Sender<offline_messages::Request>,
+    member_details: watch::Sender<Option<MemberDetailsRequest>>,
+    file_requests: mpsc::Sender<files::Request>,
+    joins: mpsc::Sender<JoinRequest>,
+    channel_changes: mpsc::Sender<channel_management::Request>,
+    subscription_changes: mpsc::Sender<channel_subscriptions::Request>,
+    away_requests: mpsc::Sender<AwayRequest>,
+    nickname_requests: mpsc::Sender<NicknameRequest>,
+    talk_power_requests: mpsc::Sender<talk_power::Request>,
+    stop: Mutex<Option<oneshot::Sender<()>>>,
+}
+
+#[derive(Default, uniffi::Record)]
+pub struct LoginOptions {
+    pub server_password: String,
+    pub default_channel: String,
+    pub channel_password: String,
+}
+
+#[uniffi::export]
+impl Session {
+    #[uniffi::constructor]
+    pub fn new(
+        address: String,
+        nickname: String,
+        identity: String,
+        app_version: Option<String>,
+    ) -> Arc<Self> {
+        Self::with_login_options(
+            address,
+            nickname,
+            identity,
+            app_version,
+            LoginOptions::default(),
+        )
+    }
+
+    #[uniffi::constructor]
+    pub fn with_login_options(
+        address: String,
+        nickname: String,
+        identity: String,
+        app_version: Option<String>,
+        login: LoginOptions,
+    ) -> Arc<Self> {
+        Self::with_blocked_senders(address, nickname, identity, app_version, login, Vec::new())
+    }
+
+    #[uniffi::constructor]
+    pub fn with_blocked_senders(
+        address: String,
+        nickname: String,
+        identity: String,
+        app_version: Option<String>,
+        login: LoginOptions,
+        blocked_senders: Vec<String>,
+    ) -> Arc<Self> {
+        let state = Arc::new(Mutex::new(Snapshot::default()));
+        let worker = state.clone();
+        let io = Voice::pair();
+        let voice = Arc::new(Mutex::new(io.voice.clone()));
+        let current_voice = voice.clone();
+        let mut inbox = chat::Inbox::default();
+        inbox.set_blocked_senders(blocked_senders);
+        let inbox = Arc::new(Mutex::new(inbox));
+        let worker_inbox = inbox.clone();
+        let (messages, chat_requests) = mpsc::channel(1);
+        let (channel_changes, changes) = mpsc::channel(1);
+        let (subscription_changes, subscription_receiver) = mpsc::channel(1);
+        let (away_requests, away_receiver) = mpsc::channel(1);
+        let (nickname_requests, nickname_receiver) = mpsc::channel(1);
+        let (talk_power_requests, talk_power_receiver) = mpsc::channel(1);
+        let (group_requests, group_receiver) = mpsc::channel(1);
+        let (log_requests, log_receiver) = mpsc::channel(1);
+        let (offline_message_requests, offline_message_receiver) = mpsc::channel(1);
+        let (member_details, member_details_rx) = watch::channel(None);
+        let (file_requests, file_rx) = mpsc::channel(4);
+        let (joins, requests) = mpsc::channel(1);
+        let (stop, closed) = oneshot::channel();
+        std::thread::spawn(move || {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())
+                .and_then(|rt| {
+                    rt.block_on(run(
+                        address,
+                        nickname,
+                        identity,
+                        app_version,
+                        login,
+                        closed,
+                        requests,
+                        changes,
+                        subscription_receiver,
+                        away_receiver,
+                        nickname_receiver,
+                        talk_power_receiver,
+                        chat_requests,
+                        group_receiver,
+                        log_receiver,
+                        offline_message_receiver,
+                        member_details_rx,
+                        file_rx,
+                        &worker_inbox,
+                        io,
+                        &current_voice,
+                        &worker,
+                    ))
+                });
+            if let Err(error) = result {
+                *worker.lock().unwrap() = Snapshot {
+                    error: Some(error),
+                    ..Default::default()
+                };
+            }
+        });
+        Arc::new(Self {
+            state,
+            voice,
+            inbox,
+            messages,
+            group_requests,
+            log_requests,
+            offline_message_requests,
+            member_details,
+            file_requests,
+            joins,
+            channel_changes,
+            subscription_changes,
+            away_requests,
+            nickname_requests,
+            talk_power_requests,
+            stop: Mutex::new(Some(stop)),
+        })
+    }
+
+    pub fn channel_file_job(&self, channel: u64, password: String) -> Arc<ChannelFileJob> {
+        let generation = self.state.lock().unwrap().audio_generation;
+        self.channel_file_job_for_generation(channel, password, generation)
+    }
+
+    pub fn channel_file_job_for_generation(
+        &self,
+        channel: u64,
+        password: String,
+        generation: u64,
+    ) -> Arc<ChannelFileJob> {
+        files::job(channel, password, generation, self.file_requests.clone())
+    }
+
+    pub fn audio(&self) -> Arc<Voice> {
+        self.voice.lock().unwrap().clone()
+    }
+
+    pub fn set_blocked_senders(&self, uids: Vec<String>) {
+        self.inbox.lock().unwrap().set_blocked_senders(uids);
+    }
+
+    pub fn set_incoming_whispers_blocked(&self, blocked: bool) {
+        self.voice.lock().unwrap().set_incoming_whispers_blocked(blocked);
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        self.state.lock().unwrap().clone()
+    }
+
+    pub fn request_member_details(&self, client_id: u16, database_id: u64, generation: u64) {
+        if client_id != 0 && database_id != 0 {
+            // Keep the newest selection if several arrive before the worker can send.
+            self.member_details.send_replace(Some(MemberDetailsRequest {
+                client_id,
+                database_id,
+                generation,
+            }));
+        }
+    }
+
+    pub fn take_chat(&self) -> Vec<ChatLine> {
+        self.inbox.lock().unwrap().drain()
+    }
+
+    pub fn take_pokes(&self, generation: u64) -> Vec<ClientPoke> {
+        self.inbox.lock().unwrap().drain_pokes(generation)
+    }
+
+    pub async fn send_chat(
+        &self,
+        scope: ChatScope,
+        text: String,
+        generation: u64,
+    ) -> Option<String> {
+        if text.trim().is_empty() {
+            return Some("Enter a message.".into());
+        }
+        self.send_message(chat::SendTarget::Chat(scope), text, generation).await
+    }
+
+    pub async fn send_poke(
+        &self,
+        client_id: u16,
+        uid: String,
+        message: String,
+        generation: u64,
+    ) -> Option<String> {
+        self.send_message(chat::SendTarget::Poke { client_id, uid }, message, generation).await
+    }
+
+    pub async fn change_channel(&self, change: ChannelChange, generation: u64) -> Option<String> {
+        let (reply, result) = oneshot::channel();
+        if self
+            .channel_changes
+            .try_send(channel_management::Request {
+                change,
+                generation,
+                reply,
+            })
+            .is_err()
+        {
+            return Some("Unable to queue the channel change.".into());
+        }
+        result
+            .await
+            .unwrap_or_else(|_| Some("Connection closed".into()))
+    }
+
+    pub async fn change_channel_subscription(
+        &self,
+        channel: u64,
+        subtree: bool,
+        subscribed: bool,
+        generation: u64,
+    ) -> Option<SubscriptionFailure> {
+        let (reply, result) = oneshot::channel();
+        let request = channel_subscriptions::Request {
+            channel,
+            subtree,
+            subscribed,
+            generation,
+            reply,
+        };
+        match self.subscription_changes.try_send(request) {
+            Ok(()) => result.await.unwrap_or(Some(SubscriptionFailure::Interrupted)),
+            Err(mpsc::error::TrySendError::Full(_)) => Some(SubscriptionFailure::Busy),
+            Err(mpsc::error::TrySendError::Closed(_)) => Some(SubscriptionFailure::Interrupted),
+        }
+    }
+
+    /// Some(reason) sets Away, including an empty reason. None clears Away.
+    pub async fn set_away(&self, reason: Option<String>, generation: u64) -> Option<String> {
+        let (reply, result) = oneshot::channel();
+        if self.away_requests.try_send(AwayRequest { reason, generation, reply }).is_err() {
+            return Some("Unable to queue the away status change.".into());
+        }
+        result.await.unwrap_or_else(|_| Some("Connection closed".into()))
+    }
+
+    pub async fn change_nickname(&self, nickname: String, generation: u64) -> Option<String> {
+        let nickname = nickname.trim();
+        if nickname.is_empty() {
+            return Some("Enter a nickname.".into());
+        }
+        let (reply, result) = oneshot::channel();
+        let request = NicknameRequest { nickname: nickname.into(), generation, reply };
+        if self.nickname_requests.try_send(request).is_err() {
+            return Some("Unable to queue the nickname change.".into());
+        }
+        result.await.unwrap_or_else(|_| Some("Connection closed".into()))
+    }
+
+    pub async fn set_avatar_revision(&self, revision: String, generation: u64) -> Option<TalkPowerFailure> {
+        self.change_talk_power(TalkPowerChange::Avatar { revision }, 0, generation).await
+    }
+
+    pub async fn change_talk_power(
+        &self,
+        change: TalkPowerChange,
+        channel: u64,
+        generation: u64,
+    ) -> Option<TalkPowerFailure> {
+        let (reply, result) = oneshot::channel();
+        let request = talk_power::Request { change, channel, generation, reply };
+        match self.talk_power_requests.try_send(request) {
+            Ok(()) => result.await.unwrap_or(Some(TalkPowerFailure::Interrupted)),
+            Err(mpsc::error::TrySendError::Full(_)) => Some(TalkPowerFailure::Busy),
+            Err(mpsc::error::TrySendError::Closed(_)) => Some(TalkPowerFailure::Interrupted),
+        }
+    }
+
+    pub async fn join_channel(&self, channel: u64, password: String) -> Option<JoinFailure> {
+        let (reply, result) = oneshot::channel();
+        if self
+            .joins
+            .send(JoinRequest {
+                channel,
+                password,
+                reply,
+            })
+            .await
+            .is_err()
+        {
+            return Some("Connection closed".into());
+        }
+        result
+            .await
+            .unwrap_or_else(|_| Some("Connection closed".into()))
+    }
+
+    pub fn disconnect(&self) {
+        if let Some(sender) = self.stop.lock().unwrap().take() {
+            let _ = sender.send(());
+        }
+    }
+}
+
+impl Session {
+    async fn send_message(
+        &self,
+        target: chat::SendTarget,
+        text: String,
+        generation: u64,
+    ) -> Option<String> {
+        let (reply, result) = oneshot::channel();
+        if self
+            .messages
+            .try_send(chat::SendRequest {
+                target,
+                text,
+                generation,
+                reply,
+            })
+            .is_err()
+        {
+            return Some("Unable to queue the message.".into());
+        }
+        result
+            .await
+            .unwrap_or_else(|_| Some("Connection closed".into()))
+    }
+}
+
+struct PendingJoin {
+    handle: tsclientlib::MessageHandle,
+    target: u64,
+    accepted: bool,
+    reply: oneshot::Sender<Option<JoinFailure>>,
+}
+
+impl PendingJoin {
+    fn finish_with_error(pending: &mut Option<Self>, error: JoinFailure) {
+        if let Some(join) = pending.take() {
+            let _ = join.reply.send(Some(error));
+        }
+    }
+
+    fn result(
+        pending: &mut Option<Self>,
+        handle: tsclientlib::MessageHandle,
+        error: Option<JoinFailure>,
+    ) {
+        let Some(join) = pending.as_mut().filter(|join| join.handle == handle) else {
+            return;
+        };
+        if let Some(error) = error {
+            Self::finish_with_error(pending, error);
+        } else {
+            join.accepted = true;
+        }
+    }
+}
+
+fn supported_codec(codec: tsclientlib::Codec) -> Option<CodecType> {
+    match codec {
+        tsclientlib::Codec::OpusVoice => Some(CodecType::OpusVoice),
+        tsclientlib::Codec::OpusMusic => Some(CodecType::OpusMusic),
+        _ => None,
+    }
+}
+
+// Command results and the own-client channel update can arrive in either order.
+fn capture_channel(
+    pending: &mut Option<PendingJoin>,
+    current: Option<(u64, tsclientlib::Codec)>,
+) -> Option<(u64, CodecType)> {
+    if let Some(join) = pending {
+        if !join.accepted || current.map(|c| c.0) != Some(join.target) {
+            return None;
+        }
+        let _ = pending.take().unwrap().reply.send(None);
+    }
+    let (id, codec) = current?;
+    Some((id, supported_codec(codec)?))
+}
+
+const CONNECTION_TIMEOUT: Duration = Duration::from_secs(35);
+
+async fn stop_or_timeout(
+    closed: &mut oneshot::Receiver<()>,
+    deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+    ready: bool,
+) -> Result<(), String> {
+    tokio::select! {
+        biased;
+        _ = closed => Ok(()),
+        _ = deadline, if !ready => Err("Server connection timed out".into()),
+    }
+}
+
+async fn run(
+    address: String,
+    nickname: String,
+    identity: String,
+    app_version: Option<String>,
+    login: LoginOptions,
+    mut closed: oneshot::Receiver<()>,
+    mut requests: mpsc::Receiver<JoinRequest>,
+    mut changes: mpsc::Receiver<channel_management::Request>,
+    mut subscription_receiver: mpsc::Receiver<channel_subscriptions::Request>,
+    mut away_receiver: mpsc::Receiver<AwayRequest>,
+    mut nickname_receiver: mpsc::Receiver<NicknameRequest>,
+    mut talk_power_receiver: mpsc::Receiver<talk_power::Request>,
+    mut chat_requests: mpsc::Receiver<chat::SendRequest>,
+    mut group_receiver: mpsc::Receiver<group_management::Request>,
+    mut log_receiver: mpsc::Receiver<server_log::Request>,
+    mut offline_message_receiver: mpsc::Receiver<offline_messages::Request>,
+    mut member_details_rx: watch::Receiver<Option<MemberDetailsRequest>>,
+    mut file_rx: mpsc::Receiver<files::Request>,
+    inbox: &Mutex<chat::Inbox>,
+    mut io: voice::AudioIo,
+    current_voice: &Mutex<Arc<Voice>>,
+    state: &Mutex<Snapshot>,
+) -> Result<(), String> {
+    let identity = identity::read_stored(&identity)
+        .ok_or_else(|| "Saved OpenTS identity is invalid".to_string())?;
+    let identity_uid = identity.key().to_pub().get_uid();
+    let options = Connection::build(address)
+        .identity(identity)
+        .name(nickname)
+        .input_hardware_enabled(false)
+        .output_hardware_enabled(false);
+    let options = if login.server_password.is_empty() {
+        options
+    } else {
+        options.password(login.server_password)
+    };
+    let options = if login.default_channel.is_empty() {
+        options
+    } else {
+        let options = options.channel(login.default_channel);
+        if login.channel_password.is_empty() {
+            options
+        } else {
+            options.channel_password(login.channel_password)
+        }
+    };
+    // Keep the signed TS3 compatibility version and report the actual Apple platform.
+    #[cfg(target_os = "macos")]
+    let options = options.version(tsproto_types::versions::Version::OS_X_3_X_X);
+    #[cfg(target_os = "ios")]
+    let options = options.version(tsproto_types::versions::Version::iOS_3_X_X);
+    let mut con = options.connect().map_err(|e| e.to_string())?;
+    let deadline = tokio::time::sleep(CONNECTION_TIMEOUT);
+    tokio::pin!(deadline);
+    let mut files = files::Worker::default();
+    let mut last_audio = None;
+    let end_talk = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(end_talk);
+    let mut ready = false;
+    let mut server_key = None;
+    let mut audio_generation = 0;
+    let mut pending_group: Option<group_management::Pending> = None;
+    let mut deleted_channel_groups = HashSet::new();
+    let group_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(group_deadline);
+    let mut pending_log: Option<server_log::Pending> = None;
+    let log_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(log_deadline);
+    let mut pending_offline_messages: Option<offline_messages::Pending> = None;
+    let offline_message_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(offline_message_deadline);
+    let mut pending_chat: Option<(tsclientlib::MessageHandle, chat::SendRequest, String)> = None;
+    let chat_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(chat_deadline);
+    let mut editing: Option<(tsclientlib::MessageHandle, oneshot::Sender<Option<String>>)> = None;
+    let edit_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(edit_deadline);
+    let mut subscription_policy = channel_subscriptions::Policy::default();
+    let mut pending_subscription: Option<channel_subscriptions::Pending> = None;
+    let subscription_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(subscription_deadline);
+    let mut pending_away: Option<(String, AwayRequest)> = None;
+    let mut away_sequence = 0u64;
+    let mut confirmed_away = None;
+    let away_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(away_deadline);
+    let mut pending_nickname: Option<PendingNickname> = None;
+    let nickname_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(nickname_deadline);
+    let mut pending_talk_power: Option<talk_power::Pending> = None;
+    let talk_power_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(talk_power_deadline);
+    let mut pending = None;
+    let join_deadline = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(join_deadline);
+    loop {
+        // On server shutdown, tsclientlib can enqueue bookkeeping and audio changes before
+        // DisconnectedTemporarily, after it has already cleared the connection state.
+        if ready && con.get_state().is_ok() {
+            files.resume(&mut con, audio_generation);
+        }
+        let book = con.get_state().ok().filter(|_| ready);
+        let connected = book.is_some();
+        let current = book.and_then(|book| {
+            book.clients
+                .get(&book.own_client)
+                .and_then(|me| book.channels.get(&me.channel))
+                .map(|room| (room.id.0, room.codec))
+        });
+        if io.set_channel(capture_channel(&mut pending, current))? {
+            last_audio = None;
+        }
+        let event = tokio::select! {
+            stop = stop_or_timeout(&mut closed, deadline.as_mut(), ready) => { stop?; break; },
+            frame = io.capture.recv(), if connected => {
+                let Some(frame) = frame else { break };
+                if confirmed_away.is_some() || !con.can_send_audio() { continue; }
+                if io.send_frame(frame, &mut con, &mut last_audio)? {
+                    io.voice.audio_sent(last_audio.as_ref().is_some_and(voice::SentAudio::is_channel));
+                    end_talk.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(65));
+                }
+                continue;
+            }
+            _ = &mut end_talk, if connected && last_audio.is_some() => {
+                if let Some(sent) = last_audio.take() {
+                    sent.finish(&mut con)?;
+                }
+                continue;
+            }
+            Ok(()) = io.enabled.changed(), if connected => {
+                let devices = *io.enabled.borrow_and_update();
+                let cmd = con.get_state().map_err(|e| e.to_string())?.client_update()
+                    .set_input_hardware_enabled(devices.microphone).set_output_hardware_enabled(devices.output)
+                    .set_input_muted(devices.mic_muted).set_output_muted(devices.output_muted);
+                cmd.send(&mut con).map_err(|e| e.to_string())?;
+                continue;
+            }
+            _ = &mut join_deadline, if pending.is_some() => {
+                PendingJoin::finish_with_error(&mut pending, "Channel change timed out".into());
+                continue;
+            }
+            _ = &mut chat_deadline, if pending_chat.is_some() => {
+                if let Some((_, request, _)) = pending_chat.take() {
+                    let _ = request.reply.send(Some("The server did not confirm delivery.".into()));
+                }
+                continue;
+            }
+            _ = &mut group_deadline, if pending_group.as_ref().is_some_and(|p| p.waiting()) => {
+                if let Some(p) = &mut pending_group { p.expire(); }
+                continue;
+            }
+            request = group_receiver.recv() => {
+                let Some(request) = request else { break };
+                let idle = pending_group.is_none();
+                group_management::Pending::start(request, &mut con, connected, audio_generation, &mut pending_group);
+                if idle {
+                    group_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                }
+                continue;
+            }
+            _ = &mut log_deadline, if pending_log.as_ref().is_some_and(|log| log.waiting()) => {
+                if let Some(log) = &mut pending_log {
+                    log.fail("Server log request timed out");
+                }
+                continue;
+            }
+            Some(request) = log_receiver.recv() => {
+                let idle = pending_log.is_none();
+                server_log::Pending::start(request, &mut con, connected, audio_generation, &mut pending_log);
+                if idle && pending_log.is_some() {
+                    log_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                }
+                continue;
+            }
+            _ = &mut offline_message_deadline, if pending_offline_messages.as_ref().is_some_and(|request| request.waiting()) => {
+                if let Some(request) = &mut pending_offline_messages {
+                    request.fail("Offline message request timed out.");
+                }
+                continue;
+            }
+            Some(request) = offline_message_receiver.recv() => {
+                let idle = pending_offline_messages.is_none();
+                offline_messages::Pending::start(request, &mut con, connected, audio_generation, &mut pending_offline_messages);
+                if idle && pending_offline_messages.is_some() {
+                    offline_message_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                }
+                continue;
+            }
+            Ok(()) = member_details_rx.changed() => {
+                let request = *member_details_rx.borrow_and_update();
+                if let Some(request) = request.filter(|r| connected && r.generation == audio_generation) {
+                    request.send(&mut con);
+                }
+                continue;
+            }
+            request = chat_requests.recv(), if pending_chat.is_none() => {
+                let Some(request) = request else { break };
+                let sent = (|| {
+                    if !connected || request.generation != audio_generation { return Err("Connection interrupted".into()); }
+                    let book = con.get_state().map_err(|e| e.to_string())?;
+                    let me = book.clients.get(&book.own_client).ok_or("Client is not ready")?;
+                    let target = request.target.resolve(book.own_client, me.channel.0, |id| {
+                        book.clients.get(&id).and_then(|client| client.uid.as_ref()).map(|uid| uid.to_string())
+                    })?;
+                    let sender = me.name.clone();
+                    let handle = book.send_message(target, &request.text).send_with_result(&mut con).map_err(|e| e.to_string())?;
+                    Ok((handle, sender))
+                })();
+                match sent {
+                    Ok((handle,sender)) => {
+                        pending_chat = Some((handle, request, sender));
+                        chat_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                    }
+                    Err(error) => { let _ = request.reply.send(Some(error)); }
+                }
+                continue;
+            }
+            _ = &mut edit_deadline, if editing.is_some() => {
+                if let Some((_, reply)) = editing.take() {
+                    let _ = reply.send(Some("No confirmation. Check the channel list before retrying.".into()));
+                }
+                continue;
+            }
+            _ = &mut subscription_deadline, if pending_subscription.is_some() => {
+                if let Some(pending) = pending_subscription.take() {
+                    pending.finish(&con, &mut subscription_policy, Some(SubscriptionFailure::NotConfirmed));
+                }
+                continue;
+            }
+            Some(request) = subscription_receiver.recv() => {
+                if !connected || request.generation != audio_generation {
+                    let _ = request.reply.send(Some(SubscriptionFailure::Interrupted));
+                } else if pending_subscription.is_some() {
+                    let _ = request.reply.send(Some(SubscriptionFailure::Busy));
+                } else {
+                    pending_subscription = request.start(&mut con, &mut subscription_policy);
+                    if pending_subscription.is_some() {
+                        subscription_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                    }
+                }
+                continue;
+            }
+            _ = &mut away_deadline, if pending_away.is_some() => {
+                if let Some((_, request)) = pending_away.take() {
+                    let _ = request.reply.send(Some("The server did not confirm the away status change.".into()));
+                }
+                continue;
+            }
+            Some(request) = away_receiver.recv(), if pending_away.is_none() => {
+                if !connected || request.generation != audio_generation {
+                    let _ = request.reply.send(Some("Connection interrupted".into()));
+                    continue;
+                }
+                away_sequence += 1;
+                let code = format!("opents-away-{away_sequence}");
+                // tsclientlib applies outgoing Away updates optimistically and replays them
+                // on reconnect, even when rejected. Send this command without those side effects.
+                let mut command = OutCommand::new(
+                    Direction::C2S, Flags::empty(), PacketType::Command, "clientupdate",
+                );
+                command.write_arg("client_away", &u8::from(request.reason.is_some()));
+                command.write_arg("client_away_message", &request.reason.as_deref().unwrap_or(""));
+                command.write_arg("return_code", &code);
+                let sent = con.get_tsproto_client_mut().map_err(|e| e.to_string()).and_then(|client|
+                    client.send_packet(command.into_packet()).map_err(|e| e.to_string())
+                );
+                match sent {
+                    Ok(_) => {
+                        pending_away = Some((code, request));
+                        away_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                    }
+                    Err(error) => { let _ = request.reply.send(Some(error)); }
+                }
+                continue;
+            }
+            _ = &mut nickname_deadline, if pending_nickname.is_some() => {
+                if let Some(change) = pending_nickname.take() {
+                    let _ = change.request.reply.send(Some("The server did not confirm the nickname change.".into()));
+                }
+                continue;
+            }
+            Some(request) = nickname_receiver.recv(), if pending_nickname.is_none() => {
+                if !connected || request.generation != audio_generation {
+                    let _ = request.reply.send(Some("Connection interrupted".into()));
+                    continue;
+                }
+                let book = con.get_state().map_err(|e| e.to_string())?;
+                if book.clients.get(&book.own_client).is_some_and(|me| me.name == request.nickname) {
+                    let _ = request.reply.send(None);
+                    continue;
+                }
+                let command = book.client_update().set_name(request.nickname.as_str());
+                match command.send_with_result(&mut con) {
+                    Ok(handle) => {
+                        pending_nickname = Some(PendingNickname { handle, request, accepted: false });
+                        nickname_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                    }
+                    Err(error) => { let _ = request.reply.send(Some(error.to_string())); }
+                }
+                continue;
+            }
+            _ = &mut talk_power_deadline, if pending_talk_power.is_some() => {
+                if let Some(change) = pending_talk_power.take() {
+                    change.finish(Some(TalkPowerFailure::NotConfirmed));
+                }
+                continue;
+            }
+            Some(request) = talk_power_receiver.recv() => {
+                if !connected || request.generation != audio_generation {
+                    let _ = request.reply.send(Some(TalkPowerFailure::Interrupted));
+                } else if pending_talk_power.is_some() {
+                    let _ = request.reply.send(Some(TalkPowerFailure::Busy));
+                } else {
+                    pending_talk_power = request.start(&mut con);
+                    if pending_talk_power.is_some() {
+                        talk_power_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                    }
+                }
+                continue;
+            }
+            request = changes.recv(), if editing.is_none() => {
+                let Some(request) = request else { break };
+                if !connected || request.generation != audio_generation {
+                    let _ = request.reply.send(Some("Connection interrupted".into()));
+                    continue;
+                }
+                match request.change.send(&mut con) {
+                    Ok(handle) => {
+                        editing = Some((handle, request.reply));
+                        edit_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                    }
+                    Err(error) => { let _ = request.reply.send(Some(error)); }
+                }
+                continue;
+            }
+            request = requests.recv(), if pending.is_none() => {
+                let Some(request) = request else { break };
+                let sent = con.get_state().map_err(|e| e.to_string()).and_then(|book| {
+                    let me = book.clients.get(&book.own_client).ok_or("Client is not ready")?;
+                    let cmd = me.client_move(tsclientlib::ChannelId(request.channel));
+                    Ok(if request.password.is_empty() { cmd } else { cmd.set_password(&request.password) })
+                }).and_then(|cmd| cmd.send_with_result(&mut con).map_err(|e| e.to_string()));
+                match sent {
+                    Ok(handle) => {
+                        pending = Some(PendingJoin { handle, target: request.channel, accepted: false, reply: request.reply });
+                        join_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(10));
+                    }
+                    Err(error) => { let _ = request.reply.send(Some(JoinFailure::Other { message: error })); }
+                }
+                continue;
+            }
+            Some(request) = file_rx.recv() => {
+                files.start(request, &mut con, connected, audio_generation);
+                continue;
+            }
+            _ = files.poll() => continue,
+            event = async { con.events().next().await } => event,
+        };
+        let event = event
+            .ok_or("Connection closed")?
+            .map_err(|e| e.to_string())?;
+        if ready
+            && !matches!(event, StreamItem::DisconnectedTemporarily(_))
+            && con.get_state().is_err()
+        {
+            continue;
+        }
+        let Some(event) = files.observe(event) else {
+            continue;
+        };
+        match event {
+            StreamItem::MessageEvent(InMessage::ChannelListFinished(_)) => {
+                if !ready {
+                    if let Some(command) =
+                        app_version.as_deref().and_then(app_metadata::announcement)
+                    {
+                        let _ = command.send(&mut con);
+                    }
+                }
+                ready = true;
+                let server = &con.get_state().map_err(|e| e.to_string())?.server;
+                // The handshake key and virtual server ID are independent of its address and name.
+                let key = format!("ts3:{}:{}", server.public_key.get_uid(), server.id);
+                if server_key.as_deref().is_some_and(|previous| previous != key.as_str()) {
+                    io.voice.clear_spatial_positions();
+                }
+                files.set_server_key(&key);
+                inbox.lock().unwrap().set_server(key.clone());
+                subscription_policy.connect(&mut con, &key).map_err(|e| e.to_string())?;
+                server_key = Some(key);
+            }
+            StreamItem::MessageEvent(
+                message @ (InMessage::ServerGroupPermList(_)
+                | InMessage::ChannelGroupPermList(_)
+                | InMessage::ClientPermList(_)
+                | InMessage::ChannelPermList(_)
+                | InMessage::ChannelClientPermList(_)
+                | InMessage::ClientDbList(_)
+                | InMessage::ServerGroupClientList(_)
+                | InMessage::PermList(_)
+                | InMessage::PermOverview(_)
+                | InMessage::BanList(_)
+                | InMessage::ComplainList(_)
+                | InMessage::TokenList(_)
+                | InMessage::TokenAdd(_)
+                | InMessage::ServerTempPasswordList(_)),
+            ) => {
+                if let Some(p) = &mut pending_group {
+                    p.observe(&message);
+                }
+                continue;
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending_group.as_ref().is_some_and(|p| p.handle == handle) =>
+            {
+                if let Some(p) = pending_group.take() {
+                    if let Some(group) = p.confirmed_channel_deletion(&result) {
+                        deleted_channel_groups.insert(group);
+                        state.lock().unwrap().channel_groups.retain(|entry| entry.id != group);
+                    }
+                    p.finish(&con, result);
+                }
+                continue;
+            }
+            StreamItem::MessageEvent(InMessage::ServerLog(page)) => {
+                if let Some(log) = &mut pending_log {
+                    log.observe(&page);
+                }
+                continue;
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending_log.as_ref().is_some_and(|log| log.handle == handle) =>
+            {
+                if let Some(log) = pending_log.take() {
+                    log.finish(result);
+                }
+                continue;
+            }
+            StreamItem::MessageEvent(InMessage::OfflineMessageList(list)) => {
+                if let Some(request) = &mut pending_offline_messages { request.observe_inbox(&list); }
+                continue;
+            }
+            StreamItem::MessageEvent(InMessage::OfflineMessage(message)) => {
+                if let Some(request) = &mut pending_offline_messages { request.observe_body(&message); }
+                continue;
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending_offline_messages.as_ref().is_some_and(|request| request.handle == handle) =>
+            {
+                if let Some(request) = pending_offline_messages.take() { request.finish(result); }
+                continue;
+            }
+            StreamItem::NetworkStatsUpdated => {
+                if let Ok(stats) = con.get_network_stats() {
+                    io.voice.update_quality(stats);
+                    io.voice
+                        .member_quality
+                        .lock()
+                        .unwrap()
+                        .poll(&mut con, std::time::Instant::now());
+                }
+                continue;
+            }
+            StreamItem::Audio(packet) => {
+                let from = match packet.data().data() {
+                    AudioData::S2C { from, .. } | AudioData::S2CWhisper { from, .. } => *from,
+                    _ => continue,
+                };
+                let client = con
+                    .get_state()
+                    .ok()
+                    .and_then(|book| book.clients.get(&tsclientlib::ClientId(from)));
+                let db_id = client.map_or(0, |client| client.database_id.0);
+                let uid = client.and_then(|client| client.uid.as_deref());
+                let sender = client.filter(|client| client.client_type == tsclientlib::ClientType::Normal)
+                    .map(|client| client.name.as_str());
+                io.voice.receive_named(packet, db_id, uid, sender);
+                continue;
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending.as_ref().is_some_and(|join| join.handle == handle) =>
+            {
+                let error = result.err().map(|e| match e.error {
+                    tsclientlib::TsError::PermissionsClientInsufficient => {
+                        JoinFailure::PermissionDenied {
+                            permission: e.missing_permission.map(|p| p.0),
+                        }
+                    }
+                    other => JoinFailure::ServerRejected {
+                        code: other as u32,
+                        reason: other.to_string(),
+                    },
+                });
+                PendingJoin::result(&mut pending, handle, error);
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending_chat.as_ref().is_some_and(|p| p.0 == handle) =>
+            {
+                if let Some((_, request, sender)) = pending_chat.take() {
+                    let failure = result.err().map(|error| request.target.command_error(error));
+                    inbox.lock().unwrap().finish(request, sender, failure);
+                }
+                continue;
+            }
+            StreamItem::MessageResult(handle, result)
+                if editing.as_ref().is_some_and(|e| e.0 == handle) =>
+            {
+                if let Some((_, reply)) = editing.take() {
+                    let failure = result.err().map(|error| match error.missing_permission {
+                        Some(permission) => {
+                            format!("{} (permission {})", error.error, permission.0)
+                        }
+                        None => error.to_string(),
+                    });
+                    let _ = reply.send(failure);
+                }
+                continue;
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending_nickname.as_ref().is_some_and(|change| change.handle == handle) =>
+            {
+                match result {
+                    Ok(()) => pending_nickname.as_mut().unwrap().accepted = true,
+                    Err(error) => {
+                        let change = pending_nickname.take().unwrap();
+                        let failure = match error.error {
+                            tsclientlib::TsError::ParameterInvalidSize => "The server rejected the nickname length.".into(),
+                            tsclientlib::TsError::ClientNicknameInuse => "This nickname is already in use.".into(),
+                            tsclientlib::TsError::PermissionsClientInsufficient => "The server did not allow this nickname change.".into(),
+                            other => other.to_string(),
+                        };
+                        let _ = change.request.reply.send(Some(failure));
+                        continue;
+                    }
+                }
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending_subscription.as_ref().is_some_and(|p| p.handle == handle) =>
+            {
+                if let Some(mut pending) = pending_subscription.take() {
+                    match result {
+                        Ok(_) => {
+                            pending.accepted = true;
+                            pending_subscription = Some(pending);
+                            // The server can acknowledge a batch while leaving some
+                            // channels unchanged, without supplying per-channel errors.
+                            subscription_deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(2));
+                        }
+                        Err(error) => {
+                            let failure = if error.error == tsclientlib::TsError::PermissionsClientInsufficient {
+                                SubscriptionFailure::PermissionDenied {
+                                    permission: error.missing_permission.map(|permission| permission.0),
+                                }
+                            } else {
+                                SubscriptionFailure::ServerRejected {
+                                    code: error.error as u32,
+                                    reason: error.error.to_string(),
+                                }
+                            };
+                            pending.finish(&con, &mut subscription_policy, Some(failure));
+                        }
+                    }
+                }
+            }
+            StreamItem::MessageResult(handle, result)
+                if pending_talk_power.as_ref().is_some_and(|change| change.handle == handle) =>
+            {
+                match result {
+                    Ok(()) => pending_talk_power.as_mut().unwrap().accepted = true,
+                    Err(error) => pending_talk_power.take().unwrap().finish(Some(talk_power::server_failure(error))),
+                }
+            }
+            StreamItem::MessageEvent(InMessage::CommandError(errors)) => {
+                let Some((code, _)) = &pending_away else { continue };
+                // Non-numeric return codes are delivered as CommandError messages by tsclientlib.
+                let Some(result) = errors.iter().find(|part| part.return_code.as_deref() == Some(code.as_str()))
+                    else { continue };
+                let (_, request) = pending_away.take().unwrap();
+                let failure = if result.id == tsclientlib::TsError::Ok {
+                    confirmed_away = request.reason;
+                    None
+                } else {
+                    Some(result.id.to_string())
+                };
+                let _ = request.reply.send(failure);
+            }
+            StreamItem::MessageResult(handle, result) => {
+                io.voice.member_quality.lock().unwrap().reply(
+                    handle,
+                    result.is_err(),
+                    std::time::Instant::now(),
+                );
+                continue;
+            }
+            StreamItem::BookEvents(events) if ready => {
+                subscription_policy.observe(&mut con, &events);
+                if let Some(p) = &mut pending_group {
+                    p.observe_book_events(&events);
+                }
+                io.voice.member_quality.lock().unwrap().observe(
+                    &con,
+                    &events,
+                    std::time::Instant::now(),
+                );
+                let book = con.get_state().map_err(|e| e.to_string())?;
+                let current = book.clients.get(&book.own_client).map(|me| me.channel.0);
+                inbox.lock().unwrap().receive(events, book.own_client, current, |id| {
+                    book.clients.get(&id)
+                        .and_then(|client| client.uid.as_ref())
+                        .map(|uid| uid.to_string())
+                });
+            }
+            StreamItem::DisconnectedTemporarily(_) => {
+                files.disconnected();
+                if ready {
+                    deadline
+                        .as_mut()
+                        .reset(tokio::time::Instant::now() + CONNECTION_TIMEOUT);
+                }
+                if let Some((_, reply)) = editing.take() {
+                    let _ = reply.send(Some("Connection interrupted".into()));
+                }
+                if let Some(pending) = pending_subscription.take() {
+                    pending.finish(&con, &mut subscription_policy, Some(SubscriptionFailure::Interrupted));
+                }
+                if let Some((_, request)) = pending_away.take() {
+                    let _ = request.reply.send(Some("Connection interrupted".into()));
+                }
+                if let Some(change) = pending_nickname.take() {
+                    let _ = change.request.reply.send(Some("Connection interrupted".into()));
+                }
+                if let Some(change) = pending_talk_power.take() {
+                    change.finish(Some(TalkPowerFailure::Interrupted));
+                }
+                if let Some(mut p) = pending_group.take() {
+                    p.fail("Connection interrupted");
+                }
+                if let Some(mut log) = pending_log.take() {
+                    log.fail("Connection interrupted");
+                }
+                if let Some(mut request) = pending_offline_messages.take() {
+                    request.fail("Connection interrupted");
+                }
+                confirmed_away = None;
+                deleted_channel_groups.clear();
+                ready = false;
+                last_audio = None;
+                PendingJoin::finish_with_error(&mut pending, "Connection interrupted".into());
+                if let Some((_, request, _)) = pending_chat.take() {
+                    let _ = request.reply.send(Some("Connection interrupted".into()));
+                }
+                io = replace_audio(&io, current_voice);
+                audio_generation += 1;
+                inbox.lock().unwrap().reset_pokes(audio_generation);
+                *state.lock().unwrap() = Snapshot {
+                    server_key: server_key.clone(),
+                    reconnecting: true,
+                    audio_generation,
+                    ..Default::default()
+                };
+                continue;
+            }
+            _ => continue,
+        }
+        if pending_subscription.as_ref().is_some_and(|pending| pending.confirmed(&con)) {
+            if let Some(pending) = pending_subscription.take() {
+                pending.finish(&con, &mut subscription_policy, None);
+            }
+        }
+        let book = con.get_state().map_err(|e| e.to_string())?;
+        let current_channel = channel_subscriptions::current_channel(book);
+        io.voice.sync_priority_speakers(book, current_channel);
+        let mut members = std::collections::HashMap::<_, Vec<RoomMember>>::new();
+        for client in book.clients.values() {
+            let mut server_groups: Vec<_> = client
+                .server_groups
+                .iter()
+                .map(|id| ListedGroup {
+                    kind: GroupKind::Server,
+                    id: id.0,
+                    icon_id: book.server_groups.get(id).map_or(0, |group| group.icon.0),
+                    name: book.server_groups.get(id).map_or_else(
+                        || format!("#{}", id.0),
+                        |group| group.name.clone(),
+                    ),
+                })
+                .collect();
+            server_groups.sort_unstable_by_key(|group| group.id);
+            let channel_group = client.channel_group;
+            let inherited_from = client.inherited_channel_group_from_channel.0;
+            members.entry(client.channel).or_default().push(RoomMember {
+                client_id: client.id.0,
+                database_id: client.database_id.0,
+                name: client.name.clone(),
+                is_self: client.id == book.own_client,
+                uid: client.uid.as_ref().map(|uid| uid.to_string()),
+                avatar_revision: (!client.avatar_hash.is_empty()).then(|| client.avatar_hash.clone()),
+                icon_id: client.icon.0,
+                away_message: if client.id == book.own_client {
+                    confirmed_away.clone()
+                } else {
+                    client.away_message.clone()
+                },
+                talk_power: client.talk_power,
+                talk_power_granted: client.talk_power_granted,
+                talk_power_request: client.talk_power_request.as_ref().map(|request| request.message.clone()),
+                priority_speaker: client.is_priority_speaker,
+                is_recording: client.is_recording,
+                server_groups,
+                channel_group: (channel_group.0 != 0).then(|| ListedGroup {
+                    kind: GroupKind::Channel,
+                    id: channel_group.0,
+                    icon_id: book.channel_groups.get(&channel_group).map_or(0, |group| group.icon.0),
+                    name: book.channel_groups.get(&channel_group).map_or_else(
+                        || format!("#{}", channel_group.0),
+                        |group| group.name.clone(),
+                    ),
+                }),
+                client_version: client
+                    .optional_data
+                    .as_ref()
+                    .map(|data| &data.version)
+                    .filter(|value| !value.trim().is_empty())
+                    .cloned(),
+                opents_version: app_metadata::version(&client.metadata),
+                client_platform: client
+                    .optional_data
+                    .as_ref()
+                    .map(|data| &data.platform)
+                    .filter(|value| !value.trim().is_empty())
+                    .cloned(),
+                connected_seconds: client
+                    .connection_data
+                    .as_ref()
+                    .and_then(|data| data.connected_time)
+                    .filter(|duration| !duration.is_negative())
+                    .map(|duration| duration.whole_seconds() as u64),
+                inherited_channel_group_from: (inherited_from != 0
+                    && inherited_from != client.channel.0)
+                    .then_some(inherited_from),
+                microphone_enabled: client.input_hardware_enabled,
+                microphone_muted: client.input_muted,
+                output_enabled: client.output_hardware_enabled,
+                output_muted: client.output_muted || client.output_only_muted,
+            });
+        }
+        for names in members.values_mut() {
+            names.sort_by(|a, b| a.name.cmp(&b.name).then(a.client_id.cmp(&b.client_id)));
+        }
+        let rooms = book
+            .channels
+            .values()
+            .map(|room| {
+                let member_details = if room.subscribed || Some(room.id) == current_channel {
+                    members.remove(&room.id).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Room {
+                    icon_id: room.icon.map_or(0, |icon| icon.0),
+                    id: room.id.0,
+                    parent: room.parent.0,
+                    predecessor: room.order.0,
+                    name: room.name.clone(),
+                    codec: format!("{:?}", room.codec),
+                    audio_supported: supported_codec(room.codec).is_some(),
+                    kind: format!("{:?}", room.channel_type),
+                    members: member_details
+                        .iter()
+                        .map(|member| member.name.clone())
+                        .collect(),
+                    member_details,
+                    subscribed: room.subscribed,
+                    password_required: room.has_password.unwrap_or(false),
+                    topic: room.topic.clone(),
+                    description: room.optional_data.as_ref().map(|data| data.description.clone()),
+                    capacity: room.client_limit().map(ChannelCapacity::from_book),
+                    needed_talk_power: room.needed_talk_power,
+                }
+            })
+            .collect();
+        let self_client = book.clients.get(&book.own_client);
+        let mut peer_ids: Vec<_> = book
+            .clients
+            .values()
+            .filter(|client| {
+                client.id != book.own_client && Some(client.channel) == current_channel
+            })
+            .map(|client| client.id.0)
+            .collect();
+        peer_ids.sort_unstable();
+        let mut channel_groups = group_management::listed_groups(book, GroupKind::Channel, true);
+        // The pinned bookkeeping library keeps old list entries until reconnect.
+        channel_groups.retain(|group| !deleted_channel_groups.contains(&group.id));
+        *state.lock().unwrap() = Snapshot {
+            server: book.server.name.clone(),
+            server_key: server_key.clone(),
+            identity_uid: identity_uid.clone(),
+            reconnecting: false,
+            audio_generation,
+            rooms,
+            channel_groups,
+            current_channel: current_channel.map(|channel| channel.0),
+            peer_ids,
+            error: None,
+        };
+        // ClientUpdated supplies the confirmed name and also updates tsclientlib's reconnect options.
+        if pending_nickname.as_ref().is_some_and(|change| {
+            change.accepted && self_client.is_some_and(|me| me.name == change.request.nickname)
+        }) {
+            let change = pending_nickname.take().unwrap();
+            let _ = change.request.reply.send(None);
+        }
+        if let Some(result) = pending_talk_power.as_ref().and_then(|change| change.observed(book)) {
+            pending_talk_power.take().unwrap().finish(result);
+        }
+    }
+    if con.get_state().is_ok() {
+        con.disconnect(DisconnectOptions::new())
+            .map_err(|e| e.to_string())?;
+        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            while con.events().next().await.is_some() {}
+        })
+        .await;
+    }
+    Ok(())
+}
+
+fn replace_audio(previous: &voice::AudioIo, current: &Mutex<Arc<Voice>>) -> voice::AudioIo {
+    previous.voice.set_devices(false, false, false, false);
+    let next = Voice::pair_replacing(&previous.voice);
+    let mut current = current.lock().unwrap();
+    next.voice.set_incoming_whispers_blocked(current.incoming_whispers_blocked());
+    next.voice.copy_spatial_positions_from(&current);
+    *current = next.voice.clone();
+    next
+}
+
+#[cfg(test)]
+mod reconnect_tests {
+    use super::*;
+
+    #[test]
+    fn reconnection_keeps_the_whisper_reception_setting() {
+        let original = Voice::pair();
+        let current = Mutex::new(original.voice.clone());
+        original.voice.set_incoming_whispers_blocked(true);
+        let replacement = replace_audio(&original, &current);
+        assert!(replacement.voice.incoming_whispers_blocked());
+
+        replacement.voice.set_incoming_whispers_blocked(false);
+        assert!(!replace_audio(&replacement, &current).voice.incoming_whispers_blocked());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn recovery_expires_but_manual_disconnect_stops_immediately() {
+        let (cancel, mut closed) = oneshot::channel();
+        let deadline = tokio::time::sleep(CONNECTION_TIMEOUT);
+        tokio::pin!(deadline);
+        tokio::time::advance(CONNECTION_TIMEOUT - Duration::from_secs(1)).await;
+        assert!(futures::poll!(Box::pin(stop_or_timeout(
+            &mut closed,
+            deadline.as_mut(),
+            false
+        )))
+        .is_pending());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(stop_or_timeout(&mut closed, deadline.as_mut(), false)
+            .await
+            .is_err());
+        assert!(futures::poll!(Box::pin(stop_or_timeout(
+            &mut closed,
+            deadline.as_mut(),
+            true
+        )))
+        .is_pending());
+        cancel.send(()).unwrap();
+        assert!(stop_or_timeout(&mut closed, deadline.as_mut(), false)
+            .await
+            .is_ok());
+    }
+
+    #[test]
+    fn old_microphone_cannot_send_on_reconnected_session() {
+        let mut io = Voice::pair();
+        let old = io.voice.clone();
+        let current = Mutex::new(old.clone());
+        io.set_channel(Some((1, CodecType::OpusVoice))).unwrap();
+        old.set_devices(true, true, false, false);
+        old.submit_capture(vec![0.25; voice::FRAME]);
+        io = replace_audio(&io, &current);
+        old.set_devices(true, true, false, false);
+        old.submit_capture(vec![0.5; voice::FRAME]);
+        io.set_channel(Some((1, CodecType::OpusVoice))).unwrap();
+        let new = current.lock().unwrap().clone();
+        new.submit_capture(vec![0.75; voice::FRAME]);
+        assert!(io.capture.try_recv().is_err());
+        new.set_devices(true, true, false, false);
+        new.submit_capture(vec![1.0; voice::FRAME]);
+        let frame = io.capture.try_recv().unwrap();
+        assert!(io.packet(frame).unwrap().is_some());
+    }
+}
+
+#[cfg(test)]
+mod channel_audio_tests;
+
+#[cfg(target_os = "android")]
+mod android;

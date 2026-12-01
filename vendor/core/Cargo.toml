@@ -1,0 +1,45 @@
+[package]
+name = "opents-core"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha-1 = "0.10"
+simple_asn1 = "0.6"
+futures = "0.3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "net", "fs", "io-util"] }
+tsclientlib = { git = "https://github.com/ReSpeak/tsclientlib", rev = "ee3bc6f45a7137db7793ba5593a321df400d53e5", default-features = false, features = ["default-tls", "audio", "unstable"] }
+audiopus = "0.3.0-rc.0"
+ts-bookkeeping = { git = "https://github.com/ReSpeak/tsclientlib", rev = "ee3bc6f45a7137db7793ba5593a321df400d53e5" }
+tsproto-packets = { git = "https://github.com/ReSpeak/tsclientlib", rev = "ee3bc6f45a7137db7793ba5593a321df400d53e5" }
+tsproto-types = { git = "https://github.com/ReSpeak/tsclientlib", rev = "ee3bc6f45a7137db7793ba5593a321df400d53e5" }
+uniffi = "0.32"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "bindgen"
+path = "src/bin/bindgen.rs"
+required-features = ["bindgen"]
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[patch."https://github.com/ReSpeak/tsclientlib"]
+ts-bookkeeping = { path = "vendor/ts-bookkeeping" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+rustls-platform-verifier = "0.7.1"

@@ -1,0 +1,39 @@
+name: Android CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+      LIBOPUS_NO_PKG: "1"
+      LIBOPUS_STATIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK and Rust
+        run: |
+          sdkmanager "platforms;android-36" "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install --locked --version 4.1.2 cargo-ndk
+      - run: ./scripts/build-core.sh
+      - run: CARGO_TARGET_DIR="$PWD/build/rust" cargo test --locked --manifest-path vendor/core/Cargo.toml
+      - run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opents-android-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

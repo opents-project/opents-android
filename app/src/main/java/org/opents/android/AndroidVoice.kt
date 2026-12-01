@@ -1,0 +1,197 @@
+package org.opents.android
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.opents_core.Voice
+import uniffi.opents_core.WhisperTargets
+
+enum class EchoCancellation(val label: String) {
+    IDLE(""), ENABLED("System AEC enabled"), UNAVAILABLE("System AEC unavailable"),
+    DISABLED("System AEC disabled"),
+}
+
+private const val SAMPLE_RATE = 48000
+private const val CAPTURE_FRAME = 960
+
+class AndroidVoice(
+    private val manager: AudioManager,
+    private val voice: Voice,
+    private val scope: CoroutineScope,
+    private val reportEcho: (EchoCancellation) -> Unit,
+    private val reportError: (String) -> Unit,
+) {
+    private var playbackJob: Job? = null
+    private var captureJob: Job? = null
+    private var outputEnabled = false
+    private var muted = false
+    private var recording = false
+    private var previousMode: Int? = null
+
+    fun whisperEvents() = voice.takeWhisperActivity()
+
+    fun playback(enabled: Boolean, outputMuted: Boolean) {
+        if (outputEnabled == enabled && muted == outputMuted && (enabled || previousMode == null)) return
+        if (enabled && previousMode == null) {
+            previousMode = manager.mode
+            manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        }
+        if (!enabled) {
+            previousMode?.let { manager.mode = it }
+            previousMode = null
+        }
+        outputEnabled = enabled
+        muted = outputMuted
+        if (enabled && !muted) {
+            if (playbackJob?.isActive != true) {
+                playbackJob = scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { play() }
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Exception) {
+                        outputEnabled = false
+                        updateDevices()
+                        reportError(failure.localizedMessage ?: "Audio output failed.")
+                    }
+                }
+            }
+        } else {
+            playbackJob?.cancel()
+            playbackJob = null
+        }
+        updateDevices()
+    }
+
+    private suspend fun play() {
+        val channels = AudioFormat.CHANNEL_OUT_STEREO
+        val encoding = AudioFormat.ENCODING_PCM_FLOAT
+        val minimum = AudioTrack.getMinBufferSize(SAMPLE_RATE, channels, encoding)
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
+                .setChannelMask(channels).setEncoding(encoding).build())
+            .setBufferSizeInBytes(maxOf(minimum, CAPTURE_FRAME * 2 * Float.SIZE_BYTES * 2))
+            .build()
+        try {
+            check(track.state == AudioTrack.STATE_INITIALIZED) { "Audio output unavailable." }
+            track.play()
+            while (kotlin.coroutines.coroutineContext.isActive) {
+                val frame = voice.playbackFrame().toFloatArray()
+                check(track.write(frame, 0, frame.size, AudioTrack.WRITE_BLOCKING) == frame.size) {
+                    "Audio output was interrupted."
+                }
+            }
+        } finally {
+            track.release()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun talk(channel: ULong?, memberUid: String?): Boolean {
+        if (recording) return true
+        if (captureJob?.isCompleted == false) return false
+        val targets = if (channel != null || memberUid != null) {
+            WhisperTargets(listOfNotNull(channel), listOfNotNull(memberUid))
+        } else null
+        recording = true
+        updateDevices()
+        if (!voice.setWhisperTargets(targets) && targets != null) {
+            stopTalking()
+            reportError("Whisper target is unavailable.")
+            return false
+        }
+        val epoch = voice.captureEpoch()
+        captureJob = scope.launch {
+            try {
+                withContext(Dispatchers.IO) { capture(epoch) }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                reportError(failure.localizedMessage ?: "Microphone interrupted.")
+            } finally {
+                if (recording) stopTalking()
+            }
+        }
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun capture(epoch: ULong) {
+        val channels = AudioFormat.CHANNEL_IN_MONO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, encoding)
+        val input = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE,
+            channels, encoding, maxOf(minimum, CAPTURE_FRAME * Short.SIZE_BYTES * 2))
+        try {
+            check(input.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable." }
+            val echo = runCatching {
+                if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(input.audioSessionId) else null
+            }.getOrNull()
+            val noise = runCatching { NoiseSuppressor.create(input.audioSessionId) }.getOrNull()
+            try {
+                val aec = if (echo == null) EchoCancellation.UNAVAILABLE else {
+                    runCatching {
+                        if (!echo.enabled && echo.hasControl()) echo.enabled = true
+                        if (echo.enabled) EchoCancellation.ENABLED else EchoCancellation.DISABLED
+                    }.getOrDefault(EchoCancellation.DISABLED)
+                }
+                runCatching { noise?.enabled = true }
+                input.startRecording()
+                withContext(Dispatchers.Main.immediate) { reportEcho(aec) }
+                val samples = ShortArray(CAPTURE_FRAME)
+                while (kotlin.coroutines.coroutineContext.isActive) {
+                    var filled = 0
+                    while (filled < samples.size && kotlin.coroutines.coroutineContext.isActive) {
+                        val read = input.read(samples, filled, samples.size - filled)
+                        check(read > 0) { "Microphone read failed." }
+                        filled += read
+                    }
+                    if (filled == samples.size && kotlin.coroutines.coroutineContext.isActive) {
+                        voice.submitPcm(epoch, samples.map { it / 32768f })
+                    }
+                }
+            } finally {
+                echo?.release()
+                noise?.release()
+            }
+        } finally {
+            input.release()
+        }
+    }
+
+    fun stopTalking() {
+        if (!recording) return
+        recording = false
+        reportEcho(EchoCancellation.IDLE)
+        updateDevices()
+        voice.setWhisperTargets(null)
+        captureJob?.cancel()
+    }
+
+    private fun updateDevices() {
+        voice.setDevices(recording, outputEnabled, false, muted)
+    }
+
+    fun close() {
+        stopTalking()
+        playback(false, muted)
+        // A blocking PCM read or write may still be unwinding on the audio thread.
+        // UniFFI retains the Voice handle until those calls and their owner are released.
+    }
+}
