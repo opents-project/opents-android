@@ -44,6 +44,8 @@ internal class ConnectionSplit(
             return width.coerceIn(minimumSidebarWidth, maxSidebarWidth)
         }
 
+    val detailWidth: Dp get() = availableWidth - sidebarWidth
+
     fun resize(width: Dp) {
         onFractionChanged(width.coerceIn(minimumSidebarWidth, maxSidebarWidth) / availableWidth)
     }

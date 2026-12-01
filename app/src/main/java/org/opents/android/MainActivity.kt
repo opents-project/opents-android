@@ -455,6 +455,7 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
         return
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val chatAlongside = split != null && split.detailWidth >= 740.dp
     var locateRequest by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration) { mutableStateOf<String?>(null) }
     var chatSelection by rememberSaveable(state.serverKey, state.identityUid) { mutableStateOf<String?>(null) }
@@ -508,8 +509,18 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
     var awayReason by rememberSaveable { mutableStateOf("") }
     val tree: @Composable () -> Unit = {
         ChannelBrowser(model, state, locateRequest,
-            openChannel = { memberKey = null; selected = it.id.toString(); tab = 0 },
-            openMember = { selected = null; memberKey = memberKeyOf(it); tab = 0 },
+            openChannel = {
+                memberKey = null
+                selected = it.id.toString()
+                privateChatOrigin = null
+                if (!(tab == 1 && chatAlongside)) tab = 0
+            },
+            openMember = {
+                selected = null
+                memberKey = memberKeyOf(it)
+                privateChatOrigin = null
+                if (!(tab == 1 && chatAlongside)) tab = 0
+            },
             createChannel = { channelEdit = ChannelEditorTarget(null, ChannelEditorAction.CREATE) },
         )
     }
@@ -523,7 +534,6 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
                 model.nameChat(destination, recipient.name)
                 chatSelection = destination
                 privateChatOrigin = memberKeyOf(recipient)
-                memberKey = null
                 tab = 1
             }, onWriteOffline = { recipient ->
                 memberKey = null
@@ -578,7 +588,15 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (tab) {
                         0 -> if (wide) detail() else tree()
-                        1 -> ChatScreen(model, state, chatSelection) { chatSelection = it }
+                        1 -> Row(Modifier.fillMaxSize()) {
+                            if (chatAlongside) {
+                                Box(Modifier.weight(1f).fillMaxHeight()) { detail() }
+                                VerticalDivider()
+                            }
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                ChatScreen(model, state, chatSelection) { chatSelection = it }
+                            }
+                        }
                         2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
                             item {
                                 TextButton(onClick = model::toggleWhispersBlocked) {
