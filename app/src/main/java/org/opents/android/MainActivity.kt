@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -201,8 +202,9 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
     val importIdentity = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(model::importIdentity)
     }
-    val exportIdentity = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) {
-        it?.let(model::exportIdentity)
+    var exportIdentityUid by rememberSaveable { mutableStateOf<String?>(null) }
+    val exportIdentity = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        uri?.let { model.exportIdentity(it, exportIdentityUid) }
     }
     fun newConnection() {
         bookmarkIndex = -1
@@ -229,6 +231,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
     ) {
         Field(stringResource(R.string.address), login.address) { model.login = login.copy(address = it) }
         Field(stringResource(R.string.nickname), login.nickname) { model.login = login.copy(nickname = it) }
+        IdentityPicker(model)
         TextButton(onClick = { advanced = !advanced }) {
             Text(stringResource(R.string.connection_options))
             HomeIcon(R.drawable.ic_home_expand)
@@ -293,15 +296,24 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             title = { Text(stringResource(R.string.my_identities)) },
             text = {
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                    model.identityUids.forEach { uid ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            RadioButton(selected = uid == model.identityUid, onClick = { model.selectIdentity(uid) })
-                            Text(uid, style = MaterialTheme.typography.bodySmall)
+                    IdentityPicker(model)
+                    val uid = model.login.identityUid?.takeIf { it in model.identityUids }
+                    if (uid != null) {
+                        val saved = model.identityAliases[uid].orEmpty()
+                        var alias by rememberSaveable(uid, saved) { mutableStateOf(saved) }
+                        SelectionContainer {
+                            Text(stringResource(R.string.identity_uid_value, uid), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Field(stringResource(R.string.identity_alias), alias) { alias = it }
+                        TextButton(enabled = alias.trim() != saved, onClick = { model.renameIdentity(uid, alias) }) {
+                            Text(stringResource(R.string.save_identity_alias))
                         }
                     }
                     Text(stringResource(R.string.export_identity_warning))
-                    TextButton(enabled = model.identityUid != null,
-                        onClick = { exportIdentity.launch("OpenTS-identity.ini") }) { Text(stringResource(R.string.export_identity)) }
+                    TextButton(enabled = model.login.identityUid == null || uid != null, onClick = {
+                        exportIdentityUid = model.login.identityUid
+                        exportIdentity.launch("OpenTS-identity.ini")
+                    }) { Text(stringResource(R.string.export_identity)) }
                 }
             },
             confirmButton = {
@@ -336,6 +348,36 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             },
             dismissButton = { TextButton(onClick = { editingBookmark = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+@Composable
+private fun IdentityPicker(model: ConnectionModel) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = model.login.identityUid
+    val available = selected == null || selected in model.identityUids
+    val defaultName = stringResource(R.string.opents_default_identity)
+    fun label(uid: String?): String = uid?.let { model.identityAliases[it] ?: it } ?: defaultName
+
+    Column(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.connection_identity), style = MaterialTheme.typography.labelLarge)
+        Box(Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(label(selected), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                for (uid in listOf(null) + model.identityUids) {
+                    DropdownMenuItem(
+                        text = { Text(label(uid)) },
+                        leadingIcon = { RadioButton(selected = selected == uid, onClick = null) },
+                        onClick = { model.selectIdentity(uid); expanded = false },
+                    )
+                }
+            }
+        }
+        if (!available) {
+            Text(stringResource(R.string.selected_identity_unavailable), color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connection_identity">连接身份</string>
+    <string name="opents_default_identity">OpenTS 默认身份</string>
+    <string name="identity_uid_value">UID %1$s</string>
+    <string name="identity_alias">身份别名</string>
+    <string name="save_identity_alias">保存别名</string>
+    <string name="selected_identity_unavailable">所选身份不可用。</string>
+</resources>

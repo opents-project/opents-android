@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connection_identity">Connection identity</string>
+    <string name="opents_default_identity">OpenTS default identity</string>
+    <string name="identity_uid_value">UID %1$s</string>
+    <string name="identity_alias">Identity alias</string>
+    <string name="save_identity_alias">Save alias</string>
+    <string name="selected_identity_unavailable">The selected identity is unavailable.</string>
+</resources>

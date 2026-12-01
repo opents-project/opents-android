@@ -20,9 +20,24 @@ data class Login(
     val password: String = "",
     val channel: String = "",
     val channelPassword: String = "",
+    val identityUid: String? = null,
 )
 
 data class Bookmark(val name: String, val login: Login, val folder: String = "")
+
+internal class UnavailableIdentityException : IllegalStateException()
+
+internal fun connectionCredential(
+    selectedUid: String?, defaultCredential: () -> String,
+    savedCredential: (String) -> String?, credentialUid: (String) -> String?,
+): String {
+    if (selectedUid == null) return defaultCredential()
+    return savedCredential(selectedUid)?.takeIf { credentialUid(it) == selectedUid }
+        ?: throw UnavailableIdentityException()
+}
+
+internal fun JSONObject.bookmarkIdentityUid(): String? =
+    if (isNull("identityUid")) null else getString("identityUid").takeUnless(String::isEmpty)
 
 class ConnectionStore private constructor(context: Context) {
     companion object {
@@ -46,33 +61,43 @@ class ConnectionStore private constructor(context: Context) {
     }
 
     @Synchronized
-    fun identity(): String {
-        val selected = preferences.getString("activeIdentity", null) ?: return defaultIdentity()
-        return decrypt(checkNotNull(preferences.getString("identity:$selected", null)))
-    }
+    fun identity(selectedUid: String?): String = connectionCredential(
+        selectedUid,
+        defaultCredential = ::defaultIdentity,
+        savedCredential = { uid ->
+            runCatching {
+                val stored = preferences.getString("identity:$uid", null)
+                    ?: preferences.getString("identity", null)
+                stored?.let(::decrypt)
+            }.getOrNull()
+        },
+        credentialUid = ::storedIdentityUid,
+    )
 
     @Synchronized
-    fun identityUids(): List<String> {
-        val defaultUid = checkNotNull(storedIdentityUid(defaultIdentity()))
-        return listOf(defaultUid) + preferences.getStringSet("identities", emptySet()).orEmpty().sorted()
-    }
+    fun identityUids(): List<String> = preferences.getStringSet("identities", emptySet()).orEmpty().sorted()
 
     @Synchronized
-    fun selectIdentity(uid: String) {
-        val entries = identityUids()
-        require(uid in entries) { "Identity is unavailable." }
-        check(preferences.edit().putString("activeIdentity", uid.takeUnless { it == entries.first() }).commit())
+    fun identityAliases(): Map<String, String> = identityUids().mapNotNull { uid ->
+        preferences.getString("identityAlias:$uid", null)?.let { uid to it }
+    }.toMap()
+
+    @Synchronized
+    fun setIdentityAlias(uid: String, alias: String) {
+        if (uid !in identityUids()) throw UnavailableIdentityException()
+        val name = alias.trim().takeIf(String::isNotEmpty)
+        check(preferences.edit().putString("identityAlias:$uid", name).commit())
     }
 
     @Synchronized
     fun importIdentity(uid: String, credential: String) {
-        val entries = identityUids()
-        if (uid !in entries) {
-            val imported = preferences.getStringSet("identities", emptySet()).orEmpty() + uid
-            check(preferences.edit().putStringSet("identities", imported)
-                .putString("identity:$uid", encrypt(credential)).commit())
-        }
-        selectIdentity(uid)
+        if (storedIdentityUid(credential) != uid) throw UnavailableIdentityException()
+        val default = preferences.getString("identity", null)
+        if (default != null && storedIdentityUid(decrypt(default)) == uid) return
+        val imported = identityUids().toSet() + uid
+        val editor = preferences.edit().putStringSet("identities", imported)
+        if (!preferences.contains("identity:$uid")) editor.putString("identity:$uid", encrypt(credential))
+        check(editor.commit())
     }
 
     fun whisperHistory(account: String): List<uniffi.opents_core.WhisperActivity> {
@@ -111,11 +136,15 @@ class ConnectionStore private constructor(context: Context) {
     fun lastLogin(): Login = Login(
         address = preferences.getString("lastAddress", "").orEmpty(),
         nickname = preferences.getString("lastNickname", "").orEmpty(),
+        // Only the restored tab inherits the prior Android selector on upgrade.
+        identityUid = (preferences.getString("lastIdentityUid", null)
+            ?: preferences.getString("activeIdentity", null))?.takeUnless(String::isEmpty),
     )
 
     fun rememberLogin(login: Login) {
         preferences.edit().putString("lastAddress", login.address.trim())
-            .putString("lastNickname", login.nickname.trim()).apply()
+            .putString("lastNickname", login.nickname.trim())
+            .putString("lastIdentityUid", login.identityUid.orEmpty()).apply()
     }
 
     fun blockedUids(): Set<String> = preferences.getStringSet("blockedUsers", emptySet()).orEmpty().toSet()
@@ -151,6 +180,7 @@ class ConnectionStore private constructor(context: Context) {
                     password = entry.optString("password").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
                     channel = entry.optString("channel"),
                     channelPassword = entry.optString("channelPassword").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
+                    identityUid = entry.bookmarkIdentityUid(),
                 ),
                 folder = entry.optString("folder"),
             )
@@ -167,6 +197,7 @@ class ConnectionStore private constructor(context: Context) {
                 put("address", login.address)
                 put("nickname", login.nickname)
                 put("channel", login.channel)
+                login.identityUid?.let { put("identityUid", it) }
                 if (login.password.isNotEmpty()) put("password", encrypt(login.password))
                 if (login.channelPassword.isNotEmpty()) put("channelPassword", encrypt(login.channelPassword))
             })

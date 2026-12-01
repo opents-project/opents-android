@@ -99,7 +99,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var identityUids by mutableStateOf(emptyList<String>())
         private set
-    var identityUid by mutableStateOf<String?>(null)
+    var identityAliases by mutableStateOf(emptyMap<String, String>())
         private set
     var error by mutableStateOf<String?>(null)
     var blockedUids by mutableStateOf(emptySet<String>())
@@ -165,17 +165,21 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun refreshIdentities() {
-        val (entries, selected) = withContext(Dispatchers.IO) {
-            store.identityUids() to storedIdentityUid(store.identity())
+        val (entries, aliases) = withContext(Dispatchers.IO) {
+            store.identityUids() to store.identityAliases()
         }
         identityUids = entries
-        identityUid = selected
+        identityAliases = aliases
     }
 
-    fun selectIdentity(uid: String) {
+    fun selectIdentity(uid: String?) {
+        login = login.copy(identityUid = uid)
+    }
+
+    fun renameIdentity(uid: String, alias: String) {
         viewModelScope.launch {
             report {
-                withContext(Dispatchers.IO) { store.selectIdentity(uid) }
+                withContext(Dispatchers.IO) { store.setIdentityAlias(uid, alias) }
                 refreshIdentities()
             }
         }
@@ -205,11 +209,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun exportIdentity(destination: Uri) {
+    fun exportIdentity(destination: Uri, selectedUid: String?) {
         viewModelScope.launch {
             report {
                 withContext(Dispatchers.IO) {
-                    val bytes = exportIdentityBackup(store.identity()) ?: error("Identity cannot be exported.")
+                    val bytes = exportIdentityBackup(store.identity(selectedUid)) ?: error("Identity cannot be exported.")
                     val resolver = getApplication<Application>().contentResolver
                     val stream = resolver.openOutputStream(destination) ?: error("Cannot open destination.")
                     stream.use { it.write(bytes) }
@@ -541,7 +545,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     private fun applyInvite(invite: ServerInvite) {
         error = null
-        login = invite.login.copy(nickname = invite.login.nickname.ifBlank { login.nickname })
+        login = invite.login.copy(
+            nickname = invite.login.nickname.ifBlank { login.nickname },
+            identityUid = login.identityUid,
+        )
         privilegeKey = invite.privilegeKey.orEmpty()
         privilegeKeyServer = invite.login.address
     }
@@ -580,7 +587,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             try {
                 testCapture?.join()
                 calibrationJob?.join()
-                val identity = withContext(Dispatchers.IO) { store.identity() }
+                val identity = withContext(Dispatchers.IO) { store.identity(request.identityUid) }
                 val address = request.address.trim()
                 if (isMissingServerNickname(address)) {
                     error = getApplication<Application>().getString(R.string.server_nickname_not_found)
@@ -692,7 +699,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                error = failure.localizedMessage ?: "Connection failed."
+                error = if (failure is UnavailableIdentityException) {
+                    getApplication<Application>().getString(R.string.selected_identity_unavailable)
+                } else failure.localizedMessage ?: "Connection failed."
             } finally {
                 if (attempt == connectionAttempt) release()
             }
@@ -1041,7 +1050,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            error = failure.localizedMessage ?: "Operation failed."
+            error = if (failure is UnavailableIdentityException) {
+                getApplication<Application>().getString(R.string.selected_identity_unavailable)
+            } else failure.localizedMessage ?: "Operation failed."
         }
     }
 
