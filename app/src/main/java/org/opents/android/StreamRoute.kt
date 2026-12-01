@@ -15,6 +15,8 @@ internal class StreamRoute {
         if (stream === current) stream = null
     }
 
+    @Synchronized fun deviceName(): String? = stream?.routedDevice?.productName?.toString()
+
     @Synchronized fun deviceType(): Int? = stream?.routedDevice?.type
 }
 

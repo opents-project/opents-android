@@ -57,7 +57,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var captureLevel by mutableStateOf(-100f)
         private set
     val canCalibrate: Boolean
-        get() = visible && !calibrating && !testingMicrophone && !recordingVoice &&
+        get() = visible && !calibrating && !microphoneTest.busy && !recordingVoice &&
             transmissionMode == TransmissionMode.VOICE_ACTIVATION &&
             snapshot?.let { state ->
                 !state.reconnecting && state.rooms.any { it.id == state.currentChannel && it.audioSupported }
@@ -66,11 +66,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal var notificationConnection = UUID.randomUUID().toString()
         private set
     private var polling: Job? = null
-    private var testCapture: Job? = null
-    var testingMicrophone by mutableStateOf(false)
-        private set
-    var microphoneLevel by mutableStateOf(0f)
-        private set
+    internal val microphoneTest = MicrophoneTest(
+        viewModelScope,
+        application.getSystemService(AudioManager::class.java),
+        canStart = { !active && visible && !calibrating },
+    )
     private var connectionAttempt = 0
     private var connectionDiagnostic: ConnectionDiagnosticAttempt? = null
     private var session: Session? = null
@@ -694,7 +694,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun startConnection(request: ConnectionAttempt) {
-        stopMicrophoneTest()
+        microphoneTest.stop()
         cancelCalibration()
         val connection = request.login
         login = connection
@@ -714,7 +714,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         polling = viewModelScope.launch {
             var established = false
             try {
-                testCapture?.join()
+                microphoneTest.awaitStopped()
                 calibrationJob?.join()
                 val identity = try {
                     withContext(Dispatchers.IO) { store.identity(connection.identityUid) }
@@ -968,47 +968,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (playbackSelected && !outputMuted) changes.forEach { cue -> sounds.play(cue) { playbackSelected && !outputMuted } }
     }
 
-    fun startMicrophoneTest() {
-        if (active || !visible || testCapture?.isCompleted == false || calibrating) return
-        val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
-        val previous = manager.mode
-        manager.mode = AudioManager.MODE_IN_COMMUNICATION
-        testingMicrophone = true
-        testCapture = viewModelScope.launch {
-            report {
-                try {
-                    withContext(Dispatchers.IO) {
-                        var frames = 0
-                        captureCommunicationAudio({ echoCancellation = it }) { samples ->
-                            if (++frames % 4 == 0) {
-                                val level = rms(samples)
-                                viewModelScope.launch {
-                                    if (testingMicrophone) microphoneLevel = level
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    if (manager.mode == AudioManager.MODE_IN_COMMUNICATION) manager.mode = previous
-                    microphoneLevel = 0f
-                    echoCancellation = EchoCancellation.IDLE
-                    testingMicrophone = false
-                }
-            }
-        }
-    }
-
-    fun stopMicrophoneTest() {
-        testCapture?.cancel()
-    }
-
     fun setVisible(isVisible: Boolean, keepPlayback: Boolean = isVisible) {
         if (isVisible && !visible) captureServer?.let(::restoreCaptureSettings)
         visible = isVisible
         playbackSelected = keepPlayback
         if (isVisible) markChatRead()
         if (!isVisible) {
-            stopMicrophoneTest()
+            microphoneTest.stop()
             cancelCalibration()
             whisperHeld = false
             endTalk()
@@ -1081,7 +1047,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             val needsMode = outputMuted
             val previous = manager.mode
             try {
-                testCapture?.join()
+                microphoneTest.awaitStopped()
                 audio?.awaitCaptureStopped()
                 if (needsMode) manager.mode = AudioManager.MODE_IN_COMMUNICATION
                 val levels = mutableListOf<Float>()
@@ -1329,7 +1295,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
-        stopMicrophoneTest()
+        microphoneTest.stop()
         disconnect()
     }
 }

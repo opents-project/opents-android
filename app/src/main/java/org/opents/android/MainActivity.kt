@@ -7,9 +7,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -366,36 +364,7 @@ private fun Connections(
     }
     if (showNotifications) NotificationSettings { showNotifications = false }
     if (showSounds) ChannelSoundSettings { showSounds = false }
-    if (showMicrophone) {
-        val context = LocalContext.current
-        val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            if (it) model.startMicrophoneTest()
-        }
-        val close = {
-            model.stopMicrophoneTest()
-            showMicrophone = false
-        }
-        AlertDialog(
-            onDismissRequest = close,
-            title = { Text(stringResource(R.string.microphone_test)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.check_input_level))
-                    LinearProgressIndicator(progress = { model.microphoneLevel })
-                    if (model.echoCancellation != EchoCancellation.IDLE) Text(stringResource(model.echoCancellation.label))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (model.testingMicrophone) model.stopMicrophoneTest()
-                    else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED) model.startMicrophoneTest()
-                    else permission.launch(Manifest.permission.RECORD_AUDIO)
-                }) { Text(if (model.testingMicrophone) stringResource(R.string.stop) else stringResource(R.string.start)) }
-            },
-            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
-        )
-    }
+    if (showMicrophone) MicrophoneTestScreen(model) { showMicrophone = false }
     if (showIdentities) {
         AlertDialog(
             onDismissRequest = { showIdentities = false },

@@ -29,8 +29,8 @@ enum class EchoCancellation(val label: Int) {
     DISABLED(R.string.aec_disabled),
 }
 
-private const val SAMPLE_RATE = 48000
-private const val CAPTURE_FRAME = 960
+internal const val SAMPLE_RATE = 48000
+internal const val CAPTURE_FRAME = 960
 
 class AndroidVoice(
     private val manager: AudioManager,
