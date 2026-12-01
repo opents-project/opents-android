@@ -214,6 +214,10 @@
     <string name="download_remote_changed">暂存下载与远端文件不一致。清除后可重新下载。</string>
     <string name="download_discard">清除暂存下载</string>
     <string name="download_discard_prompt">清除 %1$s 的本地暂存下载？</string>
+    <string name="channel_file_share">分享</string>
+    <string name="channel_file_connection_unavailable">连接不可用。</string>
+    <string name="channel_file_server_upload_quota">服务器传输配额已超限，上传已被拒绝。</string>
+    <string name="channel_file_client_upload_quota">你的传输配额已超限，服务器已拒绝上传。</string>
     <string name="channel_file_saved">文件已保存</string>
     <string name="server_nickname_not_found">找不到该服务器昵称。</string>
     <string name="home_connections">连接</string>

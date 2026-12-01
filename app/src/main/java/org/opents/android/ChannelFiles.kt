@@ -1,9 +1,12 @@
 package org.opents.android
 
 import androidx.compose.ui.res.stringResource
+import android.content.ClipData
 import android.content.ContentResolver
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,11 +33,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import uniffi.opents_core.ChannelFileJob
 import uniffi.opents_core.ChannelFileResult
 import uniffi.opents_core.RemoteChannelFile
 import java.io.File
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
 
 private data class SavedDownload(val path: String, val version: DownloadVersion)
 
@@ -51,11 +58,15 @@ fun ChannelFiles(
     identity: String,
     channel: ULong,
     createJob: () -> ChannelFileJob?,
+    isCurrent: () -> Boolean,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val resolver = context.contentResolver
+    val shareCache = remember(context.cacheDir) { ChannelFileShareCache(context.cacheDir) }
+    val shareLabel = stringResource(R.string.channel_file_share)
+    val unavailable = stringResource(R.string.channel_file_connection_unavailable)
     val downloads = remember(server, identity, channel) {
         ChannelDownloadStore(File(context.noBackupFilesDir, "channel-downloads-v1"), server, identity, channel)
     }
@@ -65,6 +76,7 @@ fun ChannelFiles(
     var directory by remember { mutableStateOf("/") }
     var entries by remember { mutableStateOf(emptyList<RemoteChannelFile>()) }
     var work by remember { mutableStateOf<Job?>(null) }
+    var sharing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Double?>(null) }
     var status by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf<RemoteChannelFile?>(null) }
@@ -109,9 +121,9 @@ fun ChannelFiles(
 
     fun run(task: suspend (ChannelFileJob) -> Unit) {
         if (work?.isCompleted == false) return
-        val request = createJob()
+        val request = if (isCurrent()) createJob() else null
         if (request == null) {
-            status = "The connection is unavailable."
+            status = unavailable
             return
         }
         launchOperation(request) { task(request) }
@@ -134,7 +146,13 @@ fun ChannelFiles(
                     val source = resolver.openInputStream(uri) ?: error("Cannot open input file.")
                     source.use { input -> local.outputStream().use(input::copyTo) }
                 }
-                remote.upload(target, local.path).requireSuccess()
+                val result = remote.upload(target, local.path)
+                val quotaMessage = uploadQuotaMessage(result.error)
+                if (quotaMessage != null) {
+                    status = context.getString(quotaMessage)
+                    return@run
+                }
+                result.requireSuccess()
                 list(remote, directory)
             } finally {
                 local.delete()
@@ -158,29 +176,33 @@ fun ChannelFiles(
         }
     }
 
-    fun saveDownload(entry: RemoteChannelFile) = run { request ->
+    suspend fun prepareDownload(request: ChannelFileJob, entry: RemoteChannelFile): SavedDownload {
         val selected = SavedDownload(pathFor(entry.name), entry.downloadVersion())
         validateRemoteDownload(request, selected, changedMessage)
-        try {
-            withContext(Dispatchers.IO) {
-                downloads.acquire(selected.path).use { lease ->
-                    when (lease.state(selected.version)) {
-                        DownloadState.CHANGED -> error(changedMessage)
-                        DownloadState.COMPLETE -> Unit
-                        DownloadState.NONE, DownloadState.PARTIAL -> {
-                            lease.save(selected.version, complete = false)
-                            // Disposing the view cancels the native request. Keep the lock until native I/O has stopped.
-                            withContext(NonCancellable) {
-                                val result = request.downloadResuming(selected.path, lease.file.path, selected.version.size)
-                                if (result.error == "Remote file changed during download") lease.invalidate()
-                                result.requireSuccess()
-                                lease.save(selected.version, complete = true)
-                            }
+        withContext(Dispatchers.IO) {
+            downloads.acquire(selected.path).use { lease ->
+                when (lease.state(selected.version)) {
+                    DownloadState.CHANGED -> error(changedMessage)
+                    DownloadState.COMPLETE -> Unit
+                    DownloadState.NONE, DownloadState.PARTIAL -> {
+                        lease.save(selected.version, complete = false)
+                        // Keep the lock until native I/O stops after cancellation.
+                        withContext(NonCancellable) {
+                            val result = request.downloadResuming(selected.path, lease.file.path, selected.version.size)
+                            if (result.error == "Remote file changed during download") lease.invalidate()
+                            result.requireSuccess()
+                            lease.save(selected.version, complete = true)
                         }
                     }
                 }
             }
-            pendingDownload = selected
+        }
+        return selected
+    }
+
+    fun saveDownload(entry: RemoteChannelFile) = run { request ->
+        try {
+            pendingDownload = prepareDownload(request, entry)
             try {
                 chooseDownload.launch(entry.name)
             } catch (failure: Exception) {
@@ -188,6 +210,38 @@ fun ChannelFiles(
                 throw failure
             }
         } finally {
+            updateDownloadStates()
+        }
+    }
+
+    fun shareDownload(entry: RemoteChannelFile) = run { request ->
+        var staged: File? = null
+        var handedOff = false
+        sharing = true
+        try {
+            val selected = prepareDownload(request, entry)
+            withContext(Dispatchers.IO) {
+                downloads.acquire(selected.path).use { lease ->
+                    check(lease.state(selected.version) == DownloadState.COMPLETE) { changedMessage }
+                    staged = shareCache.stage(lease.file, entry.name)
+                }
+            }
+            coroutineContext.ensureActive()
+            check(isCurrent()) { unavailable }
+            val uri = FileProvider.getUriForFile(
+                context, "${context.packageName}.channel-files", checkNotNull(staged), entry.name,
+            )
+            val extension = entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType(MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri(entry.name, uri)
+            context.startActivity(Intent.createChooser(send, shareLabel))
+            handedOff = true
+        } finally {
+            sharing = false
+            if (!handedOff) staged?.let(shareCache::discard)
             updateDownloadStates()
         }
     }
@@ -255,6 +309,9 @@ fun ChannelFiles(
                                 }) { Text(stringResource(R.string.download_discard)) }
                             }
                             Row {
+                                if (!entry.directory) {
+                                    TextButton(enabled = !busy, onClick = { shareDownload(entry) }) { Text(shareLabel) }
+                                }
                                 TextButton(enabled = !busy, onClick = {
                                     picked = entry
                                     fileName = entry.name
@@ -272,7 +329,10 @@ fun ChannelFiles(
         },
         confirmButton = {
             val request = remote
-            if (request != null) TextButton(onClick = request::cancel) { Text(stringResource(R.string.cancel_transfer)) }
+            if (request != null) TextButton(onClick = {
+                request.cancel()
+                if (sharing) work?.cancel()
+            }) { Text(stringResource(R.string.cancel_transfer)) }
             else TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.close)) }
         },
     )
@@ -329,6 +389,13 @@ private fun ContentResolver.filename(uri: Uri): String =
 private fun ChannelFileResult.requireSuccess(): ChannelFileResult {
     error?.let { throw java.io.IOException(it) }
     return this
+}
+
+// Both TS3 command and transfer status failures reach Kotlin as the same error enum name.
+internal fun uploadQuotaMessage(error: String?): Int? = when (error) {
+    "FileTransferServerQuotaExceeded" -> R.string.channel_file_server_upload_quota
+    "FileTransferClientQuotaExceeded" -> R.string.channel_file_client_upload_quota
+    else -> null
 }
 
 private fun RemoteChannelFile.downloadVersion() = DownloadVersion(size, modifiedAt)

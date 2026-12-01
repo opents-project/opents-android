@@ -484,7 +484,7 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
     var locateRequest by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration) { mutableStateOf<String?>(null) }
     var chatSelection by rememberSaveable(state.serverKey, state.identityUid) { mutableStateOf<String?>(null) }
-    var files by remember(state.audioGeneration, state.reconnecting) {
+    var files by remember(model, state.serverKey, state.identityUid, state.audioGeneration, state.reconnecting) {
         mutableStateOf<Pair<Room, String>?>(null)
     }
     var channelEdit by remember(state.audioGeneration, state.reconnecting) { mutableStateOf<ChannelEditorTarget?>(null) }
@@ -672,7 +672,14 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
         val server = state.serverKey
         if (server != null && state.identityUid.isNotEmpty()) {
             ChannelFiles(stringResource(R.string.channel_files_title, room.name), server, state.identityUid, room.id,
-                { model.channelFiles(room.id, password) }) { files = null }
+                createJob = { model.channelFiles(room.id, password) },
+                isCurrent = {
+                    model.snapshot?.let {
+                        !it.reconnecting && it.currentChannel != null && it.serverKey == server &&
+                            it.identityUid == state.identityUid && it.audioGeneration == state.audioGeneration
+                    } == true
+                },
+            ) { files = null }
         }
     }
     if (confirmClearWhispers) AlertDialog(
