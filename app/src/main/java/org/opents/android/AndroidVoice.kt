@@ -41,7 +41,18 @@ class AndroidVoice(
     private var recording = false
     private var previousMode: Int? = null
 
+    val isRecording get() = recording
+
     fun whisperEvents() = voice.takeWhisperActivity()
+    fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
+    fun memberQuality(member: uniffi.opents_core.RoomMember) =
+        voice.memberConnectionQuality(member.clientId, member.databaseId)
+    fun speakerMix(member: uniffi.opents_core.RoomMember) = voice.speakerMix(member.databaseId)
+    fun setSpeakerMix(member: uniffi.opents_core.RoomMember, mix: uniffi.opents_core.SpeakerMix) =
+        voice.setSpeakerMix(member.databaseId, mix)
+    fun speaking(member: uniffi.opents_core.RoomMember) =
+        if (member.isSelf) voice.isLocallySpeaking()
+        else voice.memberIsSpeaking(member.clientId, member.databaseId)
 
     fun playback(enabled: Boolean, outputMuted: Boolean) {
         if (outputEnabled == enabled && muted == outputMuted && (enabled || previousMode == null)) return
@@ -119,7 +130,9 @@ class AndroidVoice(
         val epoch = voice.captureEpoch()
         captureJob = scope.launch {
             try {
-                withContext(Dispatchers.IO) { capture(epoch) }
+                withContext(Dispatchers.IO) {
+                    captureCommunicationAudio(reportEcho) { voice.submitPcm(epoch, it.map { sample -> sample / 32768f }) }
+                }
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -129,50 +142,6 @@ class AndroidVoice(
             }
         }
         return true
-    }
-
-    @SuppressLint("MissingPermission")
-    private suspend fun capture(epoch: ULong) {
-        val channels = AudioFormat.CHANNEL_IN_MONO
-        val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, encoding)
-        val input = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE,
-            channels, encoding, maxOf(minimum, CAPTURE_FRAME * Short.SIZE_BYTES * 2))
-        try {
-            check(input.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable." }
-            val echo = runCatching {
-                if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(input.audioSessionId) else null
-            }.getOrNull()
-            val noise = runCatching { NoiseSuppressor.create(input.audioSessionId) }.getOrNull()
-            try {
-                val aec = if (echo == null) EchoCancellation.UNAVAILABLE else {
-                    runCatching {
-                        if (!echo.enabled && echo.hasControl()) echo.enabled = true
-                        if (echo.enabled) EchoCancellation.ENABLED else EchoCancellation.DISABLED
-                    }.getOrDefault(EchoCancellation.DISABLED)
-                }
-                runCatching { noise?.enabled = true }
-                input.startRecording()
-                withContext(Dispatchers.Main.immediate) { reportEcho(aec) }
-                val samples = ShortArray(CAPTURE_FRAME)
-                while (kotlin.coroutines.coroutineContext.isActive) {
-                    var filled = 0
-                    while (filled < samples.size && kotlin.coroutines.coroutineContext.isActive) {
-                        val read = input.read(samples, filled, samples.size - filled)
-                        check(read > 0) { "Microphone read failed." }
-                        filled += read
-                    }
-                    if (filled == samples.size && kotlin.coroutines.coroutineContext.isActive) {
-                        voice.submitPcm(epoch, samples.map { it / 32768f })
-                    }
-                }
-            } finally {
-                echo?.release()
-                noise?.release()
-            }
-        } finally {
-            input.release()
-        }
     }
 
     fun stopTalking() {
@@ -193,5 +162,52 @@ class AndroidVoice(
         playback(false, muted)
         // A blocking PCM read or write may still be unwinding on the audio thread.
         // UniFFI retains the Voice handle until those calls and their owner are released.
+    }
+}
+
+@SuppressLint("MissingPermission")
+internal suspend fun captureCommunicationAudio(
+    reportEcho: (EchoCancellation) -> Unit,
+    frame: (ShortArray) -> Unit,
+) {
+    val channels = AudioFormat.CHANNEL_IN_MONO
+    val encoding = AudioFormat.ENCODING_PCM_16BIT
+    val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, encoding)
+    val input = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE,
+        channels, encoding, maxOf(minimum, CAPTURE_FRAME * Short.SIZE_BYTES * 2))
+    try {
+        check(input.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable." }
+        val echo = runCatching {
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(input.audioSessionId) else null
+        }.getOrNull()
+        val noise = runCatching { NoiseSuppressor.create(input.audioSessionId) }.getOrNull()
+        try {
+            val aec = if (echo == null) EchoCancellation.UNAVAILABLE else {
+                runCatching {
+                    if (!echo.enabled && echo.hasControl()) echo.enabled = true
+                    if (echo.enabled) EchoCancellation.ENABLED else EchoCancellation.DISABLED
+                }.getOrDefault(EchoCancellation.DISABLED)
+            }
+            runCatching { noise?.enabled = true }
+            input.startRecording()
+            withContext(Dispatchers.Main.immediate) { reportEcho(aec) }
+            val samples = ShortArray(CAPTURE_FRAME)
+            while (kotlin.coroutines.coroutineContext.isActive) {
+                var filled = 0
+                while (filled < samples.size && kotlin.coroutines.coroutineContext.isActive) {
+                    val read = input.read(samples, filled, samples.size - filled)
+                    check(read > 0) { "Microphone read failed." }
+                    filled += read
+                }
+                if (filled == samples.size && kotlin.coroutines.coroutineContext.isActive) {
+                    frame(samples)
+                }
+            }
+        } finally {
+            echo?.release()
+            noise?.release()
+        }
+    } finally {
+        input.release()
     }
 }

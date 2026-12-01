@@ -643,11 +643,13 @@ async fn run(
             options.channel_password(login.channel_password)
         }
     };
-    // Keep the signed TS3 compatibility version and report the actual Apple platform.
+    // Keep the signed TS3 compatibility version and report the actual client platform.
     #[cfg(target_os = "macos")]
     let options = options.version(tsproto_types::versions::Version::OS_X_3_X_X);
     #[cfg(target_os = "ios")]
     let options = options.version(tsproto_types::versions::Version::iOS_3_X_X);
+    #[cfg(target_os = "android")]
+    let options = options.version(tsproto_types::versions::Version::Android_3_X_X);
     let mut con = options.connect().map_err(|e| e.to_string())?;
     let deadline = tokio::time::sleep(CONNECTION_TIMEOUT);
     tokio::pin!(deadline);

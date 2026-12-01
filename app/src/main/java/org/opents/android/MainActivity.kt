@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import uniffi.opents_core.ChatScope
 import uniffi.opents_core.Room
 import uniffi.opents_core.Snapshot
@@ -59,9 +60,10 @@ class MainActivity : ComponentActivity() {
 private fun OpenTS(model: ConnectionModel) {
     val updates: UpdateModel = viewModel()
     var showUpdates by rememberSaveable { mutableStateOf(false) }
+    var showContacts by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(model.error) {
-        model.error?.let { snackbar.showSnackbar(it) }
+    LaunchedEffect(model.error, model.active) {
+        if (model.active) model.error?.let { snackbar.showSnackbar(it) }
     }
     Scaffold(
         modifier = Modifier.imePadding(),
@@ -77,10 +79,11 @@ private fun OpenTS(model: ConnectionModel) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            if (model.active) Connected(model) else Connections(model)
+            if (model.active) Connected(model) { showContacts = true } else Connections(model) { showContacts = true }
         }
     }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
+    if (showContacts) ContactsDialog(model) { showContacts = false }
     model.poke?.let { poke ->
         AlertDialog(
             onDismissRequest = model::dismissPoke,
@@ -92,13 +95,14 @@ private fun OpenTS(model: ConnectionModel) {
 }
 
 @Composable
-private fun Connections(model: ConnectionModel) {
+private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
     var bookmarkIndex by rememberSaveable { mutableIntStateOf(-1) }
     var bookmarkName by rememberSaveable { mutableStateOf("") }
     var editingBookmark by rememberSaveable { mutableStateOf(false) }
     var showIdentities by rememberSaveable { mutableStateOf(false) }
+    var showMicrophone by rememberSaveable { mutableStateOf(false) }
     val importIdentity = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(model::importIdentity)
     }
@@ -110,6 +114,7 @@ private fun Connections(model: ConnectionModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Connect to TeamSpeak", style = MaterialTheme.typography.headlineSmall)
+        model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Field("Address or server nickname", login.address) { model.login = login.copy(address = it) }
         Field("Nickname", login.nickname) { model.login = login.copy(nickname = it) }
         TextButton(onClick = { advanced = !advanced }) { Text("Connection options") }
@@ -148,6 +153,38 @@ private fun Connections(model: ConnectionModel) {
             bookmarkName = ""
         }) { Text("Save as new bookmark") }
         TextButton(onClick = { showIdentities = true }) { Text("My identities") }
+        TextButton(onClick = { showMicrophone = true }) { Text("Test microphone") }
+        TextButton(onClick = contacts) { Text("Contacts") }
+    }
+    if (showMicrophone) {
+        val context = LocalContext.current
+        val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (it) model.startMicrophoneTest()
+        }
+        val close = {
+            model.stopMicrophoneTest()
+            showMicrophone = false
+        }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Microphone test") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Speak to check the input level.")
+                    LinearProgressIndicator(progress = { model.microphoneLevel })
+                    if (model.echoCancellation != EchoCancellation.IDLE) Text(model.echoCancellation.label)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (model.testingMicrophone) model.stopMicrophoneTest()
+                    else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED) model.startMicrophoneTest()
+                    else permission.launch(Manifest.permission.RECORD_AUDIO)
+                }) { Text(if (model.testingMicrophone) "Stop" else "Start") }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("Close") } },
+        )
     }
     if (showIdentities) {
         AlertDialog(
@@ -195,7 +232,7 @@ private fun Connections(model: ConnectionModel) {
 }
 
 @Composable
-private fun Connected(model: ConnectionModel) {
+private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -209,8 +246,15 @@ private fun Connected(model: ConnectionModel) {
     var whisperChannel by rememberSaveable { mutableStateOf<String?>(null) }
     var whisperUid by rememberSaveable { mutableStateOf<String?>(null) }
     var whisperName by rememberSaveable { mutableStateOf<String?>(null) }
-    var direct by remember { mutableStateOf<ChatScope.Direct?>(null) }
+    var directUid by rememberSaveable { mutableStateOf<String?>(null) }
     var directName by rememberSaveable { mutableStateOf("") }
+    val direct = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
+        .firstOrNull { directUid != null && it.uid == directUid }
+        ?.let { ChatScope.Direct(it.clientId, checkNotNull(it.uid)) }
+    var files by remember(state.audioGeneration, state.reconnecting) {
+        mutableStateOf<Pair<Room, String>?>(null)
+    }
+    var playbackMember by remember { mutableStateOf<uniffi.opents_core.RoomMember?>(null) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var newNickname by rememberSaveable { mutableStateOf("") }
     var awayReason by rememberSaveable { mutableStateOf("") }
@@ -227,8 +271,13 @@ private fun Connected(model: ConnectionModel) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 0 -> Channels(state) { selected = it.id.toString() }
-                1 -> Chat(model, state, direct, directName)
+                1 -> Chat(model, state, direct, directUid, directName)
                 2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                    item {
+                        TextButton(onClick = model::toggleWhispersBlocked) {
+                            Text(if (model.whispersBlocked) "Allow incoming whispers" else "Block incoming whispers")
+                        }
+                    }
                     if (model.whispers.isEmpty()) item { Text("No whisper activity") }
                     items(model.whispers.asReversed()) { event ->
                         ListItem(
@@ -264,6 +313,14 @@ private fun Connected(model: ConnectionModel) {
             }
         }
     }
+    files?.let { (room, password) ->
+        ChannelFiles("${room.name} files", { model.channelFiles(room.id, password) }) { files = null }
+    }
+    playbackMember?.let { selectedMember ->
+        val latest = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
+            .firstOrNull { it.clientId == selectedMember.clientId && it.uid == selectedMember.uid }
+        if (latest != null) MemberPlayback(model, latest) { playbackMember = null }
+    }
     if (showProfile) {
         AlertDialog(
             onDismissRequest = { showProfile = false },
@@ -278,24 +335,30 @@ private fun Connected(model: ConnectionModel) {
                     Field("Away message", awayReason) { awayReason = it }
                     TextButton(onClick = { model.updateAway(awayReason); showProfile = false }) { Text("Set away") }
                     TextButton(onClick = { model.updateAway(null); showProfile = false }) { Text("Clear away") }
+                    TextButton(onClick = { showProfile = false; contacts() }) { Text("Contacts") }
                 }
             },
             confirmButton = { TextButton(onClick = { showProfile = false }) { Text("Close") } },
         )
     }
     state.rooms.firstOrNull { it.id.toString() == selected }?.let { room ->
-        ChannelDialog(room, !state.reconnecting, { selected = null },
+        ChannelDialog(model, room, !state.reconnecting, { selected = null },
+            details = { member -> playbackMember = member; selected = null },
             join = { model.join(room.id, it); selected = null },
             subscription = { model.setSubscription(room, it) },
             poke = model::sendPoke,
+            files = { password ->
+                files = room to password
+                selected = null
+            },
             whisper = { channel, uid, name ->
                 whisperChannel = channel?.toString()
                 whisperUid = uid
                 whisperName = name
                 selected = null
             },
-            chat = { clientId, uid, name ->
-                direct = ChatScope.Direct(clientId, uid)
+            chat = { _, uid, name ->
+                directUid = uid
                 directName = name
                 selected = null
                 tab = 1
@@ -326,8 +389,14 @@ private fun orderedRooms(rooms: List<Room>): List<Pair<Room, Int>> = buildList {
 
 @Composable
 private fun Channels(state: Snapshot, select: (Room) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
-        items(orderedRooms(state.rooms), key = { (room, _) -> room.id.toString() }) { (room, depth) ->
+    val rooms = remember(state.rooms) { orderedRooms(state.rooms) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val currentIndex = rooms.indexOfFirst { it.first.id == state.currentChannel }
+    LaunchedEffect(state.currentChannel, currentIndex >= 0) {
+        if (currentIndex >= 0) list.scrollToItem(currentIndex)
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 4.dp)) {
+        items(rooms, key = { (room, _) -> room.id.toString() }) { (room, depth) ->
             val current = state.currentChannel == room.id
             TextButton(onClick = { select(room) },
                 modifier = Modifier.fillMaxWidth().padding(start = (depth.coerceAtMost(8) * 14).dp)) {
@@ -339,14 +408,18 @@ private fun Channels(state: Snapshot, select: (Room) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChannelDialog(
+    model: ConnectionModel,
     room: Room,
     online: Boolean,
     close: () -> Unit,
     join: (String) -> Unit,
+    details: (uniffi.opents_core.RoomMember) -> Unit,
     subscription: (Boolean) -> Unit,
     poke: (UShort, String, String) -> Unit,
+    files: (String) -> Unit,
     whisper: (ULong?, String?, String) -> Unit,
     chat: (UShort, String, String) -> Unit,
 ) {
@@ -376,6 +449,7 @@ private fun ChannelDialog(
                 room.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 if (room.passwordRequired) Field("Channel password", password, secret = true) { password = it }
                 TextButton(enabled = online, onClick = { whisper(room.id, null, room.name) }) { Text("Whisper to channel") }
+                TextButton(enabled = online, onClick = { files(password) }) { Text("Channel files") }
                 TextButton(enabled = online, onClick = { subscription(false) }) {
                     Text(if (room.subscribed) "Unsubscribe" else "Subscribe")
                 }
@@ -384,14 +458,22 @@ private fun ChannelDialog(
                 }
                 room.memberDetails.forEach { member ->
                     HorizontalDivider()
-                    Text(member.name, style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { details(member) }) {
+                        Text(member.name, style = MaterialTheme.typography.titleSmall)
+                    }
                     member.awayMessage?.let { Text(it) }
                     val uid = member.uid
                     if (uid != null && !member.isSelf) {
-                        Row {
+                        FlowRow {
                             TextButton(onClick = { chat(member.clientId, uid, member.name) }) { Text("Chat") }
                             TextButton(enabled = online, onClick = { whisper(null, uid, member.name) }) { Text("Whisper") }
                             TextButton(enabled = online, onClick = { pokeMessage = ""; pokeTarget = member }) { Text("Poke") }
+                            TextButton(onClick = { model.toggleFriend(uid, member.name) }) {
+                                Text(if (uid in model.friends) "Remove contact" else "Add contact")
+                            }
+                            TextButton(onClick = { model.toggleBlocked(uid) }) {
+                                Text(if (uid in model.blockedUids) "Unblock" else "Block")
+                            }
                         }
                     }
                 }
@@ -403,26 +485,34 @@ private fun ChannelDialog(
 }
 
 @Composable
-private fun Chat(model: ConnectionModel, state: Snapshot, direct: ChatScope.Direct?, directName: String) {
-    var target by rememberSaveable(direct?.uid) { mutableIntStateOf(if (direct == null) 0 else 2) }
+private fun Chat(
+    model: ConnectionModel, state: Snapshot, direct: ChatScope.Direct?, directUid: String?, directName: String,
+) {
+    var target by rememberSaveable(directUid) { mutableIntStateOf(if (directUid == null) 0 else 2) }
     val scope = when (target) {
         0 -> state.currentChannel?.let { ChatScope.Channel(it) }
         1 -> ChatScope.Server
-        else -> direct
+        else -> direct ?: directUid?.let { ChatScope.Direct(0u, it) }
     }
-    var channelDraft by rememberSaveable(state.currentChannel?.toString()) { mutableStateOf("") }
-    var serverDraft by rememberSaveable { mutableStateOf("") }
-    var directDraft by rememberSaveable(direct?.uid) { mutableStateOf("") }
-    val draft = when (target) { 0 -> channelDraft; 1 -> serverDraft; else -> directDraft }
-    val messages = model.messages.filter { it.scope == scope }
+    val key = scope?.draftKey()
+    val draft = model.draftsFor(scope)
+    val messages = model.messages.filter { it.scope.draftKey() == key }
     val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(scope, messages.size) {
-        if (messages.isNotEmpty()) scroll.scrollToItem(messages.lastIndex)
+    val coroutine = rememberCoroutineScope()
+    var readyToScroll by remember(key) { mutableStateOf(false) }
+    val atEnd by remember { derivedStateOf { !scroll.canScrollForward } }
+    LaunchedEffect(key, messages.size) {
+        if (messages.isNotEmpty() && (!readyToScroll || atEnd)) {
+            scroll.scrollToItem(messages.lastIndex)
+            readyToScroll = true
+        }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Channel", "Server", directName).take(if (direct == null) 2 else 3).forEachIndexed { index, name ->
-                FilterChip(selected = target == index, onClick = { target = index }, label = { Text(name) })
+            listOf("Channel", "Server", directName).take(if (directUid == null) 2 else 3).forEachIndexed { index, name ->
+                FilterChip(selected = target == index, onClick = { target = index }, label = {
+                    Text(name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }, modifier = if (index == 2) Modifier.weight(1f, fill = false) else Modifier)
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll) {
@@ -431,25 +521,23 @@ private fun Chat(model: ConnectionModel, state: Snapshot, direct: ChatScope.Dire
                     supportingContent = { Text(if (line.outgoing) "You" else line.sender) })
             }
         }
+        if (!atEnd && messages.isNotEmpty()) {
+            TextButton(onClick = { coroutine.launch { scroll.animateScrollToItem(messages.lastIndex) } }) {
+                Text("Jump to latest")
+            }
+        }
+        if (target == 2 && direct == null) Text("Member is currently unavailable.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = draft,
-                onValueChange = {
-                    when (target) { 0 -> channelDraft = it; 1 -> serverDraft = it; else -> directDraft = it }
-                },
+                onValueChange = { model.editDraft(scope, it) },
                 label = { Text("Message") },
                 modifier = Modifier.weight(1f),
                 maxLines = 4,
             )
-            Button(enabled = scope != null && !state.reconnecting && draft.isNotBlank(), onClick = {
-                val destination = scope ?: return@Button
-                model.send(destination, draft) {
-                    when (destination) {
-                        is ChatScope.Channel -> if (channelDraft == draft) channelDraft = ""
-                        ChatScope.Server -> if (serverDraft == draft) serverDraft = ""
-                        is ChatScope.Direct -> if (directDraft == draft) directDraft = ""
-                    }
-                }
+            Button(enabled = scope != null && !state.reconnecting && draft.isNotBlank() && !model.isSending(scope) &&
+                (target != 2 || direct != null), onClick = {
+                scope?.let { model.send(it, draft) }
             }) { Text("Send") }
         }
     }
@@ -459,7 +547,9 @@ private fun Chat(model: ConnectionModel, state: Snapshot, direct: ChatScope.Dire
 private fun PushToTalk(model: ConnectionModel, channel: ULong?, uid: String?) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val allowed = model.snapshot?.let { !it.reconnecting && it.currentChannel != null } == true
+    val snapshot = model.snapshot
+    val current = snapshot?.rooms?.firstOrNull { it.id == snapshot.currentChannel }
+    val allowed = snapshot?.reconnecting == false && current?.audioSupported == true
     val hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val shape = MaterialTheme.shapes.large
     val color = MaterialTheme.colorScheme
@@ -492,7 +582,11 @@ private fun PushToTalk(model: ConnectionModel, channel: ULong?, uid: String?) {
             }
         },
     ) {
-        Text(if (model.sharingMicrophone) "Talking" else "Hold to talk", Modifier.padding(12.dp))
+        Text(when {
+            model.sharingMicrophone -> "Talking"
+            current?.audioSupported == false -> "Unsupported codec"
+            else -> "Hold to talk"
+        }, Modifier.padding(12.dp))
     }
 }
 

@@ -67,6 +67,27 @@ class ConnectionStore(context: Context) {
         selectIdentity(uid)
     }
 
+    fun blockedUids(): Set<String> = preferences.getStringSet("blockedUsers", emptySet()).orEmpty().toSet()
+
+    fun saveBlockedUids(uids: Set<String>) {
+        preferences.edit().putStringSet("blockedUsers", uids).apply()
+    }
+
+    fun friends(): Map<String, String> {
+        val entries = JSONObject(preferences.getString("friends", null) ?: "{}")
+        return entries.keys().asSequence().associateWith { entries.getString(it) }
+    }
+
+    fun saveFriends(friends: Map<String, String>) {
+        preferences.edit().putString("friends", JSONObject(friends).toString()).apply()
+    }
+
+    fun whispersBlocked(): Boolean = preferences.getBoolean("blockWhispers", false)
+
+    fun saveWhispersBlocked(blocked: Boolean) {
+        preferences.edit().putBoolean("blockWhispers", blocked).apply()
+    }
+
     fun bookmarks(): List<Bookmark> {
         val entries = JSONArray(preferences.getString("bookmarks", "[]"))
         return List(entries.length()) { index ->
