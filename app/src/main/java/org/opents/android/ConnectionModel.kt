@@ -530,7 +530,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 testCapture?.join()
                 calibrationJob?.join()
                 val identity = withContext(Dispatchers.IO) { store.identity() }
-                val resolved = androidServerAddress(request.address.trim())
+                val address = request.address.trim()
+                if (isMissingServerNickname(address)) {
+                    error = getApplication<Application>().getString(R.string.server_nickname_not_found)
+                    return@launch
+                }
+                val resolved = androidServerAddress(address)
                 val connected = Session.withBlockedSenders(
                     resolved, request.nickname.trim(), identity, BuildConfig.VERSION_NAME,
                     LoginOptions(request.password, request.channel, request.channelPassword), blockedUids.toList(),

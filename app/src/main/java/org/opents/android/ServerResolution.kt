@@ -9,7 +9,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.URL
+import java.net.URLEncoder
 import java.net.Inet6Address
 import kotlin.coroutines.resume
 
@@ -34,6 +38,32 @@ internal suspend fun androidServerAddress(address: String): String {
         val results = runCatching { InetAddress.getAllByName(target) }.getOrElse { return@withContext address }
         val ip = results.firstOrNull { it !is Inet6Address } ?: results.firstOrNull() ?: return@withContext address
         if (ip is Inet6Address) "[${ip.hostAddress}]:$port" else "${ip.hostAddress}:$port"
+    }
+}
+
+// A multi-word nickname cannot fall back to DNS. Keep single-label hosts on the
+// shared resolver, since they may be valid local DNS names even after a lookup miss.
+internal suspend fun isMissingServerNickname(
+    address: String,
+    lookupStatus: suspend (String) -> Int = ::nicknameLookupStatus,
+): Boolean {
+    if ('.' in address || address.none(Char::isWhitespace)) return false
+    return try {
+        lookupStatus(address) == HttpURLConnection.HTTP_NOT_FOUND
+    } catch (_: IOException) {
+        false
+    }
+}
+
+private suspend fun nicknameLookupStatus(address: String): Int = withContext(Dispatchers.IO) {
+    val encoded = URLEncoder.encode(address, Charsets.UTF_8.name())
+    val connection = URL("https://named.myteamspeak.com/lookup?name=$encoded").openConnection() as HttpURLConnection
+    connection.connectTimeout = 3_000
+    connection.readTimeout = 3_000
+    try {
+        connection.responseCode
+    } finally {
+        connection.disconnect()
     }
 }
 

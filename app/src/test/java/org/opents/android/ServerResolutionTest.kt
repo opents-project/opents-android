@@ -1,9 +1,32 @@
 package org.opents.android
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import java.io.IOException
 import org.junit.Test
 
 class ServerResolutionTest {
+    @Test
+    fun distinguishesNicknameMissFromServiceFailure() = runBlocking {
+        val name = "OpenTS Test Server"
+        assertTrue(isMissingServerNickname(name) {
+            assertEquals(name, it)
+            404
+        })
+        assertFalse(isMissingServerNickname(name) { 200 })
+        assertFalse(isMissingServerNickname(name) { 503 })
+        assertFalse(isMissingServerNickname(name) { throw IOException() })
+    }
+
+    @Test
+    fun keepsOrdinaryAddressesOnExistingResolver() = runBlocking {
+        for (address in listOf("127.0.0.1:9987", "[::1]:9987", "example.org", "localhost", "intranet")) {
+            assertFalse(isMissingServerNickname(address) { error("Unexpected lookup: $it") })
+        }
+    }
+
     @Test
     fun readsServiceAndCompressedTarget() {
         val reply = byteArrayOf(0, 1, -127, -128, 0, 1, 0, 1, 0, 0, 0, 0) +
