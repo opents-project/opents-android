@@ -2,6 +2,7 @@ package org.opents.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.Executor
@@ -56,7 +57,7 @@ class ChatHistoryStoreTest {
         val channelKey = channel.draftKey()
         store.editDraft(account, directKey, "first draft", "Peer")
         store.receive(account, listOf(line(direct, "first draft", outgoing = true)), null, emptyMap())
-        assertEquals("", store.threads(account).getValue(directKey).draft)
+        assertEquals("first draft", store.threads(account).getValue(directKey).draft)
         store.editDraft(account, directKey, "replacement", "Peer")
         store.receive(account, listOf(line(direct, "first draft", outgoing = true),
             line(direct, "incoming"), line(channel, "channel")), channelKey, mapOf(channelKey to "Room"))
@@ -69,6 +70,33 @@ class ChatHistoryStoreTest {
         assertEquals(0, store.threads(account).getValue(directKey).unread)
         assertEquals("replacement", store.threads(account).getValue(directKey).draft)
         assertEquals(threads[channelKey], store.threads(account)[channelKey])
+    }
+
+    @Test
+    fun onlyAConfirmedMatchingDraftVersionClearsTheCapturedAccountAndThread() {
+        val store = store()
+        val key = direct.draftKey()
+        val otherAccount = account.copy(identity = "other")
+        store.editDraft(account, key, "same text", null)
+        store.editDraft(account, channel.draftKey(), "same text", null)
+        store.editDraft(otherAccount, key, "same text", null)
+        val firstSend = store.draftForSend(account, key, "same text")
+        assertNotNull(firstSend)
+        store.finishDraftSend(firstSend, succeeded = false)
+        assertEquals("same text", store.threads(account).getValue(key).draft)
+
+        // A second tab for this account shares the same store and can retype the draft.
+        store.editDraft(account.copy(), key, "", null)
+        store.editDraft(account.copy(), key, "same text", null)
+        store.finishDraftSend(firstSend, succeeded = true)
+        assertEquals("same text", store.threads(account).getValue(key).draft)
+
+        val secondSend = store.draftForSend(account, key, "same text")
+        assertNotNull(secondSend)
+        store.finishDraftSend(secondSend, succeeded = true)
+        assertEquals("", store.threads(account).getValue(key).draft)
+        assertEquals("same text", store.threads(account).getValue(channel.draftKey()).draft)
+        assertEquals("same text", store.threads(otherAccount).getValue(key).draft)
     }
 
     @Test

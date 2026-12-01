@@ -980,11 +980,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val state = snapshot ?: return
         if (state.reconnecting || state.currentChannel == null || isSending(scope)) return
         val key = scope.draftKey()
+        val sentDraft = chatAccount?.takeIf { it.server == state.serverKey && it.identity == state.identityUid }
+            ?.let { chatHistory.draftForSend(it, key, message) }
         sends[key] = true
         viewModelScope.launch {
             try {
                 report {
                     val failure = current.sendChat(scope, message, state.audioGeneration)
+                    chatHistory.finishDraftSend(sentDraft, succeeded = failure == null)
                     if (session === current) {
                         receiveChat(current.takeChat())
                         if (failure != null) error = failure

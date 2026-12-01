@@ -24,6 +24,7 @@ data class ChatHistoryThread(
     val messages: List<ChatHistoryMessage> = emptyList(),
     val unread: Int = 0,
     val draft: String = "",
+    internal val draftVersion: Long = 0,
 )
 
 internal data class ChatHistoryAccount(val server: String, val identity: String) {
@@ -33,6 +34,8 @@ internal data class ChatHistoryAccount(val server: String, val identity: String)
             .joinToString("") { "%02x".format(it) }
     }
 }
+
+internal data class ChatDraftSend(val account: ChatHistoryAccount, val key: String, val version: Long)
 
 // Connection models share this store on the main thread. Each edit starts from
 // the current account state, including changes made in another connection tab.
@@ -84,14 +87,31 @@ internal class ChatHistoryStore(
                     unread = if (!line.outgoing && reading != key && thread.unread < Int.MAX_VALUE) {
                         thread.unread + 1
                     } else thread.unread,
-                    draft = if (line.outgoing && thread.draft == line.text) "" else thread.draft,
                 )
             }
         }
     }
 
     fun editDraft(account: ChatHistoryAccount, key: String, draft: String, name: String?) {
-        editThread(account, key) { it.copy(draft = draft, name = name ?: it.name) }
+        editThread(account, key) { thread ->
+            val version = if (draft == thread.draft) thread.draftVersion else thread.draftVersion + 1
+            thread.copy(draft = draft, name = name ?: thread.name, draftVersion = version)
+        }
+    }
+
+    fun draftForSend(account: ChatHistoryAccount, key: String, text: String): ChatDraftSend? {
+        val thread = threads(account)[key] ?: return null
+        if (thread.draft != text) return null
+        return ChatDraftSend(account, key, thread.draftVersion)
+    }
+
+    fun finishDraftSend(sent: ChatDraftSend?, succeeded: Boolean) {
+        if (sent == null || !succeeded) return
+        editThread(sent.account, sent.key) { thread ->
+            if (thread.draftVersion == sent.version) {
+                thread.copy(draft = "", draftVersion = thread.draftVersion + 1)
+            } else thread
+        }
     }
 
     fun name(account: ChatHistoryAccount, key: String, name: String) {
@@ -174,6 +194,7 @@ internal class ChatHistoryStore(
             put("name", thread.name)
             put("unread", thread.unread)
             put("draft", thread.draft)
+            put("draftVersion", thread.draftVersion)
             put("messages", JSONArray().apply {
                 for (message in thread.messages) put(JSONObject().apply {
                     put("id", message.id)
@@ -191,6 +212,7 @@ internal class ChatHistoryStore(
                 name = if (thread.isNull("name")) null else thread.getString("name"),
                 unread = thread.getInt("unread"),
                 draft = thread.getString("draft"),
+                draftVersion = thread.optLong("draftVersion"),
                 messages = List(messages.length()) { index ->
                     val message = messages.getJSONObject(index)
                     ChatHistoryMessage(message.getString("id"), message.getString("sender"),
