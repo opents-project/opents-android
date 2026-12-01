@@ -411,7 +411,19 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
                     items(model.whispers.asReversed()) { event ->
                         ListItem(
                             headlineContent = { Text(if (event.outgoing) stringResource(R.string.sent_whisper) else stringResource(R.string.received_whisper)) },
-                            supportingContent = { Text((event.members + event.channels).joinToString()) },
+                            supportingContent = {
+                                Column {
+                                    if (event.members.isNotEmpty()) Text(event.members.joinToString())
+                                    if (event.channels.isNotEmpty()) Text(event.channels.joinToString())
+                                }
+                            },
+                            overlineContent = {
+                                val time = remember(event.timestampMs) {
+                                    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                                        .format(java.util.Date(event.timestampMs.toLong()))
+                                }
+                                Text(time)
+                            },
                         )
                     }
                 }

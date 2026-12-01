@@ -60,6 +60,24 @@ class VoiceAvailabilityTest {
         )
     }
 
+    @Test
+    fun activeCaptureRequiresTheOriginalChannelGenerationPowerAndWhisperTargets() {
+        val local = member(1u, "local", self = true)
+        val peer = member(2u, "peer")
+        val original = room(1uL, local, peer)
+        val state = snapshot(original, room(2uL))
+        val selected = setOf("peer")
+        val whisper = ActiveTransmission(1uL, 1uL, state.visibleWhisperTargets(emptySet(), selected))
+        val channelTalk = whisper.copy(targets = null)
+        assertTrue(whisper.stillAvailable(state, emptySet(), selected))
+        assertFalse(whisper.stillAvailable(state.copy(rooms = listOf(room(1uL, local))), emptySet(), selected))
+        for (changed in listOf(state.copy(currentChannel = 2uL), state.copy(audioGeneration = 2uL),
+            state.copy(reconnecting = true), state.copy(rooms = listOf(original.copy(neededTalkPower = 4))))) {
+            assertFalse(channelTalk.stillAvailable(changed, emptySet(), emptySet()))
+            assertFalse(whisper.stillAvailable(changed, emptySet(), selected))
+        }
+    }
+
     private fun snapshot(vararg rooms: Room) = Snapshot(
         server = "Fixture",
         serverKey = "fixture",

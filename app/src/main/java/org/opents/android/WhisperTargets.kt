@@ -20,3 +20,11 @@ internal fun Snapshot.visibleWhisperTargets(
     if (channels.isEmpty() && members.isEmpty()) return null
     return WhisperTargets(channels, members)
 }
+
+internal data class ActiveTransmission(val channel: ULong, val generation: ULong, val targets: WhisperTargets?) {
+    fun stillAvailable(state: Snapshot, selectedChannels: Set<ULong>, selectedMembers: Set<String>): Boolean {
+        if (state.reconnecting || state.currentChannel != channel || state.audioGeneration != generation) return false
+        if (state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
+        return targets == null || targets == state.visibleWhisperTargets(selectedChannels, selectedMembers)
+    }
+}
