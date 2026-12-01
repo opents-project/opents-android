@@ -12,16 +12,20 @@ internal data class WhisperTargetSelection(
     private val count get() = channels.size + members.size
 
     fun toggleChannel(id: ULong, name: String): WhisperTargetSelection = when {
-        id in channels -> copy(channels = channels - id)
+        id in channels -> removeChannel(id)
         count < MAXIMUM_COUNT -> copy(channels = channels + (id to name))
         else -> this
     }
 
     fun toggleMember(uid: String, name: String): WhisperTargetSelection = when {
-        uid in members -> copy(members = members - uid)
+        uid in members -> removeMember(uid)
         uid.isNotBlank() && count < MAXIMUM_COUNT -> copy(members = members + (uid to name))
         else -> this
     }
+
+    fun removeChannel(id: ULong) = copy(channels = channels - id)
+
+    fun removeMember(uid: String) = copy(members = members - uid)
 
     fun active(snapshot: Snapshot) = snapshot.visibleWhisperTargets(channels.keys, members.keys)
 

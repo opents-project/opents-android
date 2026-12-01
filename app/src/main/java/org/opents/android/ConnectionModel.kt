@@ -1032,6 +1032,19 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         whisperAccount?.let { store.saveWhisperHistory(it, emptyList()) }
     }
 
+    fun removeWhisperTarget(expected: Snapshot, channel: ULong?, memberUid: String?) {
+        val account = currentWhisperTargetSnapshot(expected)?.connectedChatAccount() ?: return
+        val selected = whisperTargetStore.selection(account)
+        val updated = when {
+            channel != null -> selected.removeChannel(channel)
+            memberUid != null -> selected.removeMember(memberUid)
+            else -> return
+        }
+        if (updated == selected) return
+        endTalk()
+        whisperTargetStore.update(account) { updated }
+    }
+
     fun clearWhisperTargets(expected: Snapshot) {
         val account = currentWhisperTargetSnapshot(expected)?.connectedChatAccount() ?: return
         endTalk()

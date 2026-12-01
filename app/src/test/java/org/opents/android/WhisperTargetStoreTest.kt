@@ -33,6 +33,25 @@ class WhisperTargetStoreTest {
         assertEquals(shared.selection(account), restored.selection(account))
     }
 
+    @Test fun deletingUnavailableTargetsByIdDoesNotAffectOthersOrRecreateThem() {
+        val shared = store()
+        val other = account.copy(identity = "another identity")
+        shared.update(account) {
+            it.toggleChannel(3uL, "Former room").toggleMember("offline-peer", "Same name")
+                .toggleMember("other-peer", "Same name")
+        }
+        shared.update(other) { it.toggleMember("offline-peer", "Peer") }
+
+        shared.update(account) { it.removeMember("offline-peer").removeChannel(3uL) }
+        shared.update(account) { it.removeMember("offline-peer").removeChannel(3uL) }
+
+        val restored = store()
+        restored.open(account)
+        restored.open(other)
+        assertEquals(WhisperTargetSelection(members = mapOf("other-peer" to "Same name")), restored.selection(account))
+        assertEquals(WhisperTargetSelection(members = mapOf("offline-peer" to "Peer")), restored.selection(other))
+    }
+
     @Test fun channelAndMemberSelectionsShareTheLimitAndCanStillBeRemoved() {
         val local = store()
         local.update(account) { selection ->

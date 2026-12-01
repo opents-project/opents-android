@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +47,41 @@ internal fun ConnectedVoiceBar(
     val whisper = targets.isNotEmpty()
     val activeTargets = remember(snapshot, model.whisperChannels, model.whisperMembers) { model.activeWhisperTargets(snapshot) }
     var showAudioMenu by remember { mutableStateOf(false) }
+    var showWhisperTargets by remember(model, snapshot.serverKey, snapshot.identityUid, snapshot.audioGeneration) {
+        mutableStateOf(false)
+    }
+    if (showWhisperTargets && whisper) {
+        val availableChannels = activeTargets?.channels.orEmpty().toSet()
+        val availableMembers = activeTargets?.clientUids.orEmpty().toSet()
+        val enabled = !snapshot.reconnecting
+        AlertDialog(
+            onDismissRequest = { showWhisperTargets = false },
+            title = { Text(stringResource(R.string.saved_whisper_targets)) },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    for ((id, name) in model.whisperChannels) item(key = "channel:$id") {
+                        SavedWhisperTarget(name, R.string.channel, id in availableChannels, enabled) {
+                            model.removeWhisperTarget(snapshot, id, null)
+                        }
+                    }
+                    for ((uid, name) in model.whisperMembers) item(key = "member:$uid") {
+                        SavedWhisperTarget(name, R.string.whisper_target_member, uid in availableMembers, enabled) {
+                            model.removeWhisperTarget(snapshot, null, uid)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWhisperTargets = false }) { Text(stringResource(R.string.close)) }
+            },
+            dismissButton = {
+                TextButton(enabled = enabled, onClick = {
+                    model.clearWhisperTargets(snapshot)
+                    showWhisperTargets = false
+                }) { Text(stringResource(R.string.clear)) }
+            },
+        )
+    }
 
     DisposableEffect(model, snapshot.currentChannel, snapshot.audioGeneration, unavailable) {
         onDispose { model.endTalk() }
@@ -67,7 +103,9 @@ internal fun ConnectedVoiceBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(enabled = !snapshot.reconnecting, onClick = { model.clearWhisperTargets(snapshot) }) { Text(stringResource(R.string.clear)) }
+                    TextButton(onClick = { showWhisperTargets = true }) {
+                        Text(stringResource(R.string.manage_whisper_targets))
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -222,4 +260,20 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
             else Text(stringResource(label), style = MaterialTheme.typography.labelLarge, maxLines = 2)
         }
     }
+}
+
+@Composable
+private fun SavedWhisperTarget(name: String, kind: Int, available: Boolean, enabled: Boolean, remove: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(name) },
+        supportingContent = {
+            Column {
+                Text(stringResource(kind))
+                if (!available) Text(stringResource(R.string.whisper_target_unavailable))
+            }
+        },
+        trailingContent = {
+            TextButton(enabled = enabled, onClick = remove) { Text(stringResource(R.string.remove)) }
+        },
+    )
 }
