@@ -29,6 +29,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
 
     fun add() {
         val tab = create()
+        tab.model.showConnectionForm = true
         tabs = tabs + tab
         select(tab.id)
     }

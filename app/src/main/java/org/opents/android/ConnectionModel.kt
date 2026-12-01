@@ -479,7 +479,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    var showConnectionForm by mutableStateOf(false)
+
     fun receiveInvite(link: String) {
+        showConnectionForm = true
         val parsed = parseServerInvite(link)
         if (parsed == null) error = getApplication<Application>().getString(R.string.invalid_invite)
         else applyInvite(parsed)
@@ -573,7 +576,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         if (state.reconnecting) cancelCalibration()
                         releaseAudio()
                     } else if (audioGeneration != state.audioGeneration) {
-                        if (!established) store.rememberLogin(request)
+                        if (!established) {
+                            store.rememberLogin(request)
+                            showConnectionForm = false
+                        }
                         val server = state.serverKey ?: "address:${request.address.trim()}"
                         if (server != captureServer) {
                             captureServer = server

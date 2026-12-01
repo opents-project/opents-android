@@ -212,4 +212,11 @@
     <string name="download_discard_prompt">Discard the local download of %1$s?</string>
     <string name="channel_file_saved">File saved</string>
     <string name="server_nickname_not_found">Server nickname not found.</string>
+    <string name="home_connections">Connections</string>
+    <string name="home_empty">No connections yet</string>
+    <string name="home_empty_hint">Enter a server address or paste an invite link to connect.</string>
+    <string name="home_more">More options</string>
+    <string name="home_bookmark_options">Bookmark options</string>
+    <string name="home_remove_bookmark">Remove bookmark?</string>
+    <string name="home_new_tab">New tab</string>
 </resources>

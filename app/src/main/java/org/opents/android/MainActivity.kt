@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +57,18 @@ class MainActivity : ComponentActivity() {
                 dark -> darkColorScheme()
                 else -> lightColorScheme()
             }
-            MaterialTheme(colorScheme = colors) { OpenTS(hub) }
+            val brandColors = if (dark) colors.copy(
+                primary = Color(0xFF9BC7FF), onPrimary = Color(0xFF00325D),
+                secondaryContainer = Color(0xFF213B55), onSecondaryContainer = Color(0xFFBCDBFF),
+                surface = Color(0xFF14181D), surfaceContainerLow = Color(0xFF101418),
+                surfaceContainerLowest = Color(0xFF1C2229),
+            ) else colors.copy(
+                primary = Color(0xFF1464AB), onPrimary = Color.White,
+                secondaryContainer = Color(0xFFE0EEFC), onSecondaryContainer = Color(0xFF235A88),
+                surface = Color(0xFFFCFDFF), surfaceContainerLow = Color(0xFFF3F6FA),
+                surfaceContainerLowest = Color.White,
+            )
+            MaterialTheme(colorScheme = brandColors) { OpenTS(hub) }
         }
     }
 
@@ -108,14 +121,13 @@ private fun OpenTS(hub: ConnectionHub) {
         modifier = Modifier.imePadding(),
         topBar = {
             Column {
-                TopAppBar(
+                if (model.active) TopAppBar(
                     title = {
                         Text(model.snapshot?.server?.ifBlank { "OpenTS" } ?: "OpenTS",
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     },
                     actions = {
-                        if (model.active) TextButton(onClick = model::disconnect) { Text(stringResource(R.string.disconnect)) }
-                        else TextButton(onClick = { showUpdates = true }) { Text(stringResource(R.string.updates)) }
+                        TextButton(onClick = model::disconnect) { Text(stringResource(R.string.disconnect)) }
                         TextButton(onClick = hub::add) { Text(stringResource(R.string.new_connection)) }
                     },
                 )
@@ -142,7 +154,7 @@ private fun OpenTS(hub: ConnectionHub) {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
-                if (model.active) Connected(model) { showContacts = true } else Connections(model) { showContacts = true }
+                if (model.active) Connected(model) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add)
             }
         }
     }
@@ -159,7 +171,7 @@ private fun OpenTS(hub: ConnectionHub) {
 }
 
 @Composable
-private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
+private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: () -> Unit, newTab: () -> Unit) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
     var bookmarkIndex by rememberSaveable { mutableIntStateOf(-1) }
@@ -177,63 +189,55 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
     val exportIdentity = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) {
         it?.let(model::exportIdentity)
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    fun newConnection() {
+        bookmarkIndex = -1
+        bookmarkName = ""
+        bookmarkFolder = ""
+        advanced = false
+        model.showConnectionForm = true
+    }
+    ConnectionLanding(model, formTitle = if (bookmarkIndex >= 0) R.string.edit_bookmark else R.string.new_connection,
+        newConnection = ::newConnection, newTab = newTab,
+        tools = listOf(
+            R.string.my_identities to { showIdentities = true }, R.string.contacts to contacts,
+            R.string.test_microphone to { showMicrophone = true }, R.string.capture_settings to { showCapture = true },
+            R.string.channel_sounds to { showSounds = true }, R.string.notifications to { showNotifications = true },
+            R.string.updates to updates,
+        ),
+        edit = { bookmark ->
+            bookmarkIndex = model.bookmarks.indexOf(bookmark)
+            bookmarkName = bookmark.name
+            bookmarkFolder = bookmark.folder
+            model.login = bookmark.login
+            model.showConnectionForm = true
+        },
     ) {
-        Text(stringResource(R.string.connect_to_server), style = MaterialTheme.typography.headlineSmall)
-        model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Field(stringResource(R.string.address), login.address) { model.login = login.copy(address = it) }
         Field(stringResource(R.string.nickname), login.nickname) { model.login = login.copy(nickname = it) }
-        TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.connection_options)) }
+        TextButton(onClick = { advanced = !advanced }) {
+            Text(stringResource(R.string.connection_options))
+            HomeIcon(R.drawable.ic_home_expand)
+        }
         if (advanced) {
             Field(stringResource(R.string.server_password), login.password, secret = true) { model.login = login.copy(password = it) }
             Field(stringResource(R.string.default_channel), login.channel) { model.login = login.copy(channel = it) }
             Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) { model.login = login.copy(channelPassword = it) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = model::connect, enabled = login.address.isNotBlank() &&
-                (login.nickname.isNotBlank() || login.address.trim().startsWith("ts3server://", true) ||
-                    login.address.trim().startsWith("tsserver://", true))) {
-                Text(stringResource(R.string.connect))
-            }
-            OutlinedButton(onClick = { editingBookmark = true }, enabled = login.address.isNotBlank()) {
-                Text(if (bookmarkIndex < 0) stringResource(R.string.save_bookmark) else stringResource(R.string.edit_bookmark))
-            }
+        Button(onClick = model::connect, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            enabled = login.address.isNotBlank() && (login.nickname.isNotBlank() ||
+                login.address.trim().startsWith("ts3server://", true) || login.address.trim().startsWith("tsserver://", true))) {
+            Text(stringResource(R.string.connect))
         }
-        HorizontalDivider()
-        Text(stringResource(R.string.bookmarks), style = MaterialTheme.typography.titleMedium)
-        if (model.bookmarks.isEmpty()) Text(stringResource(R.string.empty_bookmarks))
-        model.bookmarks.withIndex().groupBy { it.value.folder }.toSortedMap().forEach { (folder, entries) ->
-            if (folder.isNotEmpty()) Text(folder, style = MaterialTheme.typography.titleSmall)
-            entries.forEach { (index, bookmark) ->
-                Row {
-                    TextButton(onClick = {
-                        model.login = bookmark.login
-                        bookmarkIndex = index
-                        bookmarkName = bookmark.name
-                        bookmarkFolder = bookmark.folder
-                    }, modifier = Modifier.weight(1f)) { Text(bookmark.name) }
-                    TextButton(onClick = {
-                        model.saveBookmarks(model.bookmarks.filterIndexed { position, _ -> position != index })
-                        bookmarkIndex = -1
-                        bookmarkName = ""
-                        bookmarkFolder = ""
-                    }) { Text(stringResource(R.string.remove)) }
-                }
-            }
+        TextButton(onClick = { editingBookmark = true }, enabled = login.address.isNotBlank(),
+            modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text(stringResource(if (bookmarkIndex < 0) R.string.save_bookmark else R.string.edit_bookmark))
         }
         if (bookmarkIndex >= 0) TextButton(onClick = {
             bookmarkIndex = -1
             bookmarkName = ""
             bookmarkFolder = ""
-        }) { Text(stringResource(R.string.save_new_bookmark)) }
-        TextButton(onClick = { showIdentities = true }) { Text(stringResource(R.string.my_identities)) }
-        TextButton(onClick = { showMicrophone = true }) { Text(stringResource(R.string.test_microphone)) }
-        TextButton(onClick = contacts) { Text(stringResource(R.string.contacts)) }
-        TextButton(onClick = { showNotifications = true }) { Text(stringResource(R.string.notifications)) }
-        TextButton(onClick = { showSounds = true }) { Text(stringResource(R.string.channel_sounds)) }
-        TextButton(onClick = { showCapture = true }) { Text(stringResource(R.string.capture_settings)) }
+            editingBookmark = true
+        }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.save_new_bookmark)) }
     }
     if (showNotifications) NotificationSettings { showNotifications = false }
     if (showSounds) ChannelSoundSettings { showSounds = false }
@@ -308,6 +312,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
                     if (bookmarkIndex in entries.indices) entries[bookmarkIndex] = bookmark
                     else entries.add(bookmark)
                     model.saveBookmarks(entries)
+                    model.showConnectionForm = false
                     editingBookmark = false
                     bookmarkIndex = -1
                     bookmarkName = ""
@@ -324,8 +329,10 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit) {
 private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
             CircularProgressIndicator()
+            Text(model.login.address, style = MaterialTheme.typography.titleLarge)
             Text(if (state?.reconnecting == true) stringResource(R.string.reconnecting) else stringResource(R.string.connecting))
         }
         return
