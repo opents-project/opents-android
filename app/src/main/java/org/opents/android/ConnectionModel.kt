@@ -66,7 +66,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private val artworkCache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
-    private val drafts = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    private val chatHistory by lazy { ChatHistoryStore.shared(application) }
+    private var connectionChatIdentity: String? = null
+    private var chatAccount by mutableStateOf<ChatHistoryAccount?>(null)
+    private var readingChat: String? = null
     private val sends = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     var login by mutableStateOf(Login())
     var bookmarks by mutableStateOf(emptyList<Bookmark>())
@@ -75,8 +78,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var snapshot by mutableStateOf<Snapshot?>(null)
         private set
-    var messages by mutableStateOf(emptyList<ChatLine>())
-        private set
+    val chatThreads: Map<String, ChatHistoryThread>
+        get() = chatAccount?.let(chatHistory::threads).orEmpty()
+    val chatUnreadCount: Int
+        get() = chatThreads.values.sumOf { it.unread.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     var poke by mutableStateOf<uniffi.opents_core.ClientPoke?>(null)
         private set
     var whisperChannels by mutableStateOf(emptyMap<ULong, String>())
@@ -531,9 +536,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         active = true
         error = null
         artworkCache.evictAll()
-        messages = emptyList()
-        drafts.clear()
-        sends.clear()
         whispers = emptyList()
         whisperAccount = null
         whisperChannels = emptyMap()
@@ -554,6 +556,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     LoginOptions(request.password, request.channel, request.channelPassword), blockedUids.toList(),
                 )
                 session = connected
+                connectionChatIdentity = storedIdentityUid(identity)
                 connected.setIncomingWhispersBlocked(whispersBlocked)
                 val initialDeadline = SystemClock.elapsedRealtime() + 35_000
                 var established = false
@@ -561,6 +564,16 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 while (true) {
                     val state = connected.snapshot()
                     snapshot = visibleSnapshot(lastReady, state)
+                    if (!state.reconnecting && state.currentChannel != null) {
+                        val account = state.serverKey?.takeIf { it.isNotEmpty() }?.let { server ->
+                            state.identityUid.takeIf { it.isNotEmpty() }?.let { ChatHistoryAccount(server, it) }
+                        }
+                        if (account != null && account != chatAccount) {
+                            readingChat = null
+                            chatHistory.open(account)
+                            chatAccount = account
+                        }
+                    }
                     if ((recordingVoice || recordingPending) && !state.reconnecting &&
                         lastReady?.currentChannel != state.currentChannel) {
                         stopRecording()
@@ -612,7 +625,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         refreshAudio()
                     }
                     val incoming = connected.takeChat()
-                    if (incoming.isNotEmpty()) messages = (messages + incoming).takeLast(1000)
+                    receiveChat(incoming)
                     val lastPoke = connected.takePokes(state.audioGeneration).lastOrNull()
                     if (lastPoke != null && visible) poke = lastPoke
                     else if (lastPoke != null) alerts.post(
@@ -663,9 +676,16 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         updateChannelCues(null)
         captureServer = null
         releaseAudio()
-        session?.disconnect()
-        session?.close()
+        session?.let { current ->
+            receiveChat(current.takeChat())
+            current.disconnect()
+            current.close()
+        }
         session = null
+        chatAccount = null
+        connectionChatIdentity = null
+        readingChat = null
+        sends.clear()
         recordingPending = false
         snapshot = null
         poke = null
@@ -684,12 +704,57 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     fun isSending(scope: ChatScope?): Boolean = scope != null && sends[scope.draftKey()] == true
 
-    fun draftsFor(scope: ChatScope?): String = scope?.let { drafts[it.draftKey()] }.orEmpty()
+    fun draftsFor(scope: ChatScope?): String = scope?.let { chatThreads[it.draftKey()]?.draft }.orEmpty()
 
     fun editDraft(scope: ChatScope?, text: String) {
+        val account = chatAccount ?: return
         if (scope == null) return
-        val key = scope.draftKey()
-        if (text.isBlank()) drafts.remove(key) else drafts[key] = text
+        chatHistory.editDraft(account, scope.draftKey(), text, chatScopeName(scope))
+    }
+
+    fun nameChat(key: String, name: String) {
+        val account = chatAccount ?: return
+        chatHistory.name(account, key, name)
+    }
+
+    fun enterChat(key: String) {
+        readingChat = key
+        markChatRead()
+    }
+
+    fun leaveChat(key: String) {
+        if (readingChat == key) readingChat = null
+    }
+
+    private fun markChatRead() {
+        val account = chatAccount ?: return
+        val key = readingChat ?: return
+        if (visible) chatHistory.markRead(account, key)
+    }
+
+    private fun receiveChat(lines: List<ChatLine>) {
+        if (lines.isEmpty()) return
+        val identity = connectionChatIdentity ?: return
+        for ((server, batch) in lines.groupBy { it.serverKey }) {
+            if (server.isEmpty()) continue
+            val account = ChatHistoryAccount(server, identity)
+            val selected = account == chatAccount
+            val names = if (selected) buildMap {
+                for (line in batch) {
+                    if (line.scope is ChatScope.Channel || line.outgoing) {
+                        chatScopeName(line.scope)?.let { put(line.scope.draftKey(), it) }
+                    }
+                }
+            } else emptyMap()
+            chatHistory.receive(account, batch, readingChat.takeIf { selected && visible }, names)
+        }
+    }
+
+    private fun chatScopeName(scope: ChatScope): String? = when (scope) {
+        ChatScope.Server -> null
+        is ChatScope.Channel -> snapshot?.rooms?.firstOrNull { it.id == scope.id }?.name
+        is ChatScope.Direct -> snapshot?.rooms?.asSequence()?.flatMap { it.memberDetails.asSequence() }
+            ?.firstOrNull { it.uid == scope.uid && !it.isSelf }?.name
     }
 
     private fun updateChannelCues(presence: ChannelPresence?) {
@@ -734,6 +799,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun setVisible(isVisible: Boolean, keepPlayback: Boolean = isVisible) {
         visible = isVisible
         playbackSelected = keepPlayback
+        if (isVisible) markChatRead()
         if (!isVisible) {
             stopMicrophoneTest()
             cancelCalibration()
@@ -920,8 +986,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 report {
                     val failure = current.sendChat(scope, message, state.audioGeneration)
                     if (session === current) {
+                        receiveChat(current.takeChat())
                         if (failure != null) error = failure
-                        else if (draftsFor(scope) == message) editDraft(scope, "")
                     }
                 }
             } finally {

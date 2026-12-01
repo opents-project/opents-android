@@ -349,11 +349,7 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var locateRequest by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var directUid by rememberSaveable { mutableStateOf<String?>(null) }
-    var directName by rememberSaveable { mutableStateOf("") }
-    val direct = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
-        .firstOrNull { directUid != null && it.uid == directUid }
-        ?.let { ChatScope.Direct(it.clientId, checkNotNull(it.uid)) }
+    var chatSelection by rememberSaveable(state.serverKey, state.identityUid) { mutableStateOf<String?>(null) }
     var files by remember(state.audioGeneration, state.reconnecting) {
         mutableStateOf<Pair<Room, String>?>(null)
     }
@@ -387,7 +383,10 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
         }
         PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
             listOf(R.string.channels, R.string.chat, R.string.whispers).forEachIndexed { index, label ->
-                Tab(selected = index == tab, onClick = { tab = index }, text = { Text(stringResource(label)) })
+                Tab(selected = index == tab, onClick = { tab = index }, text = {
+                    val unread = if (index == 1) model.chatUnreadCount else 0
+                    Text(if (unread == 0) stringResource(label) else stringResource(R.string.chat_unread_label, stringResource(label), unread))
+                })
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -396,7 +395,7 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
                     openChannel = { selected = it.id.toString() },
                     openMember = { playbackMember = it },
                     createChannel = { channelEdit = ChannelEditorTarget(null, ChannelEditorAction.CREATE) })
-                1 -> Chat(model, state, direct, directUid, directName)
+                1 -> ChatScreen(model, state, chatSelection) { chatSelection = it }
                 2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
                     item {
                         TextButton(onClick = model::toggleWhispersBlocked) {
@@ -451,8 +450,10 @@ private fun Connected(model: ConnectionModel, profileRequested: Boolean, onProfi
         val latest = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
             .firstOrNull { it.clientId == selectedMember.clientId && it.databaseId == selectedMember.databaseId && it.uid == selectedMember.uid }
         if (latest != null) MemberPlayback(model, latest, onChat = { member ->
-            directUid = member.uid
-            directName = member.name
+            val uid = member.uid ?: return@MemberPlayback
+            val destination = ChatScope.Direct(member.clientId, uid).draftKey()
+            model.nameChat(destination, member.name)
+            chatSelection = destination
             playbackMember = null
             tab = 1
         }, onWriteOffline = { recipient ->
@@ -734,65 +735,6 @@ private fun ChannelDialog(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun Chat(
-    model: ConnectionModel, state: Snapshot, direct: ChatScope.Direct?, directUid: String?, directName: String,
-) {
-    var target by rememberSaveable(directUid) { mutableIntStateOf(if (directUid == null) 0 else 2) }
-    val scope = when (target) {
-        0 -> state.currentChannel?.let { ChatScope.Channel(it) }
-        1 -> ChatScope.Server
-        else -> direct ?: directUid?.let { ChatScope.Direct(0u, it) }
-    }
-    val key = scope?.draftKey()
-    val draft = model.draftsFor(scope)
-    val messages = model.messages.filter { it.scope.draftKey() == key }
-    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
-    val coroutine = rememberCoroutineScope()
-    var readyToScroll by remember(key) { mutableStateOf(false) }
-    val atEnd by remember { derivedStateOf { !scroll.canScrollForward } }
-    LaunchedEffect(key, messages.size) {
-        if (messages.isNotEmpty() && (!readyToScroll || atEnd)) {
-            scroll.scrollToItem(messages.lastIndex)
-            readyToScroll = true
-        }
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(stringResource(R.string.channel), stringResource(R.string.server), directName).take(if (directUid == null) 2 else 3).forEachIndexed { index, name ->
-                FilterChip(selected = target == index, onClick = { target = index }, label = {
-                    Text(name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }, modifier = if (index == 2) Modifier.weight(1f, fill = false) else Modifier)
-            }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll) {
-            items(messages, key = { it.id.toString() }) { line ->
-                ListItem(headlineContent = { Text(line.text) },
-                    supportingContent = { Text(if (line.outgoing) stringResource(R.string.you) else line.sender) })
-            }
-        }
-        if (!atEnd && messages.isNotEmpty()) {
-            TextButton(onClick = { coroutine.launch { scroll.animateScrollToItem(messages.lastIndex) } }) {
-                Text(stringResource(R.string.jump_to_latest))
-            }
-        }
-        if (target == 2 && direct == null) Text(stringResource(R.string.member_unavailable))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { model.editDraft(scope, it) },
-                label = { Text(stringResource(R.string.message)) },
-                modifier = Modifier.weight(1f),
-                maxLines = 4,
-            )
-            Button(enabled = scope != null && !state.reconnecting && draft.isNotBlank() && !model.isSending(scope) &&
-                (target != 2 || direct != null), onClick = {
-                scope?.let { model.send(it, draft) }
-            }) { Text(stringResource(R.string.send)) }
         }
     }
 }

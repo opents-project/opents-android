@@ -1,0 +1,160 @@
+package org.opents.android
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import uniffi.opents_core.ChatScope
+import uniffi.opents_core.Snapshot
+import java.text.DateFormat
+import java.text.Normalizer
+import java.util.Date
+
+@Composable
+internal fun ChatScreen(model: ConnectionModel, state: Snapshot, selection: String?, select: (String?) -> Unit) {
+    val current = state.currentChannel?.let { ChatScope.Channel(it) }
+    val threads = model.chatThreads
+    val destination = selection ?: current?.draftKey() ?: return
+    val members = remember(state.rooms) {
+        state.rooms.flatMap { it.memberDetails }.filter { !it.isSelf && it.uid != null }.associateBy { it.uid }
+    }
+    val rooms = remember(state.rooms) { state.rooms.associateBy { it.id } }
+    val thread = threads[destination]
+    val directUid = destination.takeIf { it.startsWith("direct:") }?.removePrefix("direct:")
+    val channelId = destination.removePrefix("channel:").toULongOrNull()
+    val peer = members[directUid]
+    val scope = when {
+        directUid != null -> ChatScope.Direct(peer?.clientId ?: 0u, directUid)
+        channelId != null -> ChatScope.Channel(channelId)
+        else -> ChatScope.Server
+    }
+    val canSend = !state.reconnecting && when (scope) {
+        is ChatScope.Channel -> state.currentChannel == scope.id
+        is ChatScope.Direct -> peer != null
+        ChatScope.Server -> true
+    }
+    fun name(key: String): String {
+        val id = key.removePrefix("channel:").toULongOrNull()
+        val uid = key.removePrefix("direct:")
+        return when {
+            key == "server" -> state.server
+            id != null -> rooms[id]?.name ?: threads[key]?.name ?: "#$id"
+            else -> members[uid]?.name ?: threads[key]?.name ?: uid
+        }
+    }
+
+    val title = stringResource(when (scope) {
+        ChatScope.Server -> R.string.chat_server_to
+        is ChatScope.Channel -> R.string.chat_channel_to
+        is ChatScope.Direct -> R.string.chat_direct_to
+    }, name(destination))
+    var menu by remember { mutableStateOf(false) }
+    val account = state.serverKey to state.identityUid
+    var searching by rememberSaveable(account, destination) { mutableStateOf(false) }
+    var query by rememberSaveable(account, destination) { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                TextButton(onClick = { menu = true }) {
+                    Text(title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(painterResource(R.drawable.ic_home_expand), null)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false },
+                    modifier = Modifier.heightIn(max = 360.dp)) {
+                    @Composable fun entry(key: String?, label: String) {
+                        val count = threads[key ?: current?.draftKey()]?.unread ?: 0
+                        DropdownMenuItem(text = {
+                            Text(if (count > 0) stringResource(R.string.chat_unread_label, label, count) else label,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }, onClick = { menu = false; select(key) })
+                    }
+                    entry(null, stringResource(R.string.chat_current))
+                    entry("server", stringResource(R.string.server))
+                    listOf("channel:" to R.string.chat_channels, "direct:" to R.string.chat_directs).forEach { (prefix, heading) ->
+                        val keys = threads.keys.filter { it.startsWith(prefix) && it != current?.draftKey() }.sortedBy { name(it).lowercase() }
+                        if (keys.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text(stringResource(heading), Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium)
+                            keys.forEach { entry(it, name(it)) }
+                        }
+                    }
+                }
+            }
+            IconButton(onClick = { searching = !searching; query = "" }) {
+                Icon(painterResource(R.drawable.ic_chat_search),
+                    stringResource(if (searching) R.string.chat_close_search else R.string.chat_search))
+            }
+        }
+        if (searching) {
+            val focus = remember { FocusRequester() }
+            OutlinedTextField(query, { query = it }, singleLine = true,
+                label = { Text(stringResource(R.string.chat_search)) },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus))
+            LaunchedEffect(focus) { focus.requestFocus() }
+        }
+        val history = thread?.messages.orEmpty()
+        val lines = remember(history, searching, query) {
+            val term = query.trim().searchForm()
+            if (!searching || term.isEmpty()) history else history.filter {
+                term in it.sender.searchForm() || term in it.text.searchForm()
+            }
+        }
+        key(account, destination, searching) {
+            val scroll = rememberLazyListState()
+            val coroutine = rememberCoroutineScope()
+            val atEnd by remember { derivedStateOf { scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < 24 } }
+            DisposableEffect(model, destination, atEnd, searching, state.reconnecting) {
+                if (atEnd && !searching && !state.reconnecting) model.enterChat(destination)
+                onDispose { model.leaveChat(destination) }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (lines.isEmpty() && searching && query.isNotBlank()) {
+                    Text(stringResource(R.string.chat_no_matches), Modifier.align(Alignment.Center))
+                }
+                LazyColumn(state = scroll, reverseLayout = true, modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
+                    items(lines.asReversed(), key = { it.id }) { line ->
+                        val time = remember(line.receivedAtMillis) {
+                            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(line.receivedAtMillis))
+                        }
+                        Column {
+                            Text("${if (line.outgoing) stringResource(R.string.you) else line.sender}  ·  $time",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            SelectionContainer { ChatMessageText(line.text) }
+                        }
+                    }
+                }
+                if (!atEnd && lines.isNotEmpty() && !searching) {
+                    FilledTonalButton(onClick = { coroutine.launch { scroll.animateScrollToItem(0) } },
+                        modifier = Modifier.align(Alignment.BottomEnd)) { Text(stringResource(R.string.jump_to_latest)) }
+                }
+            }
+        }
+        if (!canSend && !state.reconnecting) {
+            Text(stringResource(R.string.chat_cannot_send), style = MaterialTheme.typography.bodySmall)
+        }
+        val draft = model.draftsFor(scope)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = draft, onValueChange = { model.editDraft(scope, it) },
+                label = { Text(stringResource(R.string.message)) }, maxLines = 4, modifier = Modifier.weight(1f))
+            Button(enabled = canSend && draft.isNotBlank() && !model.isSending(scope),
+                onClick = { model.send(scope, draft) }) { Text(stringResource(R.string.send)) }
+        }
+    }
+}
+
+private val combiningMarks = Regex("\\p{M}+")
+private fun String.searchForm() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase()
