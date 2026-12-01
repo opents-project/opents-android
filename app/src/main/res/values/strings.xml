@@ -204,4 +204,11 @@
     <string name="profile_name">Profile name</string>
     <string name="save_capture_profile">Save profile</string>
     <string name="delete_capture_profile">Delete %1$s?</string>
+    <string name="download_can_resume">Download can be resumed</string>
+    <string name="download_ready_export">Ready to save</string>
+    <string name="download_saved_changed">Remote file changed</string>
+    <string name="download_remote_changed">The saved download does not match this file. Discard it to start over.</string>
+    <string name="download_discard">Discard saved download</string>
+    <string name="download_discard_prompt">Discard the local download of %1$s?</string>
+    <string name="channel_file_saved">File saved</string>
 </resources>

@@ -204,4 +204,11 @@
     <string name="profile_name">配置名称</string>
     <string name="save_capture_profile">保存配置</string>
     <string name="delete_capture_profile">删除 %1$s？</string>
+    <string name="download_can_resume">可继续下载</string>
+    <string name="download_ready_export">已下载，可保存</string>
+    <string name="download_saved_changed">远端文件已变化</string>
+    <string name="download_remote_changed">暂存下载与远端文件不一致。清除后可重新下载。</string>
+    <string name="download_discard">清除暂存下载</string>
+    <string name="download_discard_prompt">清除 %1$s 的本地暂存下载？</string>
+    <string name="channel_file_saved">文件已保存</string>
 </resources>

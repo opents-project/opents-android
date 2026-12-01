@@ -429,7 +429,11 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     }
     channelEdit?.let { target -> ChannelEditor(model, state, target) { channelEdit = null } }
     files?.let { (room, password) ->
-        ChannelFiles("${room.name} files", { model.channelFiles(room.id, password) }) { files = null }
+        val server = state.serverKey
+        if (server != null && state.identityUid.isNotEmpty()) {
+            ChannelFiles("${room.name} files", server, state.identityUid, room.id,
+                { model.channelFiles(room.id, password) }) { files = null }
+        }
     }
     playbackMember?.let { selectedMember ->
         val latest = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }

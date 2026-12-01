@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,11 +35,33 @@ import uniffi.opents_core.ChannelFileResult
 import uniffi.opents_core.RemoteChannelFile
 import java.io.File
 
+private data class SavedDownload(val path: String, val version: DownloadVersion)
+
+private val savedDownloadSaver = listSaver<SavedDownload?, String>(
+    save = { item -> item?.let { listOf(it.path, it.version.size.toString(), it.version.modifiedAt.toString()) } ?: emptyList() },
+    restore = { values ->
+        if (values.size == 3) SavedDownload(values[0], DownloadVersion(values[1].toULong(), values[2].toLong())) else null
+    },
+)
+
 @Composable
-fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () -> Unit) {
+fun ChannelFiles(
+    title: String,
+    server: String,
+    identity: String,
+    channel: ULong,
+    createJob: () -> ChannelFileJob?,
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val resolver = context.contentResolver
+    val downloads = remember(server, identity, channel) {
+        ChannelDownloadStore(File(context.noBackupFilesDir, "channel-downloads-v1"), server, identity, channel)
+    }
+    var downloadStates by remember { mutableStateOf(emptyMap<String, DownloadState>()) }
+    val changedMessage = stringResource(R.string.download_remote_changed)
+    val fileSaved = stringResource(R.string.channel_file_saved)
     var directory by remember { mutableStateOf("/") }
     var entries by remember { mutableStateOf(emptyList<RemoteChannelFile>()) }
     var work by remember { mutableStateOf<Job?>(null) }
@@ -46,8 +71,41 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
     var prompt by remember { mutableStateOf<FileOperation?>(null) }
     var fileName by remember { mutableStateOf("") }
     var remote by remember { mutableStateOf<ChannelFileJob?>(null) }
-    var pendingDownload by remember { mutableStateOf<File?>(null) }
+    var pendingDownload by rememberSaveable(stateSaver = savedDownloadSaver) { mutableStateOf(null) }
     val busy = work?.isCompleted == false || pendingDownload != null
+
+    fun pathFor(name: String) = directory.trimEnd('/') + "/" + name
+
+    suspend fun updateDownloadStates() {
+        val folder = directory.trimEnd('/')
+        val files = entries
+        downloadStates = withContext(Dispatchers.IO) {
+            files.filterNot { it.directory }.associate { entry ->
+                val state = runCatching { downloads.state("$folder/${entry.name}", entry.downloadVersion()) }
+                    .getOrDefault(DownloadState.NONE)
+                entry.name to state
+            }
+        }
+    }
+
+    fun launchOperation(request: ChannelFileJob? = null, task: suspend () -> Unit) {
+        status = ""
+        remote = request
+        work = scope.launch {
+            try {
+                task()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                status = failure.localizedMessage ?: "File operation failed."
+            } finally {
+                progress = null
+                remote = null
+                request?.close()
+                work = null
+            }
+        }
+    }
 
     fun run(task: suspend (ChannelFileJob) -> Unit) {
         if (work?.isCompleted == false) return
@@ -56,32 +114,15 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
             status = "The connection is unavailable."
             return
         }
-        status = ""
-        remote = request
-        work = scope.launch {
-
-            try {
-                task(request)
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                status = failure.localizedMessage ?: "File operation failed."
-            } finally {
-                progress = null
-                remote = null
-                request.close()
-                work = null
-            }
-        }
+        launchOperation(request) { task(request) }
     }
 
     suspend fun list(remote: ChannelFileJob, path: String) {
         val result = remote.listFiles(path).requireSuccess()
         directory = path
         entries = result.entries.sortedWith(compareByDescending<RemoteChannelFile> { it.directory }.thenBy { it.name.lowercase() })
+        updateDownloadStates()
     }
-
-    fun pathFor(name: String) = directory.trimEnd('/') + "/" + name
 
     val chooseUpload = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) run { remote ->
@@ -101,25 +142,53 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
         }
     }
     val chooseDownload = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val local = pendingDownload ?: return@rememberLauncherForActivityResult
+        val selected = pendingDownload ?: return@rememberLauncherForActivityResult
         pendingDownload = null
-        work = scope.launch {
-            try {
-                if (uri != null) {
-                    withContext(Dispatchers.IO) {
-                        val target = resolver.openOutputStream(uri, "wt") ?: error("Cannot open destination.")
-                        target.use { output -> local.inputStream().use { it.copyTo(output) } }
-                    }
-                    status = "File saved"
+        if (uri != null) launchOperation {
+            withContext(Dispatchers.IO) {
+                downloads.acquire(selected.path).use { lease ->
+                    check(lease.state(selected.version) == DownloadState.COMPLETE) { changedMessage }
+                    val target = resolver.openOutputStream(uri, "wt") ?: error("Cannot open destination.")
+                    target.use { output -> lease.file.inputStream().use { it.copyTo(output) } }
+                    lease.discard()
                 }
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                status = failure.localizedMessage ?: "Could not save the file."
-            } finally {
-                local.parentFile?.deleteRecursively()
-                work = null
             }
+            status = fileSaved
+            updateDownloadStates()
+        }
+    }
+
+    fun saveDownload(entry: RemoteChannelFile) = run { request ->
+        val selected = SavedDownload(pathFor(entry.name), entry.downloadVersion())
+        validateRemoteDownload(request, selected, changedMessage)
+        try {
+            withContext(Dispatchers.IO) {
+                downloads.acquire(selected.path).use { lease ->
+                    when (lease.state(selected.version)) {
+                        DownloadState.CHANGED -> error(changedMessage)
+                        DownloadState.COMPLETE -> Unit
+                        DownloadState.NONE, DownloadState.PARTIAL -> {
+                            lease.save(selected.version, complete = false)
+                            // Disposing the view cancels the native request. Keep the lock until native I/O has stopped.
+                            withContext(NonCancellable) {
+                                val result = request.downloadResuming(selected.path, lease.file.path, selected.version.size)
+                                if (result.error == "Remote file changed during download") lease.invalidate()
+                                result.requireSuccess()
+                                lease.save(selected.version, complete = true)
+                            }
+                        }
+                    }
+                }
+            }
+            pendingDownload = selected
+            try {
+                chooseDownload.launch(entry.name)
+            } catch (failure: Exception) {
+                pendingDownload = null
+                throw failure
+            }
+        } finally {
+            updateDownloadStates()
         }
     }
 
@@ -134,7 +203,6 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
     DisposableEffect(Unit) {
         onDispose {
             remote?.cancel()
-            pendingDownload?.parentFile?.deleteRecursively()
         }
     }
 
@@ -169,23 +237,22 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
                         Column {
                             TextButton(enabled = !busy, onClick = {
                                 if (entry.directory) run { list(it, pathFor(entry.name)) }
-                                else run { remote ->
-                                    val temporary = kotlin.io.path.createTempDirectory(
-                                        context.cacheDir.toPath(), "download-",
-                                    ).toFile()
-                                    val local = File(temporary, "content")
-                                    try {
-                                        remote.download(pathFor(entry.name), local.path).requireSuccess()
-                                        pendingDownload = local
-                                        chooseDownload.launch(entry.name)
-                                    } catch (failure: Exception) {
-                                        pendingDownload = null
-                                        temporary.deleteRecursively()
-                                        throw failure
-                                    }
-                                }
+                                else saveDownload(entry)
                             }) {
                                 Text(if (entry.directory) "${entry.name}/" else "${entry.name} · ${entry.size} bytes")
+                            }
+                            val savedStatus = when (downloadStates[entry.name]) {
+                                DownloadState.PARTIAL -> R.string.download_can_resume
+                                DownloadState.COMPLETE -> R.string.download_ready_export
+                                DownloadState.CHANGED -> R.string.download_saved_changed
+                                else -> null
+                            }
+                            if (savedStatus != null) {
+                                Text(stringResource(savedStatus))
+                                TextButton(enabled = !busy, onClick = {
+                                    picked = entry
+                                    prompt = FileOperation.DISCARD_DOWNLOAD
+                                }) { Text(stringResource(R.string.download_discard)) }
                             }
                             Row {
                                 TextButton(enabled = !busy, onClick = {
@@ -212,27 +279,38 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
 
     prompt?.let { operation ->
         AlertDialog(
-            title = { Text(operation.title) },
+            title = { Text(if (operation == FileOperation.DISCARD_DOWNLOAD)
+                stringResource(R.string.download_discard) else operation.title) },
             text = {
-                if (operation == FileOperation.DELETE) Text("Delete ${picked?.name}?")
+                if (operation == FileOperation.DISCARD_DOWNLOAD) {
+                    Text(stringResource(R.string.download_discard_prompt, picked?.name.orEmpty()))
+                } else if (operation == FileOperation.DELETE) Text("Delete ${picked?.name}?")
                 else OutlinedTextField(value = fileName, onValueChange = { fileName = it },
                     label = { Text(stringResource(R.string.name)) }, singleLine = true)
             },
             onDismissRequest = { prompt = null },
             confirmButton = {
-                TextButton(enabled = operation == FileOperation.DELETE || fileName.isNotBlank(), onClick = {
+                TextButton(enabled = operation == FileOperation.DELETE || operation == FileOperation.DISCARD_DOWNLOAD || fileName.isNotBlank(), onClick = {
                     val original = picked?.name
                     val name = fileName.trim()
                     prompt = null
-                    run { remote ->
+                    if (operation == FileOperation.DISCARD_DOWNLOAD) {
+                        val path = pathFor(checkNotNull(original))
+                        launchOperation {
+                            withContext(Dispatchers.IO) { downloads.acquire(path).use { it.discard() } }
+                            updateDownloadStates()
+                        }
+                    } else run { remote ->
                         when (operation) {
                             FileOperation.CREATE -> remote.createDirectory(directory, name)
                             FileOperation.RENAME -> remote.rename(pathFor(checkNotNull(original)), name)
                             FileOperation.DELETE -> remote.delete(pathFor(checkNotNull(original)))
+                            FileOperation.DISCARD_DOWNLOAD -> error("Invalid remote file operation")
                         }.requireSuccess()
                         list(remote, directory)
                     }
-                }) { Text(operation.title) }
+                }) { Text(if (operation == FileOperation.DISCARD_DOWNLOAD)
+                    stringResource(R.string.download_discard) else operation.title) }
             },
             dismissButton = { TextButton(onClick = { prompt = null }) { Text(stringResource(R.string.cancel)) } },
         )
@@ -240,7 +318,7 @@ fun ChannelFiles(title: String, createJob: () -> ChannelFileJob?, onClose: () ->
 }
 
 private enum class FileOperation(val title: String) {
-    CREATE("Create folder"), RENAME("Rename"), DELETE("Delete"),
+    CREATE("Create folder"), RENAME("Rename"), DELETE("Delete"), DISCARD_DOWNLOAD(""),
 }
 
 private fun ContentResolver.filename(uri: Uri): String =
@@ -251,4 +329,13 @@ private fun ContentResolver.filename(uri: Uri): String =
 private fun ChannelFileResult.requireSuccess(): ChannelFileResult {
     error?.let { throw java.io.IOException(it) }
     return this
+}
+
+private fun RemoteChannelFile.downloadVersion() = DownloadVersion(size, modifiedAt)
+
+private suspend fun validateRemoteDownload(request: ChannelFileJob, saved: SavedDownload, message: String) {
+    val folder = saved.path.substringBeforeLast('/').ifEmpty { "/" }
+    val name = saved.path.substringAfterLast('/')
+    val latest = request.listFiles(folder).requireSuccess().entries.firstOrNull { !it.directory && it.name == name }
+    check(latest?.downloadVersion() == saved.version) { message }
 }
