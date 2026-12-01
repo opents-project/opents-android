@@ -201,11 +201,6 @@
     <string name="calibrate_capture">Calibrate automatically</string>
     <string name="calibration_running">Measuring room noise. Stay quiet.</string>
     <string name="calibration_failed">Could not calibrate. Try again in a quiet room.</string>
-    <string name="capture_profiles">Capture profiles</string>
-    <string name="no_capture_profiles">No capture profiles</string>
-    <string name="profile_name">Profile name</string>
-    <string name="save_capture_profile">Save profile</string>
-    <string name="delete_capture_profile">Delete %1$s?</string>
     <string name="download_can_resume">Download can be resumed</string>
     <string name="download_ready_export">Ready to save</string>
     <string name="download_saved_changed">Remote file changed</string>

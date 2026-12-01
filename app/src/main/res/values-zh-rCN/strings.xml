@@ -201,11 +201,6 @@
     <string name="calibrate_capture">自动校准</string>
     <string name="calibration_running">正在测量环境噪声，请保持安静。</string>
     <string name="calibration_failed">无法完成校准，请在安静环境中重试。</string>
-    <string name="capture_profiles">采集配置</string>
-    <string name="no_capture_profiles">暂无采集配置</string>
-    <string name="profile_name">配置名称</string>
-    <string name="save_capture_profile">保存配置</string>
-    <string name="delete_capture_profile">删除 %1$s？</string>
     <string name="download_can_resume">可继续下载</string>
     <string name="download_ready_export">已下载，可保存</string>
     <string name="download_saved_changed">远端文件已变化</string>

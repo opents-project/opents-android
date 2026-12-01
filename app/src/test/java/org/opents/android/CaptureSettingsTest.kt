@@ -13,12 +13,16 @@ class CaptureSettingsTest {
         assertEquals(-70f, calibratedThreshold(List(150) { levelDbfs(0f) }))
     }
 
-    @Test fun namedProfilesReplaceInPlaceAndClampTheThreshold() {
-        val default = CaptureProfile("Desk", TransmissionMode.PUSH_TO_TALK, -40f)
-        val travel = CaptureProfile("Travel", TransmissionMode.CONTINUOUS, -30f)
-        val replaced = updateProfile(listOf(default, travel),
-            CaptureProfile(" Desk ", TransmissionMode.VOICE_ACTIVATION, -100f))
-        assertEquals(listOf(CaptureProfile("Desk", TransmissionMode.VOICE_ACTIVATION, -70f), travel), replaced)
-        assertEquals(replaced, updateProfile(replaced, default.copy(name = " ")))
+    @Test fun migrationCopiesTheGlobalThresholdOnlyToPreviouslyConfiguredServers() {
+        val stored = mapOf("threshold" to -47f, "mode:first" to "VOICE_ACTIVATION",
+            "mode:second" to "CONTINUOUS", "threshold:second" to -31f, "profiles" to "[]")
+        assertEquals(mapOf("threshold:first" to -47f), migrateCaptureThresholds(stored))
+        assertEquals(emptyMap<String, Float>(), migrateCaptureThresholds(stored - "threshold"))
+    }
+
+    @Test fun migrationClampsInvalidLegacyThresholds() {
+        fun migrate(value: Float) = migrateCaptureThresholds(mapOf("mode:server" to "PUSH_TO_TALK", "threshold" to value))
+        assertEquals(mapOf("threshold:server" to MIN_THRESHOLD), migrate(-100f))
+        assertEquals(mapOf("threshold:server" to DEFAULT_THRESHOLD), migrate(Float.NaN))
     }
 }

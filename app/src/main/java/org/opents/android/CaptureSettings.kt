@@ -17,8 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlin.math.ceil
 import kotlin.math.log10
 import kotlin.math.roundToInt
@@ -26,8 +24,6 @@ import kotlin.math.roundToInt
 internal const val DEFAULT_THRESHOLD = -40f
 internal const val MIN_THRESHOLD = -70f
 internal const val MAX_THRESHOLD = -10f
-
-internal data class CaptureProfile(val name: String, val mode: TransmissionMode, val threshold: Float)
 
 internal fun calibratedThreshold(samples: List<Float>): Float? {
     if (samples.size < 50 || samples.any { !it.isFinite() }) return null
@@ -41,45 +37,34 @@ internal fun levelDbfs(amplitude: Float): Float = 20 * log10(amplitude.coerceIn(
 internal class CapturePreferences(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("capture", Context.MODE_PRIVATE)
 
+    init {
+        if (preferences.contains("threshold") || preferences.contains("profiles")) {
+            val edit = preferences.edit()
+            migrateCaptureThresholds(preferences.all).forEach { (key, value) -> edit.putFloat(key, value) }
+            edit.remove("threshold").remove("profiles").apply()
+        }
+    }
+
     fun mode(server: String): TransmissionMode = decodeMode(preferences.getString("mode:$server", null))
     fun mode(server: String, mode: TransmissionMode) {
         preferences.edit().putString("mode:$server", mode.name).apply()
     }
 
-    var threshold: Float
-        get() = preferences.getFloat("threshold", DEFAULT_THRESHOLD).validThreshold()
-        set(value) { preferences.edit().putFloat("threshold", value.validThreshold()).apply() }
+    fun threshold(server: String): Float =
+        preferences.getFloat("threshold:$server", DEFAULT_THRESHOLD).validThreshold()
 
-    fun profiles(): List<CaptureProfile> {
-        val entries = runCatching { JSONArray(preferences.getString("profiles", "[]")) }.getOrElse { JSONArray() }
-        return (0 until entries.length()).mapNotNull { index ->
-            val entry = entries.optJSONObject(index) ?: return@mapNotNull null
-            val name = entry.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            CaptureProfile(name, decodeMode(entry.optString("mode")),
-                entry.optDouble("threshold", DEFAULT_THRESHOLD.toDouble()).toFloat().validThreshold())
-        }
-    }
-
-    fun save(profile: CaptureProfile): List<CaptureProfile> = write(updateProfile(profiles(), profile))
-
-    fun delete(name: String): List<CaptureProfile> = write(profiles().filterNot { it.name == name })
-
-    private fun write(profiles: List<CaptureProfile>): List<CaptureProfile> {
-        val entries = JSONArray()
-        profiles.forEach {
-            entries.put(JSONObject().put("name", it.name).put("mode", it.mode.name).put("threshold", it.threshold.toDouble()))
-        }
-        preferences.edit().putString("profiles", entries.toString()).apply()
-        return profiles
+    fun threshold(server: String, value: Float) {
+        preferences.edit().putFloat("threshold:$server", value.validThreshold()).apply()
     }
 }
 
-internal fun updateProfile(profiles: List<CaptureProfile>, profile: CaptureProfile): List<CaptureProfile> {
-    val name = profile.name.trim()
-    if (name.isEmpty()) return profiles
-    val value = profile.copy(name = name, threshold = profile.threshold.validThreshold())
-    val index = profiles.indexOfFirst { it.name == name }
-    return if (index < 0) profiles + value else profiles.toMutableList().apply { this[index] = value }
+// Only servers configured before the upgrade inherit the former global threshold.
+internal fun migrateCaptureThresholds(stored: Map<String, *>): Map<String, Float> {
+    val legacy = (stored["threshold"] as? Float)?.validThreshold() ?: return emptyMap()
+    return stored.keys.filter { it.startsWith("mode:") }
+        .map { "threshold:" + it.removePrefix("mode:") }
+        .filterNot(stored::containsKey)
+        .associateWith { legacy }
 }
 
 internal fun Float.validThreshold() = if (isFinite()) coerceIn(MIN_THRESHOLD, MAX_THRESHOLD) else DEFAULT_THRESHOLD
@@ -90,9 +75,6 @@ private fun decodeMode(value: String?) =
 @Composable
 internal fun CaptureSettings(model: ConnectionModel, close: () -> Unit) {
     val context = LocalContext.current
-    var profiles by remember { mutableStateOf(model.captureProfiles()) }
-    var name by remember { mutableStateOf("") }
-    var removing by remember { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) model.startCalibration()
     }
@@ -128,39 +110,8 @@ internal fun CaptureSettings(model: ConnectionModel, close: () -> Unit) {
                         TextButton(onClick = model::cancelCalibration) { Text(stringResource(R.string.cancel)) }
                     } else if (model.calibrationFailed) Text(stringResource(R.string.calibration_failed))
                 }
-                HorizontalDivider()
-                Text(stringResource(R.string.capture_profiles))
-                if (profiles.isEmpty()) Text(stringResource(R.string.no_capture_profiles))
-                profiles.forEach { profile ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = !model.calibrating, modifier = Modifier.weight(1f),
-                            onClick = { model.applyCaptureProfile(profile) }) { Text(profile.name) }
-                        TextButton(enabled = !model.calibrating, onClick = { removing = profile.name }) {
-                            Text(stringResource(R.string.delete))
-                        }
-                    }
-                }
-                Field(stringResource(R.string.profile_name), name) { name = it }
-                TextButton(enabled = name.isNotBlank() && !model.calibrating, onClick = {
-                    profiles = model.saveCaptureProfile(name)
-                    name = ""
-                }) { Text(stringResource(R.string.save_capture_profile)) }
             }
         },
         confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
     )
-    removing?.let { profile ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text(stringResource(R.string.delete_capture_profile, profile)) },
-            confirmButton = {
-                TextButton(onClick = { profiles = model.deleteCaptureProfile(profile); removing = null }) {
-                    Text(stringResource(R.string.delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
 }

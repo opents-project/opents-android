@@ -235,7 +235,6 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
     var showMicrophone by rememberSaveable { mutableStateOf(false) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showSounds by rememberSaveable { mutableStateOf(false) }
-    var showCapture by rememberSaveable { mutableStateOf(false) }
     val importIdentity = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(model::importIdentity)
     }
@@ -269,7 +268,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
         },
         tools = listOf(
             R.string.my_identities to { showIdentities = true }, R.string.contacts to contacts,
-            R.string.test_microphone to { showMicrophone = true }, R.string.capture_settings to { showCapture = true },
+            R.string.test_microphone to { showMicrophone = true },
             R.string.channel_sounds to { showSounds = true }, R.string.notifications to { showNotifications = true },
             R.string.updates to updates,
         ),
@@ -305,7 +304,6 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
     }
     if (showNotifications) NotificationSettings { showNotifications = false }
     if (showSounds) ChannelSoundSettings { showSounds = false }
-    if (showCapture) CaptureSettings(model) { showCapture = false }
     if (showMicrophone) {
         val context = LocalContext.current
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {

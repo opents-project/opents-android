@@ -54,9 +54,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     val canCalibrate: Boolean
         get() = visible && !calibrating && !testingMicrophone && !recordingVoice &&
             transmissionMode == TransmissionMode.VOICE_ACTIVATION &&
-            (!active || snapshot?.let { state ->
+            snapshot?.let { state ->
                 !state.reconnecting && state.rooms.any { it.id == state.currentChannel && it.audioSupported }
-            } == true)
+            } == true
     private val alerts by lazy { ClientNotifications(application) }
     private var polling: Job? = null
     private var testCapture: Job? = null
@@ -123,7 +123,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var transmissionMode by mutableStateOf(TransmissionMode.PUSH_TO_TALK)
         private set
-    var voiceThreshold by mutableStateOf(capturePreferences.threshold)
+    var voiceThreshold by mutableStateOf(DEFAULT_THRESHOLD)
         private set
     private var transmission by mutableStateOf<ActiveTransmission?>(null)
     private var voiceControlsVisible = false
@@ -731,8 +731,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         val server = state.serverKey ?: "address:${connection.address.trim()}"
                         if (server != captureServer) {
                             captureServer = server
-                            transmissionMode = capturePreferences.mode(server)
-                            voiceThreshold = capturePreferences.threshold
+                            restoreCaptureSettings(server)
                         }
                         val account = state.serverKey?.let { "$it:${state.identityUid}" }
                         if (account != null && account != whisperAccount) {
@@ -925,6 +924,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setVisible(isVisible: Boolean, keepPlayback: Boolean = isVisible) {
+        if (isVisible && !visible) captureServer?.let(::restoreCaptureSettings)
         visible = isVisible
         playbackSelected = keepPlayback
         if (isVisible) markChatRead()
@@ -969,6 +969,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         refreshAudio()
     }
 
+    private fun restoreCaptureSettings(server: String) {
+        transmissionMode = capturePreferences.mode(server)
+        voiceThreshold = capturePreferences.threshold(server)
+    }
+
     fun changeTransmissionMode(mode: TransmissionMode) {
         if (transmissionMode == mode || calibrating) return
         endTalk()
@@ -982,31 +987,19 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (voiceThreshold != value) {
             audio?.changeThreshold(value)
             voiceThreshold = value
-            capturePreferences.threshold = value
+            captureServer?.let { capturePreferences.threshold(it, value) }
         }
     }
 
-    internal fun captureProfiles() = capturePreferences.profiles()
-
-    internal fun saveCaptureProfile(name: String) =
-        capturePreferences.save(CaptureProfile(name, transmissionMode, voiceThreshold))
-
-    internal fun deleteCaptureProfile(name: String) = capturePreferences.delete(name)
-
-    internal fun applyCaptureProfile(profile: CaptureProfile) {
-        endTalk()
-        changeTransmissionMode(profile.mode)
-        changeVoiceThreshold(profile.threshold)
-    }
-
     fun startCalibration() {
+        val server = captureServer ?: return
         if (!canCalibrate || calibrationJob?.isCompleted == false) return
         endTalk()
         calibrating = true
         calibrationFailed = false
         calibrationJob = viewModelScope.launch {
             val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
-            val needsMode = !active || outputMuted
+            val needsMode = outputMuted
             val previous = manager.mode
             try {
                 testCapture?.join()
@@ -1026,6 +1019,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
+                if (captureServer != server) return@launch
                 val threshold = calibratedThreshold(levels)
                 calibrationFailed = threshold == null
                 if (threshold != null) changeVoiceThreshold(threshold)
