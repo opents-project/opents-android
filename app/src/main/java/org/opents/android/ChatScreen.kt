@@ -14,6 +14,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -68,18 +72,27 @@ internal fun ChatScreen(model: ConnectionModel, state: Snapshot, selection: Stri
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                TextButton(onClick = { menu = true }) {
+                val destinationLabel = stringResource(R.string.chat_destination)
+                val destinationState = stringResource(R.string.chat_destination_status, title, model.chatUnreadCount)
+                TextButton(onClick = { menu = true }, modifier = Modifier.semantics {
+                    contentDescription = destinationLabel
+                    stateDescription = destinationState
+                }) {
                     Text(title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(painterResource(R.drawable.ic_home_expand), null)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false },
                     modifier = Modifier.heightIn(max = 360.dp)) {
                     @Composable fun entry(key: String?, label: String) {
-                        val count = threads[key ?: current?.draftKey()]?.unread ?: 0
+                        val destinationKey = key ?: current?.draftKey()
+                        val isCurrent = destinationKey == destination
+                        val count = threads[destinationKey]?.unread ?: 0
                         DropdownMenuItem(text = {
                             Text(if (count > 0) stringResource(R.string.chat_unread_label, label, count) else label,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }, onClick = { menu = false; select(key) })
+                        }, leadingIcon = { RadioButton(selected = isCurrent, onClick = null) },
+                            modifier = Modifier.semantics { selected = isCurrent },
+                            onClick = { menu = false; select(key) })
                     }
                     entry(null, stringResource(R.string.chat_current))
                     entry("server", stringResource(R.string.server))

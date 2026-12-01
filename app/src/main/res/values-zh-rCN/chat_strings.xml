@@ -10,4 +10,6 @@
     <string name="chat_close_search">关闭搜索</string>
     <string name="chat_no_matches">没有匹配的消息</string>
     <string name="chat_cannot_send">目前无法向此会话发送消息。</string>
+    <string name="chat_destination">聊天收件范围</string>
+    <string name="chat_destination_status">%1$s，%2$d 条未读</string>
 </resources>
