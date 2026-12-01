@@ -203,7 +203,22 @@ private fun TreeMemberRow(model: ConnectionModel, member: RoomMember, modifier: 
             style = MaterialTheme.typography.bodyMedium)
         if (member.isSelf) Text(stringResource(R.string.you), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary)
-        if (member.awayMessage != null) TreeIcon(R.drawable.ic_tree_away, stringResource(R.string.tree_away), small = true)
+        if (member.awayMessage != null || member.isRecording || member.prioritySpeaker ||
+            member.talkPowerRequest != null || member.talkPowerGranted) Row(
+            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            member.awayMessage?.let { reason ->
+                TreeIcon(R.drawable.ic_tree_away, reason.ifBlank { stringResource(R.string.tree_away) }, small = true)
+            }
+            if (member.isRecording) TreeIcon(R.drawable.ic_voice_record, stringResource(R.string.voice_recording_active),
+                tint = MaterialTheme.colorScheme.error, small = true)
+            if (member.prioritySpeaker) TreeIcon(R.drawable.ic_voice_output, stringResource(R.string.tree_priority_speaker), small = true)
+            if (member.talkPowerRequest != null) {
+                TreeIcon(R.drawable.ic_tree_request, stringResource(R.string.tree_talk_requested), small = true)
+            } else if (member.talkPowerGranted) {
+                TreeIcon(R.drawable.ic_tree_mic, stringResource(R.string.tree_talk_granted), small = true)
+            }
+        }
         val micOff = if (member.isSelf) model.microphoneMuted else member.microphoneMuted || !member.microphoneEnabled
         if (micOff) TreeIcon(R.drawable.ic_tree_mic_off,
             stringResource(R.string.tree_mic_muted), small = true)

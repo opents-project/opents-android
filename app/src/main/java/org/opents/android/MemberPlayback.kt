@@ -140,6 +140,14 @@ internal fun MemberPlayback(
                 val status = buildList {
                     if (speaking) add(stringResource(R.string.speaking))
                     if (member.isRecording) add(stringResource(R.string.voice_recording_active))
+                    if (member.prioritySpeaker) add(stringResource(R.string.tree_priority_speaker))
+                    val request = member.talkPowerRequest
+                    if (request != null) {
+                        add(stringResource(R.string.tree_talk_requested))
+                        if (request.isNotBlank()) add(request)
+                    } else if (member.talkPowerGranted) {
+                        add(stringResource(R.string.tree_talk_granted))
+                    }
                     member.clientPlatform?.let { add(it) }
                     member.opentsVersion?.let { add("OpenTS $it") }
                     member.clientVersion?.let { add(stringResource(R.string.member_client_version, it)) }
