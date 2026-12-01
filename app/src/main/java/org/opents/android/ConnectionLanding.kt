@@ -180,15 +180,16 @@ internal fun ConnectionLanding(
 
 @Composable
 private fun BookmarkList(model: ConnectionModel, edit: (Bookmark) -> Unit) {
-    val expanded = remember { mutableStateMapOf<String, Boolean>() }
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         model.bookmarkLibrary.root.forEach { row ->
             when (row) {
                 is BookmarkRow.Server -> item(row.key) { ConnectBookmark(model, row.bookmark, edit) }
                 is BookmarkRow.Folder -> {
-                    val open = expanded[row.name] ?: true
-                    item(row.key) { BookmarkFolderRow(row.name, open, { expanded[row.name] = !open }) }
+                    val open = row.name !in model.bookmarkLibrary.collapsedFolders
+                    item(row.key) {
+                        BookmarkFolderRow(row.name, open, { model.updateBookmarks { it.toggleFolder(row.name) } })
+                    }
                     if (open) {
                         val members = model.bookmarkLibrary.members(row.name)
                         if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkFolder() }

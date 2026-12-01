@@ -57,4 +57,18 @@ class BookmarkLibraryTest {
         val removed = edited.removeBookmark(duplicate.id)
         assertEquals(removed, removed.save(duplicate, duplicate.id))
     }
+
+    @Test
+    fun folderCollapseFollowsRenameAndDoesNotSurviveDeletion() {
+        val initial = BookmarkLibrary().saveFolder(null, "Testing").save(first, null)
+        val folded = initial.toggleFolder("Testing")
+        assertEquals(setOf("Testing"), folded.collapsedFolders)
+        assertEquals(initial.root, folded.root)
+        assertEquals(initial, folded.toggleFolder("Testing"))
+
+        val renamed = folded.saveFolder("Testing", "Renamed")
+        assertEquals(setOf("Renamed"), renamed.collapsedFolders)
+        assertEquals(renamed, renamed.toggleFolder("Testing"))
+        assertTrue(renamed.removeFolder("Renamed").saveFolder(null, "Renamed").collapsedFolders.isEmpty())
+    }
 }

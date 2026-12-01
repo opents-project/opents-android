@@ -222,6 +222,7 @@ class ConnectionStore private constructor(context: Context) {
                 bookmarks.filter { it.folder.isBlank() }.map { BookmarkRow.Server(it).key } +
                     folders.sorted().map { BookmarkRow.Folder(it).key }
             ),
+            collapsedFolders = strings("bookmarkCollapsedFolders").toSet().intersect(folders.toSet()),
         )
     }
 
@@ -248,6 +249,7 @@ class ConnectionStore private constructor(context: Context) {
             .putString("bookmarks", entries.toString())
             .putString("bookmarkFolders", JSONArray(updated.folders).toString())
             .putString("bookmarkRootOrder", JSONArray(updated.root.map { it.key }).toString())
+            .putString("bookmarkCollapsedFolders", JSONArray(updated.collapsedFolders.sorted()).toString())
             .commit())
         return updated
     }

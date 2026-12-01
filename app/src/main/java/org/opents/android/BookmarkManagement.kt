@@ -33,7 +33,6 @@ internal fun BookmarkManagement(
 ) {
     val library = model.bookmarkLibrary
     val root = library.root
-    val collapsed = rememberSaveable { mutableStateOf(emptyList<String>()) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var folderName by rememberSaveable { mutableStateOf("") }
     var editingFolder by rememberSaveable { mutableStateOf(false) }
@@ -84,10 +83,10 @@ internal fun BookmarkManagement(
                                 ManagedBookmark(row.bookmark, false, edit, order) { removing = row }
                             }
                             is BookmarkRow.Folder -> {
-                                val open = row.name !in collapsed.value
+                                val open = row.name !in library.collapsedFolders
                                 item(row.key) {
                                     BookmarkFolderRow(row.name, open, {
-                                        collapsed.value = if (open) collapsed.value + row.name else collapsed.value - row.name
+                                        model.updateBookmarks { it.toggleFolder(row.name) }
                                     }) {
                                         BookmarkOptions(
                                             R.string.bookmark_folder_options,
