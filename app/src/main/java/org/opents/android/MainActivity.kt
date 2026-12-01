@@ -679,6 +679,7 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
                             it.identityUid == state.identityUid && it.audioGeneration == state.audioGeneration
                     } == true
                 },
+                readQuota = { model.readChannelFileQuota(server, state.identityUid, state.audioGeneration) },
             ) { files = null }
         }
     }

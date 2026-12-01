@@ -6,6 +6,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,8 +39,11 @@ import kotlinx.coroutines.withContext
 import uniffi.opents_core.ChannelFileJob
 import uniffi.opents_core.ChannelFileResult
 import uniffi.opents_core.RemoteChannelFile
+import uniffi.opents_core.ServerFileQuota
+import uniffi.opents_core.ServerPropertiesResponse
 import java.io.File
 import java.util.Locale
+import java.text.NumberFormat
 import kotlin.coroutines.coroutineContext
 
 private data class SavedDownload(val path: String, val version: DownloadVersion)
@@ -59,6 +63,7 @@ fun ChannelFiles(
     channel: ULong,
     createJob: () -> ChannelFileJob?,
     isCurrent: () -> Boolean,
+    readQuota: suspend () -> ServerPropertiesResponse?,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -75,6 +80,11 @@ fun ChannelFiles(
     val fileSaved = stringResource(R.string.channel_file_saved)
     var directory by remember { mutableStateOf("/") }
     var entries by remember { mutableStateOf(emptyList<RemoteChannelFile>()) }
+    var showQuota by remember { mutableStateOf(false) }
+    var quotaRefresh by remember { mutableIntStateOf(0) }
+    var quota by remember { mutableStateOf<ServerFileQuota?>(null) }
+    var quotaError by remember { mutableStateOf<String?>(null) }
+    val missingQuota = stringResource(R.string.channel_file_quota_missing)
     var work by remember { mutableStateOf<Job?>(null) }
     var sharing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Double?>(null) }
@@ -153,6 +163,7 @@ fun ChannelFiles(
                     return@run
                 }
                 result.requireSuccess()
+                if (showQuota) quotaRefresh++
                 list(remote, directory)
             } finally {
                 local.delete()
@@ -247,6 +258,29 @@ fun ChannelFiles(
     }
 
     LaunchedEffect(Unit) { run { list(it, "/") } }
+    LaunchedEffect(showQuota, quotaRefresh) {
+        quota = null
+        quotaError = null
+        if (showQuota) {
+            val response = try {
+                readQuota()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                quotaError = failure.localizedMessage ?: missingQuota
+                return@LaunchedEffect
+            }
+            coroutineContext.ensureActive()
+            if (!isCurrent()) return@LaunchedEffect
+            quota = response?.properties?.fileQuota
+            quotaError = when {
+                response == null -> unavailable
+                response.error != null -> response.error
+                quota == null -> missingQuota
+                else -> null
+            }
+        }
+    }
     LaunchedEffect(remote) {
         val request = remote ?: return@LaunchedEffect
         while (true) {
@@ -278,7 +312,10 @@ fun ChannelFiles(
                             run { list(it, directory.substringBeforeLast('/').ifEmpty { "/" }) }
                         }) { Text(stringResource(R.string.parent)) }
                     }
-                    TextButton(enabled = !busy, onClick = { run { list(it, directory) } }) { Text(stringResource(R.string.refresh)) }
+                    TextButton(enabled = !busy, onClick = {
+                        if (showQuota) quotaRefresh++
+                        run { list(it, directory) }
+                    }) { Text(stringResource(R.string.refresh)) }
                     TextButton(enabled = !busy, onClick = { chooseUpload.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.upload)) }
                 }
                 TextButton(enabled = !busy, onClick = {
@@ -287,6 +324,23 @@ fun ChannelFiles(
                 }) { Text(stringResource(R.string.new_folder)) }
                 if (entries.isEmpty() && !busy && status.isEmpty()) Text(stringResource(R.string.empty_folder))
                 LazyColumn(Modifier.heightIn(max = 315.dp)) {
+                    item {
+                        TextButton(onClick = { showQuota = !showQuota }) {
+                            Text(stringResource(if (showQuota) R.string.channel_file_quota_hide else R.string.channel_file_quota_show))
+                        }
+                        if (showQuota) {
+                            val value = quota
+                            val error = quotaError
+                            when {
+                                error != null -> Text(error)
+                                value != null -> {
+                                    QuotaUsage(R.string.channel_file_quota_downloads, value.downloadedThisMonth, value.downloadLimitMib)
+                                    QuotaUsage(R.string.channel_file_quota_uploads, value.uploadedThisMonth, value.uploadLimitMib)
+                                }
+                                else -> LinearProgressIndicator()
+                            }
+                        }
+                    }
                     items(entries, key = { it.name }) { entry ->
                         Column {
                             TextButton(enabled = !busy, onClick = {
@@ -375,6 +429,19 @@ fun ChannelFiles(
             dismissButton = { TextButton(onClick = { prompt = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+@Composable
+private fun QuotaUsage(label: Int, used: ULong, limitMib: ULong?) {
+    val context = LocalContext.current
+    val usage = Formatter.formatFileSize(context, used.coerceAtMost(Long.MAX_VALUE.toULong()).toLong())
+    val detail = if (limitMib == null) {
+        stringResource(R.string.channel_file_quota_unlimited, usage)
+    } else {
+        val limit = NumberFormat.getIntegerInstance().format(limitMib.toString().toBigInteger())
+        stringResource(R.string.channel_file_quota_limited, usage, limit)
+    }
+    Text(stringResource(label, detail))
 }
 
 private enum class FileOperation(val title: String) {

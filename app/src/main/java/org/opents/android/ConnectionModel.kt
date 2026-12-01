@@ -338,6 +338,19 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         return session?.channelFileJobForGeneration(channel, password, state.audioGeneration)
     }
 
+    internal suspend fun readChannelFileQuota(
+        server: String, identity: String, generation: ULong,
+    ): uniffi.opents_core.ServerPropertiesResponse? {
+        fun isCurrent(): Boolean = snapshot?.let {
+            !it.reconnecting && it.currentChannel != null && it.audioGeneration == generation &&
+                it.serverKey == server && it.identityUid == identity
+        } == true
+        val current = session ?: return null
+        if (!isCurrent()) return null
+        val result = current.readServerProperties(generation)
+        return result.takeIf { session === current && isCurrent() }
+    }
+
     suspend fun offlineMessage(action: uniffi.opents_core.OfflineMessageAction): uniffi.opents_core.OfflineMessageResponse {
         val state = snapshot
         val current = session

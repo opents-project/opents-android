@@ -218,6 +218,13 @@
     <string name="channel_file_connection_unavailable">连接不可用。</string>
     <string name="channel_file_server_upload_quota">服务器传输配额已超限，上传已被拒绝。</string>
     <string name="channel_file_client_upload_quota">你的传输配额已超限，服务器已拒绝上传。</string>
+    <string name="channel_file_quota_show">显示服务器传输配额</string>
+    <string name="channel_file_quota_hide">隐藏服务器传输配额</string>
+    <string name="channel_file_quota_missing">服务器未返回传输配额。</string>
+    <string name="channel_file_quota_downloads">本月下载：%1$s</string>
+    <string name="channel_file_quota_uploads">本月上传：%1$s</string>
+    <string name="channel_file_quota_unlimited">已用 %1$s · 无限制</string>
+    <string name="channel_file_quota_limited">%1$s / %2$s MiB</string>
     <string name="channel_file_saved">文件已保存</string>
     <string name="server_nickname_not_found">找不到该服务器昵称。</string>
     <string name="home_connections">连接</string>

@@ -218,6 +218,13 @@
     <string name="channel_file_connection_unavailable">The connection is unavailable.</string>
     <string name="channel_file_server_upload_quota">The server rejected the upload because its transfer quota was exceeded.</string>
     <string name="channel_file_client_upload_quota">The server rejected the upload because your transfer quota was exceeded.</string>
+    <string name="channel_file_quota_show">Show server transfer quota</string>
+    <string name="channel_file_quota_hide">Hide server transfer quota</string>
+    <string name="channel_file_quota_missing">The server did not return a transfer quota.</string>
+    <string name="channel_file_quota_downloads">This month’s downloads: %1$s</string>
+    <string name="channel_file_quota_uploads">This month’s uploads: %1$s</string>
+    <string name="channel_file_quota_unlimited">%1$s used · Unlimited</string>
+    <string name="channel_file_quota_limited">%1$s of %2$s MiB</string>
     <string name="channel_file_saved">File saved</string>
     <string name="server_nickname_not_found">Server nickname not found.</string>
     <string name="home_connections">Connections</string>
