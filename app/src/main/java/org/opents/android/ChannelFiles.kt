@@ -119,7 +119,7 @@ fun ChannelFiles(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                status = failure.localizedMessage ?: "File operation failed."
+                status = OperationIssue.fromCore(failure.localizedMessage.orEmpty(), R.string.operation_failed).message(context)
             } finally {
                 progress = null
                 remote = null
@@ -275,7 +275,7 @@ fun ChannelFiles(
             quota = response?.properties?.fileQuota
             quotaError = when {
                 response == null -> unavailable
-                response.error != null -> response.error
+                response.error != null -> OperationIssue.fromCore(requireNotNull(response.error), R.string.operation_failed).message(context)
                 quota == null -> missingQuota
                 else -> null
             }
