@@ -182,4 +182,10 @@
     <string name="clear_whisper_history">Clear whisper history</string>
     <string name="choose_avatar">Choose avatar</string>
     <string name="remove_avatar">Remove avatar</string>
+    <string name="voice_recordings">Voice recordings</string>
+    <string name="voice_recording_active">Recording audio</string>
+    <string name="unmute_for_recording">Unmute output before recording.</string>
+    <string name="start_recording">Start recording</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="recording_exported">Recording saved</string>
 </resources>

@@ -39,14 +39,22 @@ class AndroidVoice(
     private var outputEnabled = false
     private var muted = false
     private var recording = false
+    @Volatile private var wavRecording: WavRecording? = null
     private var previousMode: Int? = null
 
     val isRecording get() = recording
+    internal val canRecord get() = outputEnabled && !muted && playbackJob?.isActive == true
 
     fun whisperEvents() = voice.takeWhisperActivity()
     fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
     fun memberQuality(member: uniffi.opents_core.RoomMember) =
         voice.memberConnectionQuality(member.clientId, member.databaseId)
+    internal fun setRecorder(recorder: WavRecording?) {
+        val previous = wavRecording
+        wavRecording = recorder
+        previous?.close()
+    }
+
     fun diagnostics() = voice.diagnostics()
     fun connectionQuality() = voice.connectionQuality()
     fun spatialPosition(memberId: ULong) = voice.speakerSpatialPosition(memberId)
@@ -109,6 +117,7 @@ class AndroidVoice(
             track.play()
             while (kotlin.coroutines.coroutineContext.isActive) {
                 val frame = voice.playbackFrame().toFloatArray()
+                wavRecording?.render(frame)
                 check(track.write(frame, 0, frame.size, AudioTrack.WRITE_BLOCKING) == frame.size) {
                     "Audio output was interrupted."
                 }
@@ -135,6 +144,7 @@ class AndroidVoice(
                 withContext(Dispatchers.IO) {
                     captureCommunicationAudio(reportEcho) {
                         if (gate?.shouldSend(it) != false) {
+                            wavRecording?.capture(it)
                             voice.submitPcm(epoch, it.map { sample -> sample / 32768f })
                         }
                     }
@@ -164,6 +174,7 @@ class AndroidVoice(
     }
 
     fun close() {
+        setRecorder(null)
         stopTalking()
         playback(false, muted)
         // A blocking PCM read or write may still be unwinding on the audio thread.

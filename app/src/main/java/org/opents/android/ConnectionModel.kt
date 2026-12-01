@@ -79,6 +79,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var whispersBlocked by mutableStateOf(false)
         private set
+    var recordingVoice by mutableStateOf(false)
+        private set
+    var recordingPending by mutableStateOf(false)
+        private set
+    private var recordingAttempt = 0
     var outputMuted by mutableStateOf(false)
         private set
     var transmissionMode by mutableStateOf(TransmissionMode.PUSH_TO_TALK)
@@ -302,6 +307,65 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun recordings(): List<java.io.File> = recordingDirectory().listFiles()
+        ?.filter { it.isFile && it.extension == "wav" }?.sortedByDescending { it.lastModified() }.orEmpty()
+
+    private fun recordingDirectory() = java.io.File(getApplication<Application>().filesDir, "recordings")
+
+    fun startRecording() {
+        val current = session ?: return
+        val state = snapshot ?: return
+        val channel = state.currentChannel ?: return
+        if (state.reconnecting || outputMuted || !visible || recordingPending || recordingVoice) return
+        val output = audio?.takeIf { it.canRecord } ?: return
+        val directory = recordingDirectory()
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            error = "Cannot create the recording directory."
+            return
+        }
+        val file = java.io.File(directory, "OpenTS-${System.currentTimeMillis()}.wav")
+        val attempt = ++recordingAttempt
+        recordingPending = true
+        viewModelScope.launch {
+            try {
+                report {
+                    val failure = current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(true),
+                        channel, state.audioGeneration)
+                    if (session !== current || snapshot?.audioGeneration != state.audioGeneration) return@report
+                    if (failure != null) {
+                        error = failure.toString()
+                    } else if (attempt == recordingAttempt && visible && output.canRecord) {
+                        output.setRecorder(WavRecording(file, viewModelScope) { failureMessage ->
+                            viewModelScope.launch {
+                                error = failureMessage
+                                stopRecording()
+                            }
+                        })
+                        recordingVoice = true
+                    } else {
+                        current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false),
+                            channel, state.audioGeneration)
+                    }
+                }
+            } finally {
+                if (session === current) recordingPending = false
+            }
+        }
+    }
+
+    fun stopRecording() {
+        if (!recordingVoice && !recordingPending) return
+        recordingAttempt++
+        if (!recordingVoice) return
+        recordingPending = false
+        audio?.setRecorder(null)
+        recordingVoice = false
+        val channel = snapshot?.currentChannel ?: return
+        command { current, generation ->
+            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false), channel, generation)?.toString()
+        }
+    }
+
     fun requestTalkPower(reason: String?) {
         val channel = snapshot?.currentChannel ?: return
         command { current, generation ->
@@ -459,6 +523,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 while (true) {
                     val state = connected.snapshot()
                     snapshot = visibleSnapshot(lastReady, state)
+                    if ((recordingVoice || recordingPending) && !state.reconnecting &&
+                        lastReady?.currentChannel != state.currentChannel) {
+                        stopRecording()
+                    }
                     if (!state.reconnecting && state.currentChannel != null) lastReady = state
                     if (state.error != null && !state.reconnecting) {
                         error = state.error
@@ -537,6 +605,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         session?.disconnect()
         session?.close()
         session = null
+        recordingPending = false
         snapshot = null
         poke = null
         sharingMicrophone = false
@@ -544,6 +613,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun releaseAudio() {
+        if (recordingVoice || recordingPending) stopRecording()
         audio?.close()
         audio = null
         audioGeneration = null
@@ -600,6 +670,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (!isVisible) {
             stopMicrophoneTest()
             endTalk()
+            stopRecording()
         }
         refreshAudio()
     }
@@ -609,6 +680,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleOutput() {
+        if (!outputMuted) stopRecording()
         outputMuted = !outputMuted
         refreshAudio()
     }

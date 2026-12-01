@@ -182,4 +182,10 @@
     <string name="clear_whisper_history">清除耳语历史</string>
     <string name="choose_avatar">选择头像</string>
     <string name="remove_avatar">移除头像</string>
+    <string name="voice_recordings">语音录音</string>
+    <string name="voice_recording_active">正在录音</string>
+    <string name="unmute_for_recording">录音前请恢复声音输出。</string>
+    <string name="start_recording">开始录音</string>
+    <string name="stop_recording">停止录音</string>
+    <string name="recording_exported">录音已保存</string>
 </resources>

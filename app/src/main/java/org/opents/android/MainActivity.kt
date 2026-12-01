@@ -344,6 +344,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     var showTalkRequest by remember { mutableStateOf(false) }
     var showOfflineMessages by remember { mutableStateOf(false) }
     var showPrivilegeKey by rememberSaveable { mutableStateOf(false) }
+    var showRecordings by rememberSaveable { mutableStateOf(false) }
     var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
@@ -391,6 +392,10 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
         }
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            if (model.recordingVoice) Text(stringResource(R.string.voice_recording_active))
+            if (model.echoCancellation != EchoCancellation.IDLE) {
+                Text(stringResource(model.echoCancellation.label), style = MaterialTheme.typography.labelMedium)
+            }
             if (hasWhisperTargets) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     val targets = (model.whisperChannels.values + model.whisperMembers.values).joinToString()
@@ -466,6 +471,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     if (showOfflineMessages && !state.reconnecting) {
         key(state.audioGeneration) { OfflineMessages(model) { showOfflineMessages = false } }
     }
+    if (showRecordings) RecordingControls(model) { showRecordings = false }
     if (showAudioDiagnostics) AudioDiagnostics(model) { showAudioDiagnostics = false }
     if (showAudioSettings) {
         AlertDialog(
@@ -522,6 +528,9 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                     TextButton(onClick = { model.updateAway(awayReason); showProfile = false }) { Text(stringResource(R.string.set_away)) }
                     TextButton(onClick = { model.updateAway(null); showProfile = false }) { Text(stringResource(R.string.clear_away)) }
                     TextButton(onClick = { showProfile = false; contacts() }) { Text(stringResource(R.string.contacts)) }
+                    TextButton(onClick = { showProfile = false; showRecordings = true }) {
+                        Text(stringResource(R.string.voice_recordings))
+                    }
                     TextButton(onClick = { showProfile = false; showAudioDiagnostics = true }) {
                         Text(stringResource(R.string.voice_diagnostics))
                     }
