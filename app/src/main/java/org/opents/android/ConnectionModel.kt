@@ -1,6 +1,7 @@
 package org.opents.android
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
@@ -14,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.opents_core.ChatLine
 import uniffi.opents_core.ChatScope
@@ -41,6 +44,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var session: Session? = null
     private var audio: AndroidVoice? = null
     private var audioGeneration: ULong? = null
+    private val artworkMutex = Mutex()
+    private val artworkCache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
     private val drafts = androidx.compose.runtime.mutableStateMapOf<String, String>()
     private val sends = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     var login by mutableStateOf(Login())
@@ -54,6 +61,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var poke by mutableStateOf<uniffi.opents_core.ClientPoke?>(null)
         private set
+    var whisperChannels by mutableStateOf(emptyMap<ULong, String>())
+        private set
+    var whisperMembers by mutableStateOf(emptyMap<String, String>())
+        private set
+    private var whisperAccount: String? = null
     var whispers by mutableStateOf(emptyList<WhisperActivity>())
         private set
     var identityUids by mutableStateOf(emptyList<String>())
@@ -78,8 +90,18 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var echoCancellation by mutableStateOf(EchoCancellation.IDLE)
         private set
     private var visible = true
+    private var playbackSelected = true
 
     init { refreshLocalData() }
+
+    fun restoreLastLogin() {
+        viewModelScope.launch {
+            report {
+                val last = withContext(Dispatchers.IO) { store.lastLogin() }
+                if (login == Login()) login = last
+            }
+        }
+    }
 
     fun refreshLocalData() {
         viewModelScope.launch {
@@ -158,6 +180,89 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun artworkKey(icon: UInt): String? = if (icon == 0u) null else snapshot?.serverKey?.let { "$it:icon:$icon" }
+
+    fun avatarKey(member: uniffi.opents_core.RoomMember): String? {
+        val uid = member.uid ?: return null
+        val revision = member.avatarRevision?.takeIf { it.isNotBlank() } ?: return null
+        return snapshot?.serverKey?.let { "$it:avatar:$uid:$revision" }
+    }
+
+    suspend fun icon(icon: UInt): Bitmap? = loadArtwork(artworkKey(icon)) { job, path ->
+        job.downloadServerIcon(icon, path).error
+    }
+
+    suspend fun avatar(member: uniffi.opents_core.RoomMember): Bitmap? {
+        val uid = member.uid ?: return null
+        return loadArtwork(avatarKey(member), member.avatarRevision) { job, path ->
+            job.downloadAvatar(uid, path).error
+        }
+    }
+
+    private suspend fun loadArtwork(
+        key: String?,
+        revision: String? = null,
+        download: suspend (uniffi.opents_core.ChannelFileJob, String) -> String?,
+    ): Bitmap? {
+        if (key == null) return null
+        return artworkMutex.withLock {
+            artworkCache.get(key)?.let { return@withLock it }
+            val job = channelFiles(0uL, "") ?: return@withLock null
+            val directory = getApplication<Application>().cacheDir
+            val target = kotlin.io.path.createTempDirectory(directory.toPath(), "art-").toFile()
+            val file = java.io.File(target, "image")
+            try {
+                if (download(job, file.path) != null) return@withLock null
+                val bitmap = withContext(Dispatchers.IO) {
+                    if (revision != null) require(artworkRevision(file).equals(revision, ignoreCase = true))
+                    fileArtwork(file, 192)
+                }
+                artworkCache.put(key, bitmap)
+                bitmap
+            } catch (failure: CancellationException) {
+                job.cancel()
+                throw failure
+            } catch (_: Exception) {
+                null
+            } finally {
+                target.deleteRecursively()
+                job.close()
+            }
+        }
+    }
+
+    fun changeAvatar(source: Uri?) {
+        val current = session ?: return
+        val state = snapshot ?: return
+        val job = channelFiles(0uL, "") ?: return
+        viewModelScope.launch {
+            report {
+                val app = getApplication<Application>()
+                val prepared = java.io.File.createTempFile("avatar-", ".png", app.cacheDir)
+                try {
+                    val revision = if (source != null) {
+                        val hash = withContext(Dispatchers.IO) {
+                            val image = decodeArtwork({ app.contentResolver.openInputStream(source) }, 192)
+                            prepared.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                            artworkRevision(prepared)
+                        }
+                        job.uploadAvatar(prepared.path).error?.let { throw java.io.IOException(it) }
+                        hash
+                    } else {
+                        job.removeAvatar().error?.let { throw java.io.IOException(it) }
+                        ""
+                    }
+                    if (session === current && snapshot?.audioGeneration == state.audioGeneration) {
+                        current.setAvatarRevision(revision, state.audioGeneration)?.let { error = it.toString() }
+                    }
+                } finally {
+                    prepared.delete()
+                    job.close()
+                }
+            }
+        }
+    }
+
     fun channelFiles(channel: ULong, password: String): uniffi.opents_core.ChannelFileJob? {
         val state = snapshot ?: return null
         if (state.reconnecting || state.currentChannel == null) return null
@@ -173,6 +278,52 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val result = current.offlineMessage(action, state.audioGeneration)
         return if (session === current && snapshot?.audioGeneration == state.audioGeneration) result
         else uniffi.opents_core.OfflineMessageResponse.Failed("Connection changed.")
+    }
+
+    suspend fun listTemporaryPasswords(): uniffi.opents_core.TemporaryServerPasswordResponse {
+        val current = session ?: return uniffi.opents_core.TemporaryServerPasswordResponse(emptyList(), "Connection unavailable.")
+        val state = snapshot ?: return uniffi.opents_core.TemporaryServerPasswordResponse(emptyList(), "Connection unavailable.")
+        return current.listTemporaryServerPasswords(state.audioGeneration)
+    }
+
+    suspend fun changeTemporaryPassword(
+        password: String,
+        description: String = "",
+        seconds: UInt? = null,
+        channel: ULong = 0uL,
+        channelPassword: String = "",
+    ): String? {
+        val current = session ?: return "Connection unavailable."
+        val state = snapshot ?: return "Connection unavailable."
+        if (state.reconnecting) return "Connection unavailable."
+        return if (seconds == null) current.revokeTemporaryServerPassword(password, state.audioGeneration)
+        else current.createTemporaryServerPassword(
+            password, description, seconds, channel, channelPassword, state.audioGeneration,
+        )
+    }
+
+    fun requestTalkPower(reason: String?) {
+        val channel = snapshot?.currentChannel ?: return
+        command { current, generation ->
+            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Request(reason), channel, generation)?.toString()
+        }
+    }
+
+    fun changeMemberTalkPower(member: uniffi.opents_core.RoomMember, priority: Boolean, enabled: Boolean) {
+        val uid = member.uid ?: return
+        val channel = snapshot?.currentChannel ?: return
+        val change = if (priority) {
+            uniffi.opents_core.TalkPowerChange.PrioritySpeaker(member.clientId, member.databaseId, uid, enabled)
+        } else {
+            uniffi.opents_core.TalkPowerChange.Member(member.clientId, member.databaseId, uid, enabled)
+        }
+        command { current, generation -> current.changeTalkPower(change, channel, generation)?.toString() }
+    }
+
+    fun submitComplaint(member: uniffi.opents_core.RoomMember, reason: String) {
+        command { current, generation ->
+            current.complainAboutMember(member.clientId, member.databaseId, reason, generation)
+        }
     }
 
     fun setSubscription(room: uniffi.opents_core.Room, subtree: Boolean) {
@@ -283,10 +434,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val attempt = ++connectionAttempt
         active = true
         error = null
+        artworkCache.evictAll()
         messages = emptyList()
         drafts.clear()
         sends.clear()
         whispers = emptyList()
+        whisperAccount = null
+        whisperChannels = emptyMap()
+        whisperMembers = emptyMap()
         polling = viewModelScope.launch {
             try {
                 testCapture?.join()
@@ -300,9 +455,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 connected.setIncomingWhispersBlocked(whispersBlocked)
                 val initialDeadline = SystemClock.elapsedRealtime() + 35_000
                 var established = false
+                var lastReady: Snapshot? = null
                 while (true) {
                     val state = connected.snapshot()
-                    snapshot = state
+                    snapshot = visibleSnapshot(lastReady, state)
+                    if (!state.reconnecting && state.currentChannel != null) lastReady = state
                     if (state.error != null && !state.reconnecting) {
                         error = state.error
                         break
@@ -315,6 +472,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     if (state.reconnecting || state.currentChannel == null) {
                         releaseAudio()
                     } else if (audioGeneration != state.audioGeneration) {
+                        if (!established) store.rememberLogin(request)
+                        val account = state.serverKey?.let { "$it:${state.identityUid}" }
+                        if (account != null && account != whisperAccount) {
+                            whisperAccount = account
+                            whispers = runCatching { store.whisperHistory(account) }.getOrDefault(emptyList())
+                        }
                         established = true
                         releaseAudio()
                         val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
@@ -335,7 +498,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     )
                     sharingMicrophone = audio?.isRecording == true
                     val events = audio?.whisperEvents().orEmpty()
-                    if (events.isNotEmpty()) whispers = (whispers + events).takeLast(100)
+                    if (events.isNotEmpty()) {
+                        val account = whisperAccount
+                        whispers = if (account == null) (whispers + events).takeLast(100)
+                            else store.appendWhisperHistory(account, events)
+                    }
                     if (!visible) {
                         incoming.lastOrNull { !it.outgoing }?.let { line ->
                             alerts.post(NotificationKind.CHAT, state.server, "${line.sender}: ${line.text}")
@@ -427,8 +594,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         testCapture?.cancel()
     }
 
-    fun setVisible(isVisible: Boolean) {
+    fun setVisible(isVisible: Boolean, keepPlayback: Boolean = isVisible) {
         visible = isVisible
+        playbackSelected = keepPlayback
         if (!isVisible) {
             stopMicrophoneTest()
             endTalk()
@@ -437,7 +605,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun refreshAudio() {
-        audio?.playback(visible, outputMuted)
+        audio?.playback(playbackSelected, outputMuted)
     }
 
     fun toggleOutput() {
@@ -457,11 +625,38 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun beginTalk(channel: ULong? = null, memberUid: String? = null) {
+    fun toggleWhisperTarget(channel: ULong?, memberUid: String?, name: String) {
+        endTalk()
+        if (channel != null) {
+            whisperChannels = if (channel in whisperChannels) whisperChannels - channel
+                else whisperChannels + (channel to name)
+        }
+        if (memberUid != null) {
+            whisperMembers = if (memberUid in whisperMembers) whisperMembers - memberUid
+                else whisperMembers + (memberUid to name)
+        }
+    }
+
+    fun clearWhisperHistory() {
+        whispers = emptyList()
+        whisperAccount?.let { store.saveWhisperHistory(it, emptyList()) }
+    }
+
+    fun clearWhisperTargets() {
+        endTalk()
+        whisperChannels = emptyMap()
+        whisperMembers = emptyMap()
+    }
+
+    fun beginTalk(whisper: Boolean = false) {
         if (!visible || snapshot?.reconnecting != false || snapshot?.currentChannel == null) return
-        val useGate = channel == null && memberUid == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
+        val targets = if (whisper && (whisperChannels.isNotEmpty() || whisperMembers.isNotEmpty())) {
+            uniffi.opents_core.WhisperTargets(whisperChannels.keys.toList(), whisperMembers.keys.toList())
+        } else null
+        if (whisper && targets == null) return
+        val useGate = targets == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
         val gate = if (useGate) VoiceActivity(voiceThreshold) else null
-        sharingMicrophone = audio?.talk(channel, memberUid, gate) == true
+        sharingMicrophone = audio?.talk(targets, gate) == true
     }
 
     fun endTalk() {
@@ -534,3 +729,8 @@ internal fun ChatScope.draftKey(): String = when (this) {
     is ChatScope.Channel -> "channel:$id"
     is ChatScope.Direct -> "direct:$uid"
 }
+
+internal fun visibleSnapshot(lastReady: Snapshot?, current: Snapshot): Snapshot =
+    if (current.reconnecting && lastReady != null) {
+        lastReady.copy(reconnecting = true, audioGeneration = current.audioGeneration, error = current.error)
+    } else current

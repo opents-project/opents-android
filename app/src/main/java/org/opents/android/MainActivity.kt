@@ -4,6 +4,7 @@ import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,7 +47,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) intent.dataString?.let(hub::receiveInvite)
         enableEdgeToEdge()
-        setContent { MaterialTheme { OpenTS(hub) } }
+        setContent {
+            val dark = isSystemInDarkTheme()
+            val colors = when {
+                Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(this)
+                Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(this)
+                dark -> darkColorScheme()
+                else -> lightColorScheme()
+            }
+            MaterialTheme(colorScheme = colors) { OpenTS(hub) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -72,6 +83,21 @@ private fun OpenTS(hub: ConnectionHub) {
     val model = selected.model
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val updates: UpdateModel = viewModel()
+    val app = LocalContext.current.applicationContext
+    LaunchedEffect(hub, app) {
+        val service = Intent(app, VoiceSessionService::class.java)
+        snapshotFlow { hub.tabs.any { it.model.active } }.collect { connected ->
+            if (connected) {
+                try {
+                    app.startForegroundService(service)
+                } catch (failure: IllegalStateException) {
+                    android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
+                }
+            } else {
+                app.stopService(service)
+            }
+        }
+    }
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember(selected.id) { SnackbarHostState() }
@@ -300,9 +326,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var whisperChannel by rememberSaveable { mutableStateOf<String?>(null) }
-    var whisperUid by rememberSaveable { mutableStateOf<String?>(null) }
-    var whisperName by rememberSaveable { mutableStateOf<String?>(null) }
+    val hasWhisperTargets = model.whisperChannels.isNotEmpty() || model.whisperMembers.isNotEmpty()
     var directUid by rememberSaveable { mutableStateOf<String?>(null) }
     var directName by rememberSaveable { mutableStateOf("") }
     val direct = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
@@ -315,6 +339,9 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
     var playbackMember by remember { mutableStateOf<uniffi.opents_core.RoomMember?>(null) }
     val context = LocalContext.current
     var showNotificationSettings by rememberSaveable { mutableStateOf(false) }
+    var confirmClearWhispers by remember { mutableStateOf(false) }
+    var showTemporaryPasswords by remember { mutableStateOf(false) }
+    var showTalkRequest by remember { mutableStateOf(false) }
     var showOfflineMessages by remember { mutableStateOf(false) }
     var showPrivilegeKey by rememberSaveable { mutableStateOf(false) }
     var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
@@ -338,13 +365,18 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                     TextButton(enabled = !state.reconnecting, onClick = {
                         channelEdit = ChannelEditorTarget(null, ChannelEditorAction.CREATE)
                     }) { Text(stringResource(R.string.create_channel)) }
-                    Channels(state) { selected = it.id.toString() }
+                    Channels(model, state) { selected = it.id.toString() }
                 }
                 1 -> Chat(model, state, direct, directUid, directName)
                 2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
                     item {
                         TextButton(onClick = model::toggleWhispersBlocked) {
                             Text(if (model.whispersBlocked) stringResource(R.string.allow_whispers) else stringResource(R.string.block_whispers))
+                        }
+                    }
+                    if (model.whispers.isNotEmpty()) item {
+                        TextButton(onClick = { confirmClearWhispers = true }) {
+                            Text(stringResource(R.string.clear_whisper_history))
                         }
                     }
                     if (model.whispers.isEmpty()) item { Text(stringResource(R.string.no_whispers)) }
@@ -359,27 +391,21 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
         }
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            whisperName?.let {
-                Row {
-                    Text("Whisper to $it", Modifier.weight(1f))
-                    TextButton(onClick = {
-                        model.endTalk()
-                        whisperChannel = null
-                        whisperUid = null
-                        whisperName = null
-                    }) { Text(stringResource(R.string.clear)) }
+            if (hasWhisperTargets) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    val targets = (model.whisperChannels.values + model.whisperMembers.values).joinToString()
+                    Text(stringResource(R.string.whisper_targets, targets), Modifier.weight(1f),
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    TextButton(onClick = model::clearWhisperTargets) { Text(stringResource(R.string.clear)) }
                 }
-            }
-            if (model.echoCancellation != EchoCancellation.IDLE) {
-                Text(stringResource(model.echoCancellation.label), style = MaterialTheme.typography.labelMedium)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { showProfile = true }, enabled = !state.reconnecting) { Text(stringResource(R.string.status)) }
                 OutlinedButton(onClick = model::toggleOutput) {
                     Text(if (model.outputMuted) stringResource(R.string.unmute_output) else stringResource(R.string.mute_output))
                 }
-                if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK || whisperName != null) {
-                    PushToTalk(model, whisperChannel?.toULongOrNull(), whisperUid)
+                if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK || hasWhisperTargets) {
+                    PushToTalk(model, hasWhisperTargets)
                 } else {
                     val available = !state.reconnecting && state.rooms.any {
                         it.id == state.currentChannel && it.audioSupported
@@ -397,6 +423,44 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
         val latest = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
             .firstOrNull { it.clientId == selectedMember.clientId && it.uid == selectedMember.uid }
         if (latest != null) MemberPlayback(model, latest) { playbackMember = null }
+    }
+    if (confirmClearWhispers) AlertDialog(
+        onDismissRequest = { confirmClearWhispers = false },
+        title = { Text(stringResource(R.string.clear_whisper_history)) },
+        confirmButton = {
+            TextButton(onClick = {
+                model.clearWhisperHistory()
+                confirmClearWhispers = false
+            }) { Text(stringResource(R.string.clear)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmClearWhispers = false }) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+    if (showTemporaryPasswords && !state.reconnecting) {
+        key(state.audioGeneration) {
+            TemporaryPasswords(model, state.currentChannel) { showTemporaryPasswords = false }
+        }
+    }
+    if (showTalkRequest) {
+        var reason by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showTalkRequest = false },
+            title = { Text(stringResource(R.string.talk_power)) },
+            text = { Field(stringResource(R.string.reason), reason) { reason = it } },
+            confirmButton = {
+                TextButton(enabled = reason.isNotBlank() && !state.reconnecting, onClick = {
+                    model.requestTalkPower(reason)
+                    showTalkRequest = false
+                }) { Text(stringResource(R.string.request_talk_power)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !state.reconnecting, onClick = {
+                    model.requestTalkPower(null)
+                    showTalkRequest = false
+                }) { Text(stringResource(R.string.cancel_talk_power_request)) }
+            },
+        )
     }
     if (showNotificationSettings) NotificationSettings { showNotificationSettings = false }
     if (showOfflineMessages && !state.reconnecting) {
@@ -465,6 +529,12 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                     TextButton(onClick = { showProfile = false; showNotificationSettings = true }) {
                         Text(stringResource(R.string.notifications))
                     }
+                    TextButton(onClick = { showProfile = false; showTemporaryPasswords = true }) {
+                        Text(stringResource(R.string.temporary_passwords))
+                    }
+                    TextButton(onClick = { showProfile = false; showTalkRequest = true }) {
+                        Text(stringResource(R.string.talk_power))
+                    }
                     TextButton(onClick = { showProfile = false; showOfflineMessages = true }) {
                         Text(stringResource(R.string.offline_messages))
                     }
@@ -489,13 +559,7 @@ private fun Connected(model: ConnectionModel, contacts: () -> Unit) {
                 files = room to password
                 selected = null
             },
-            whisper = { channel, uid, name ->
-                model.endTalk()
-                whisperChannel = channel?.toString()
-                whisperUid = uid
-                whisperName = name
-                selected = null
-            },
+            whisper = model::toggleWhisperTarget,
             chat = { _, uid, name ->
                 directUid = uid
                 directName = name
@@ -527,7 +591,7 @@ private fun orderedRooms(rooms: List<Room>): List<Pair<Room, Int>> = buildList {
 }
 
 @Composable
-private fun Channels(state: Snapshot, select: (Room) -> Unit) {
+private fun Channels(model: ConnectionModel, state: Snapshot, select: (Room) -> Unit) {
     val rooms = remember(state.rooms) { orderedRooms(state.rooms) }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val currentIndex = rooms.indexOfFirst { it.first.id == state.currentChannel }
@@ -539,6 +603,11 @@ private fun Channels(state: Snapshot, select: (Room) -> Unit) {
             val current = state.currentChannel == room.id
             TextButton(onClick = { select(room) },
                 modifier = Modifier.fillMaxWidth().padding(start = (depth.coerceAtMost(8) * 14).dp)) {
+                if (room.iconId != 0u) {
+                    Box(Modifier.padding(end = 8.dp)) {
+                        ServerArtwork(model.artworkKey(room.iconId), 18.dp, null) { model.icon(room.iconId) }
+                    }
+                }
                 Text(room.name, Modifier.weight(1f))
                 Text(if (room.subscribed) room.members.size.toString() else "—")
                 if (current) Text("  Joined")
@@ -603,7 +672,8 @@ private fun ChannelDialog(
                     if (uid != null && !member.isSelf) {
                         FlowRow {
                             TextButton(onClick = { chat(member.clientId, uid, member.name) }) { Text(stringResource(R.string.chat)) }
-                            TextButton(enabled = online, onClick = { whisper(null, uid, member.name) }) { Text(stringResource(R.string.whisper)) }
+                            TextButton(enabled = online, onClick = { whisper(null, uid, member.name) }) { Text(stringResource(if (uid in model.whisperMembers) R.string.remove_whisper_target else R.string.whisper))
+                            }
                             TextButton(enabled = online, onClick = { pokeMessage = ""; pokeTarget = member }) { Text(stringResource(R.string.poke)) }
                             TextButton(onClick = { model.toggleFriend(uid, member.name) }) {
                                 Text(if (uid in model.friends) stringResource(R.string.remove_contact) else stringResource(R.string.add_contact))
@@ -629,7 +699,8 @@ private fun ChannelDialog(
                     }
                 }
                 if (room.passwordRequired) Field(stringResource(R.string.channel_password), password, secret = true) { password = it }
-                TextButton(enabled = online, onClick = { whisper(room.id, null, room.name) }) { Text(stringResource(R.string.whisper_to_channel)) }
+                TextButton(enabled = online, onClick = { whisper(room.id, null, room.name) }) { Text(stringResource(if (room.id in model.whisperChannels) R.string.remove_whisper_target else R.string.whisper_to_channel))
+                }
                 share?.let {
                     TextButton(onClick = it) { Text(stringResource(R.string.share_invite)) }
                 }
@@ -741,7 +812,7 @@ private fun ToggleMicrophone(model: ConnectionModel, available: Boolean) {
 }
 
 @Composable
-private fun PushToTalk(model: ConnectionModel, channel: ULong?, uid: String?) {
+private fun PushToTalk(model: ConnectionModel, whisper: Boolean) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val snapshot = model.snapshot
@@ -753,13 +824,13 @@ private fun PushToTalk(model: ConnectionModel, channel: ULong?, uid: String?) {
     Surface(
         shape = shape,
         color = if (model.sharingMicrophone) color.primary else color.primaryContainer,
-        modifier = Modifier.border(1.dp, color.outline, shape).pointerInput(allowed, channel, uid) {
+        modifier = Modifier.border(1.dp, color.outline, shape).pointerInput(allowed, whisper, model.whisperChannels, model.whisperMembers) {
             if (!allowed) return@pointerInput
             detectTapGestures(onPress = {
                 if (!hasPermission()) {
                     permission.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
-                    model.beginTalk(channel, uid)
+                    model.beginTalk(whisper)
                     try {
                         tryAwaitRelease()
                     } finally {
@@ -772,7 +843,7 @@ private fun PushToTalk(model: ConnectionModel, channel: ULong?, uid: String?) {
                 if (!allowed) false
                 else {
                     if (model.sharingMicrophone) model.endTalk()
-                    else if (hasPermission()) model.beginTalk(channel, uid)
+                    else if (hasPermission()) model.beginTalk(whisper)
                     else permission.launch(Manifest.permission.RECORD_AUDIO)
                     true
                 }
@@ -782,6 +853,7 @@ private fun PushToTalk(model: ConnectionModel, channel: ULong?, uid: String?) {
         Text(when {
             model.sharingMicrophone -> stringResource(R.string.talking)
             current?.audioSupported == false -> stringResource(R.string.unsupported_codec)
+            whisper -> stringResource(R.string.hold_to_whisper)
             else -> stringResource(R.string.hold_to_talk)
         }, Modifier.padding(12.dp))
     }

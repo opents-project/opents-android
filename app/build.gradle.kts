@@ -1,3 +1,6 @@
+import java.net.URI
+
+
 plugins {
     id("com.android.application") version "8.10.1"
     id("org.jetbrains.kotlin.android") version "2.1.21"
@@ -18,7 +21,11 @@ android {
         versionName = providers.gradleProperty("opents.versionName").orElse("0.1.0").get()
             .also { require(Regex("[0-9A-Za-z][0-9A-Za-z.+-]*").matches(it)) }
         val updateFeed = providers.gradleProperty("opents.updateFeed").orElse("").get()
-        require(updateFeed.isEmpty() || Regex("https://[A-Za-z0-9._/\\-]+").matches(updateFeed))
+        if (updateFeed.isNotEmpty()) {
+            val endpoint = URI(updateFeed)
+            require(endpoint.scheme == "https" && endpoint.host != null && endpoint.userInfo == null &&
+                endpoint.fragment == null && !updateFeed.contains('"') && !updateFeed.contains('\\'))
+        }
         buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
     }
     buildFeatures { compose = true; buildConfig = true }

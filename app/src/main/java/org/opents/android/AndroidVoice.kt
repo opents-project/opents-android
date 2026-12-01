@@ -119,12 +119,9 @@ class AndroidVoice(
     }
 
     @SuppressLint("MissingPermission")
-    internal fun talk(channel: ULong?, memberUid: String?, gate: VoiceActivity?): Boolean {
+    internal fun talk(targets: WhisperTargets?, gate: VoiceActivity?): Boolean {
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
-        val targets = if (channel != null || memberUid != null) {
-            WhisperTargets(listOfNotNull(channel), listOfNotNull(memberUid))
-        } else null
         recording = true
         updateDevices()
         if (!voice.setWhisperTargets(targets) && targets != null) {

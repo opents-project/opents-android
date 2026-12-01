@@ -1,6 +1,7 @@
 package org.opents.android
 
 import android.app.Application
+import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,6 +25,8 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         private set
     val selected get() = tabs.first { it.id == selectedId }
 
+    init { selected.model.restoreLastLogin() }
+
     fun add() {
         val tab = create()
         tabs = tabs + tab
@@ -36,7 +39,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         selected.model.setVisible(false)
         selectedId = tab.id
         tab.model.refreshLocalData()
-        tab.model.setVisible(visible)
+        tab.model.setVisible(visible, keepPlayback = true)
     }
 
     fun closeSelected() {
@@ -51,7 +54,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
 
     fun setVisible(isVisible: Boolean) {
         visible = isVisible
-        selected.model.setVisible(visible)
+        selected.model.setVisible(visible, keepPlayback = true)
     }
 
     fun receiveInvite(link: String) {
@@ -68,5 +71,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         tabs.forEach { it.store.clear() }
+        val app = getApplication<Application>()
+        app.stopService(Intent(app, VoiceSessionService::class.java))
     }
 }
