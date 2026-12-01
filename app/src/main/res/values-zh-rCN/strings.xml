@@ -160,6 +160,13 @@
     <string name="audio_recovered">恢复帧 %1$d</string>
     <string name="audio_ping">延迟 %1$d ms</string>
     <string name="share_diagnostics">分享诊断</string>
+    <string name="client_diagnostics">客户端诊断日志</string>
+    <string name="share_client_diagnostics">分享客户端诊断日志</string>
+    <string name="confirm_clear_client_diagnostics">清空客户端诊断日志？</string>
+    <string name="no_client_diagnostic_events">暂无诊断事件</string>
+    <string name="diagnostics_reconnected">已重新连接</string>
+    <string name="diagnostics_cancelled">已取消连接</string>
+    <string name="diagnostics_connection_failed">连接失败</string>
     <string name="voice_session">OpenTS 语音会话</string>
     <string name="voice_session_active">点按返回 TeamSpeak 会话。</string>
     <string name="whisper_targets">向 %1$s 耳语</string>

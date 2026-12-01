@@ -40,6 +40,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var privilegeKey by mutableStateOf("")
         private set
     private val store by lazy { ConnectionStore.shared(application) }
+    internal val clientDiagnostics by lazy { (application as OpenTsApplication).clientDiagnostics }
     private val capturePreferences = CapturePreferences(application)
     private val cues = ChannelCueTracker()
     private val sounds by lazy { ChannelSounds.get(application) }
@@ -65,6 +66,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var microphoneLevel by mutableStateOf(0f)
         private set
     private var connectionAttempt = 0
+    private var connectionDiagnostic: ConnectionDiagnosticAttempt? = null
     private var session: Session? = null
     private var audio by mutableStateOf<AndroidVoice?>(null)
     private var audioGeneration: ULong? = null
@@ -626,6 +628,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (entered.address.trim().startsWith("ts3server://", true) || entered.address.trim().startsWith("tsserver://", true)) {
             val parsed = parseServerInvite(entered.address)
             if (parsed == null) {
+                clientDiagnostics.begin().fail()
                 showConnectionForm = false
                 attemptedConnection = ConnectionAttempt(entered, "")
                 connectionFailure = ConnectionFailure.INVALID_INVITE
@@ -649,6 +652,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         attemptedConnection = request
         connectionFailure = null
         val attempt = ++connectionAttempt
+        val diagnostic = clientDiagnostics.begin()
+        connectionDiagnostic = diagnostic
         active = true
         error = null
         artworkCache.evictAll()
@@ -664,11 +669,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 } catch (failure: CancellationException) {
                     throw failure
                 } catch (_: Exception) {
+                    diagnostic.identityUnavailable()
                     connectionFailure = ConnectionFailure.IDENTITY_UNAVAILABLE
                     return@launch
                 }
                 val address = connection.address.trim()
                 if (isMissingServerNickname(address)) {
+                    diagnostic.fail()
                     connectionFailure = ConnectionFailure.NICKNAME_NOT_FOUND
                     return@launch
                 }
@@ -711,15 +718,18 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     if (!state.reconnecting && state.currentChannel != null) lastReady = state
                     val coreError = state.error
                     if (coreError != null && !state.reconnecting) {
+                        diagnostic.fail()
                         if (established) error = coreError
                         else connectionFailure = ConnectionFailure.fromCore(coreError)
                         break
                     }
                     if (!established && state.currentChannel == null &&
                         SystemClock.elapsedRealtime() >= initialDeadline) {
+                        diagnostic.fail()
                         connectionFailure = ConnectionFailure.TIMEOUT
                         break
                     }
+                    diagnostic.observe(state.reconnecting, state.currentChannel != null, state.audioGeneration)
                     if (state.reconnecting || state.currentChannel == null) {
                         if (state.reconnecting) cancelCalibration()
                         releaseAudio()
@@ -779,13 +789,18 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     delay(160)
                 }
             } catch (failure: CancellationException) {
+                diagnostic.disconnect()
                 throw failure
             } catch (failure: Exception) {
+                diagnostic.fail()
                 if (established) error = failure.localizedMessage ?:
                     getApplication<Application>().getString(R.string.connection_session_error)
                 else connectionFailure = ConnectionFailure.fromCore(failure.localizedMessage.orEmpty())
             } finally {
-                if (attempt == connectionAttempt) release()
+                if (attempt == connectionAttempt) {
+                    connectionDiagnostic = null
+                    release()
+                }
             }
         }
     }
@@ -793,6 +808,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun dismissPoke() { poke = null }
 
     fun disconnect() {
+        connectionDiagnostic?.disconnect()
+        connectionDiagnostic = null
         connectionAttempt++
         polling?.cancel()
         release()

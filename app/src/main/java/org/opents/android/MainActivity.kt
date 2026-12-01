@@ -131,6 +131,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
+    var showClientDiagnostics by rememberSaveable { mutableStateOf(false) }
     var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
     var currentServerBookmark by remember(selected.id, model.active) { mutableStateOf<Bookmark?>(null) }
     val snackbar = remember(selected.id) { SnackbarHostState() }
@@ -186,6 +187,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                     onClick = { open = false; currentServerBookmark = model.currentConnectionBookmark() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.manage_bookmarks)) },
                                     onClick = { open = false; manageConnectedBookmarks = true })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.client_diagnostics)) },
+                                    onClick = { open = false; showClientDiagnostics = true })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.new_connection)) },
                                     onClick = { open = false; hub.add() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
@@ -201,7 +204,12 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     ) { padding ->
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
-                if (model.active) Connected(model, split, tabs, requestedPanel, { requestedPanel = null }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split)
+                if (model.active) {
+                    Connected(model, split, tabs, requestedPanel, { requestedPanel = null }) { showContacts = true }
+                } else Connections(
+                    model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split,
+                    diagnostics = { showClientDiagnostics = true },
+                )
             }
         }
     }
@@ -216,6 +224,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
+    if (showClientDiagnostics) ClientDiagnosticsScreen(model.clientDiagnostics) { showClientDiagnostics = false }
     model.poke?.let { poke ->
         AlertDialog(
             onDismissRequest = model::dismissPoke,
@@ -227,7 +236,15 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
 }
 
 @Composable
-private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: () -> Unit, newTab: () -> Unit, tabs: @Composable () -> Unit, split: ConnectionSplit?) {
+private fun Connections(
+    model: ConnectionModel,
+    contacts: () -> Unit,
+    updates: () -> Unit,
+    newTab: () -> Unit,
+    tabs: @Composable () -> Unit,
+    split: ConnectionSplit?,
+    diagnostics: () -> Unit,
+) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
     var bookmarkId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -275,6 +292,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             R.string.test_microphone to { showMicrophone = true },
             R.string.channel_sounds to { showSounds = true }, R.string.notifications to { showNotifications = true },
             R.string.updates to updates,
+            R.string.client_diagnostics to diagnostics,
         ),
         edit = editBookmark,
     ) {

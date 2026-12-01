@@ -160,6 +160,13 @@
     <string name="audio_recovered">Recovered frames %1$d</string>
     <string name="audio_ping">Ping %1$d ms</string>
     <string name="share_diagnostics">Share diagnostics</string>
+    <string name="client_diagnostics">Client diagnostics</string>
+    <string name="share_client_diagnostics">Share client diagnostics</string>
+    <string name="confirm_clear_client_diagnostics">Clear client diagnostics?</string>
+    <string name="no_client_diagnostic_events">No diagnostic events</string>
+    <string name="diagnostics_reconnected">Reconnected</string>
+    <string name="diagnostics_cancelled">Connection cancelled</string>
+    <string name="diagnostics_connection_failed">Connection failed</string>
     <string name="voice_session">OpenTS voice session</string>
     <string name="voice_session_active">Tap to return to the TeamSpeak session.</string>
     <string name="whisper_targets">Whisper to %1$s</string>
