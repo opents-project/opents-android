@@ -101,6 +101,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var identityUids by mutableStateOf(emptyList<String>())
         private set
+    var defaultIdentityUid by mutableStateOf<String?>(null)
+        private set
     var identityAliases by mutableStateOf(emptyMap<String, String>())
         private set
     var error by mutableStateOf<String?>(null)
@@ -167,10 +169,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun refreshIdentities() {
-        val (entries, aliases) = withContext(Dispatchers.IO) {
-            store.identityUids() to store.identityAliases()
+        val (entries, defaultUid, aliases) = withContext(Dispatchers.IO) {
+            val defaultUid = store.defaultIdentityUid()
+            Triple(store.identityUids(), defaultUid, store.identityAliases(defaultUid))
         }
         identityUids = entries
+        defaultIdentityUid = defaultUid
         identityAliases = aliases
     }
 

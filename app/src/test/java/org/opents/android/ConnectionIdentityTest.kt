@@ -1,5 +1,7 @@
 package org.opents.android
 
+import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,6 +47,34 @@ class ConnectionIdentityTest {
                     credentialUid = { "identity-B" },
                 )
             }
+        }
+    }
+
+    @Test
+    fun migrationPinsOnlyUnmarkedLegacyBookmarksAndKeepsOtherFields() {
+        val legacy = JSONObject().put("channelPassword", "encrypted fixture")
+        val dynamicDefault = JSONObject().put("identityUid", JSONObject.NULL)
+        val explicit = JSONObject().put("identityUid", "explicit")
+        val entries = JSONArray().put(legacy).put(dynamicDefault).put(explicit)
+        migrateBookmarkIdentityBindings(entries, "old-active")
+        migrateBookmarkIdentityBindings(entries, "later-active")
+        assertEquals("old-active", legacy.bookmarkIdentityUid())
+        assertEquals("encrypted fixture", legacy.getString("channelPassword"))
+        assertNull(dynamicDefault.bookmarkIdentityUid())
+        assertEquals("explicit", explicit.bookmarkIdentityUid())
+    }
+
+    @Test
+    fun migrationHandlesNoLegacySelectionAndEmptyEntriesAndRejectsMalformedEntries() {
+        val legacy = JSONObject()
+        migrateBookmarkIdentityBindings(JSONArray().put(legacy), "")
+        assertEquals(JSONObject.NULL, legacy.get("identityUid"))
+
+        val empty = JSONArray()
+        migrateBookmarkIdentityBindings(empty, "old-active")
+        assertEquals(0, empty.length())
+        assertThrows(JSONException::class.java) {
+            migrateBookmarkIdentityBindings(JSONArray().put("bad entry"), "old-active")
         }
     }
 

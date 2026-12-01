@@ -319,7 +319,10 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             text = {
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                     IdentityPicker(model)
-                    val uid = model.login.identityUid?.takeIf { it in model.identityUids }
+                    val selected = model.login.identityUid
+                    val uid = (selected ?: model.defaultIdentityUid)?.takeIf {
+                        it == model.defaultIdentityUid || it in model.identityUids
+                    }
                     if (uid != null) {
                         val saved = model.identityAliases[uid].orEmpty()
                         var alias by rememberSaveable(uid, saved) { mutableStateOf(saved) }
@@ -332,7 +335,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
                         }
                     }
                     Text(stringResource(R.string.export_identity_warning))
-                    TextButton(enabled = model.login.identityUid == null || uid != null, onClick = {
+                    TextButton(enabled = uid != null, onClick = {
                         exportIdentityUid = model.login.identityUid
                         exportIdentity.launch("OpenTS-identity.ini")
                     }) { Text(stringResource(R.string.export_identity)) }
@@ -383,9 +386,12 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
 private fun IdentityPicker(model: ConnectionModel) {
     var expanded by remember { mutableStateOf(false) }
     val selected = model.login.identityUid
-    val available = selected == null || selected in model.identityUids
+    val available = selected == null || selected == model.defaultIdentityUid || selected in model.identityUids
     val defaultName = stringResource(R.string.opents_default_identity)
-    fun label(uid: String?): String = uid?.let { model.identityAliases[it] ?: it } ?: defaultName
+    fun label(uid: String?): String {
+        val effectiveUid = uid ?: model.defaultIdentityUid
+        return effectiveUid?.let { model.identityAliases[it] } ?: uid ?: defaultName
+    }
 
     Column(Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.connection_identity), style = MaterialTheme.typography.labelLarge)
@@ -394,7 +400,9 @@ private fun IdentityPicker(model: ConnectionModel) {
                 Text(label(selected), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                for (uid in listOf(null) + model.identityUids) {
+                val options = listOf(null) + model.identityUids +
+                    listOfNotNull(selected?.takeIf { it == model.defaultIdentityUid && it !in model.identityUids })
+                for (uid in options) {
                     DropdownMenuItem(
                         text = { Text(label(uid)) },
                         leadingIcon = { RadioButton(selected = selected == uid, onClick = null) },

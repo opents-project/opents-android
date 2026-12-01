@@ -45,6 +45,15 @@ internal fun connectionCredential(
 internal fun JSONObject.bookmarkIdentityUid(): String? =
     if (isNull("identityUid")) null else getString("identityUid").takeUnless(String::isEmpty)
 
+internal fun migrateBookmarkIdentityBindings(entries: JSONArray, legacyUid: String?) {
+    for (index in 0 until entries.length()) {
+        val bookmark = entries.getJSONObject(index)
+        if (!bookmark.has("identityUid")) {
+            bookmark.put("identityUid", legacyUid?.takeIf(String::isNotBlank) ?: JSONObject.NULL)
+        }
+    }
+}
+
 class ConnectionStore private constructor(context: Context) {
     companion object {
         private var instance: ConnectionStore? = null
@@ -84,13 +93,16 @@ class ConnectionStore private constructor(context: Context) {
     fun identityUids(): List<String> = preferences.getStringSet("identities", emptySet()).orEmpty().sorted()
 
     @Synchronized
-    fun identityAliases(): Map<String, String> = identityUids().mapNotNull { uid ->
+    fun defaultIdentityUid(): String? = runCatching { storedIdentityUid(defaultIdentity()) }.getOrNull()
+
+    @Synchronized
+    fun identityAliases(defaultUid: String?): Map<String, String> = (identityUids() + listOfNotNull(defaultUid)).mapNotNull { uid ->
         preferences.getString("identityAlias:$uid", null)?.let { uid to it }
     }.toMap()
 
     @Synchronized
     fun setIdentityAlias(uid: String, alias: String) {
-        if (uid !in identityUids()) throw UnavailableIdentityException()
+        if (uid !in identityUids() && uid != defaultIdentityUid()) throw UnavailableIdentityException()
         val name = alias.trim().takeIf(String::isNotEmpty)
         check(preferences.edit().putString("identityAlias:$uid", name).commit())
     }
@@ -177,6 +189,11 @@ class ConnectionStore private constructor(context: Context) {
     @Synchronized
     internal fun bookmarkLibrary(): BookmarkLibrary {
         val entries = JSONArray(preferences.getString("bookmarks", "[]"))
+        if (!preferences.getBoolean("bookmarkIdentityBindingsMigrated", false)) {
+            migrateBookmarkIdentityBindings(entries, preferences.getString("activeIdentity", null))
+            check(preferences.edit().putString("bookmarks", entries.toString())
+                .putBoolean("bookmarkIdentityBindingsMigrated", true).commit())
+        }
         val bookmarks = List(entries.length()) { index ->
             val entry = entries.getJSONObject(index)
             Bookmark(
@@ -222,7 +239,7 @@ class ConnectionStore private constructor(context: Context) {
                 put("address", login.address)
                 put("nickname", login.nickname)
                 put("channel", login.channel)
-                login.identityUid?.let { put("identityUid", it) }
+                put("identityUid", login.identityUid ?: JSONObject.NULL)
                 if (login.password.isNotEmpty()) put("password", encrypt(login.password))
                 if (login.channelPassword.isNotEmpty()) put("channelPassword", encrypt(login.channelPassword))
             })
