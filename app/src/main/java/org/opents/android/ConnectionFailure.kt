@@ -1,0 +1,38 @@
+package org.opents.android
+
+internal enum class ConnectionFailure(val title: Int, val advice: Int) {
+    INVALID_INVITE(R.string.invalid_invite, R.string.connection_check_address),
+    INVALID_ADDRESS(R.string.connection_invalid_address, R.string.connection_check_address),
+    NICKNAME_NOT_FOUND(R.string.server_nickname_not_found, R.string.connection_check_address),
+    TIMEOUT(R.string.connection_timeout, R.string.connection_check_network),
+    SERVER_PASSWORD(R.string.connection_server_password, R.string.connection_edit_server_password),
+    CHANNEL_PASSWORD(R.string.connection_channel_password, R.string.connection_edit_channel_password),
+    NICKNAME_IN_USE(R.string.connection_nickname_in_use, R.string.connection_edit_nickname),
+    SERVER_FULL(R.string.connection_server_full, R.string.connection_wait_for_slot),
+    IDENTITY_IN_USE(R.string.connection_identity_in_use, R.string.connection_edit_identity_in_use),
+    IDENTITY_REJECTED(R.string.connection_identity_rejected, R.string.connection_edit_rejected_identity),
+    IDENTITY_UNAVAILABLE(R.string.selected_identity_unavailable, R.string.connection_choose_available_identity),
+    OTHER(R.string.connection_failed, R.string.connection_check_network);
+
+    val canRetry: Boolean get() = this != INVALID_INVITE
+
+    companion object {
+        fun fromCore(error: String): ConnectionFailure {
+            val code = error.lowercase().filter(Char::isLetter)
+            return when {
+                error.startsWith("Failed to resolve address: Invalid IP") ||
+                    error.startsWith("Failed to resolve address: Failed to parse port:") -> INVALID_ADDRESS
+                error == "Server connection timed out" || error.contains("Connect(TsProto(Timeout(") -> TIMEOUT
+                code.contains("channelinvalidpassword") -> CHANNEL_PASSWORD
+                code.contains("serverinvalidpassword") || code.contains("clientinvalidpassword") -> SERVER_PASSWORD
+                code.contains("clientnicknameinuse") -> NICKNAME_IN_USE
+                code.contains("servermaxclientsreached") -> SERVER_FULL
+                code.contains("clienttoomanyclonesconnected") -> IDENTITY_IN_USE
+                code.contains("clientcouldnotvalidateidentity") || code.contains("identitylevelcorrupted") ||
+                    error.startsWith("The server needs an identity of level ") ||
+                    error.startsWith("The server requested an identity of level ") -> IDENTITY_REJECTED
+                else -> OTHER
+            }
+        }
+    }
+}

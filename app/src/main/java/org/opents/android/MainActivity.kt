@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -215,6 +216,13 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
     }
     ConnectionLanding(model, formTitle = if (bookmarkIndex >= 0) R.string.edit_bookmark else R.string.new_connection,
         newConnection = ::newConnection, newTab = newTab,
+        editFailedConnection = {
+            bookmarkIndex = -1
+            bookmarkName = ""
+            bookmarkFolder = ""
+            advanced = true
+            model.editFailedConnection()
+        },
         tools = listOf(
             R.string.my_identities to { showIdentities = true }, R.string.contacts to contacts,
             R.string.test_microphone to { showMicrophone = true }, R.string.capture_settings to { showCapture = true },
@@ -386,11 +394,13 @@ private fun IdentityPicker(model: ConnectionModel) {
 private fun Connected(model: ConnectionModel, panel: ServerPanel?, onPanelOpened: () -> Unit, contacts: () -> Unit) {
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
+        BackHandler(onBack = model::disconnect)
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
             CircularProgressIndicator()
-            Text(model.login.address, style = MaterialTheme.typography.titleLarge)
+            Text(model.connectingAddress, style = MaterialTheme.typography.titleLarge)
             Text(if (state?.reconnecting == true) stringResource(R.string.reconnecting) else stringResource(R.string.connecting))
+            TextButton(onClick = model::disconnect) { Text(stringResource(R.string.cancel)) }
         }
         return
     }

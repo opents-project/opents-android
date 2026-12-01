@@ -535,8 +535,39 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     var showConnectionForm by mutableStateOf(false)
+    internal var connectionFailure by mutableStateOf<ConnectionFailure?>(null)
+        private set
+
+    private class ConnectionAttempt(val login: Login, val privilegeKey: String)
+
+    private var attemptedConnection: ConnectionAttempt? = null
+    internal val connectingAddress: String get() = attemptedConnection?.login?.address.orEmpty().substringBefore('?')
+
+    internal fun cancelConnectionFailure() {
+        if (active) return
+        connectionFailure = null
+        attemptedConnection = null
+        privilegeKey = ""
+        privilegeKeyServer = null
+    }
+
+    internal fun editFailedConnection() {
+        val failed = attemptedConnection ?: return
+        cancelConnectionFailure()
+        login = failed.login
+        privilegeKey = failed.privilegeKey
+        privilegeKeyServer = failed.login.address.trim()
+        showConnectionForm = true
+    }
+
+    internal fun retryConnection() {
+        if (active || connectionFailure?.canRetry != true) return
+        val failed = attemptedConnection ?: return
+        startConnection(failed)
+    }
 
     fun receiveInvite(link: String) {
+        cancelConnectionFailure()
         showConnectionForm = true
         val parsed = parseServerInvite(link)
         if (parsed == null) error = getApplication<Application>().getString(R.string.invalid_invite)
@@ -562,19 +593,33 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun connect() {
-        if (login.address.trim().startsWith("ts3server://", true) || login.address.trim().startsWith("tsserver://", true)) {
-            val parsed = parseServerInvite(login.address)
+        if (active) return
+        val entered = login
+        if (entered.address.trim().startsWith("ts3server://", true) || entered.address.trim().startsWith("tsserver://", true)) {
+            val parsed = parseServerInvite(entered.address)
             if (parsed == null) {
-                error = getApplication<Application>().getString(R.string.invalid_invite)
+                showConnectionForm = false
+                attemptedConnection = ConnectionAttempt(entered, "")
+                connectionFailure = ConnectionFailure.INVALID_INVITE
                 return
             }
             applyInvite(parsed)
         }
-        if (active || login.address.isBlank() || login.nickname.isBlank()) return
+        if (login.address.isBlank() || login.nickname.isBlank()) return
+        val request = ConnectionAttempt(login, privilegeKey.takeIf { login.address.trim() == privilegeKeyServer }.orEmpty())
+        startConnection(request)
+    }
+
+    private fun startConnection(request: ConnectionAttempt) {
         stopMicrophoneTest()
         cancelCalibration()
-        val request = login
-        if (request.address.trim() != privilegeKeyServer) privilegeKey = ""
+        val connection = request.login
+        login = connection
+        privilegeKey = request.privilegeKey
+        privilegeKeyServer = connection.address.trim()
+        showConnectionForm = false
+        attemptedConnection = request
+        connectionFailure = null
         val attempt = ++connectionAttempt
         active = true
         error = null
@@ -584,25 +629,32 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         whisperChannels = emptyMap()
         whisperMembers = emptyMap()
         polling = viewModelScope.launch {
+            var established = false
             try {
                 testCapture?.join()
                 calibrationJob?.join()
-                val identity = withContext(Dispatchers.IO) { store.identity(request.identityUid) }
-                val address = request.address.trim()
+                val identity = try {
+                    withContext(Dispatchers.IO) { store.identity(connection.identityUid) }
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (_: Exception) {
+                    connectionFailure = ConnectionFailure.IDENTITY_UNAVAILABLE
+                    return@launch
+                }
+                val address = connection.address.trim()
                 if (isMissingServerNickname(address)) {
-                    error = getApplication<Application>().getString(R.string.server_nickname_not_found)
+                    connectionFailure = ConnectionFailure.NICKNAME_NOT_FOUND
                     return@launch
                 }
                 val resolved = androidServerAddress(address)
                 val connected = Session.withBlockedSenders(
-                    resolved, request.nickname.trim(), identity, BuildConfig.VERSION_NAME,
-                    LoginOptions(request.password, request.channel, request.channelPassword), blockedUids.toList(),
+                    resolved, connection.nickname.trim(), identity, BuildConfig.VERSION_NAME,
+                    LoginOptions(connection.password, connection.channel, connection.channelPassword), blockedUids.toList(),
                 )
                 session = connected
                 connectionChatIdentity = storedIdentityUid(identity)
                 connected.setIncomingWhispersBlocked(whispersBlocked)
                 val initialDeadline = SystemClock.elapsedRealtime() + 35_000
-                var established = false
                 var lastReady: Snapshot? = null
                 while (true) {
                     val state = connected.snapshot()
@@ -629,13 +681,15 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     if (!state.reconnecting && state.currentChannel != null) lastReady = state
-                    if (state.error != null && !state.reconnecting) {
-                        error = state.error
+                    val coreError = state.error
+                    if (coreError != null && !state.reconnecting) {
+                        if (established) error = coreError
+                        else connectionFailure = ConnectionFailure.fromCore(coreError)
                         break
                     }
                     if (!established && state.currentChannel == null &&
                         SystemClock.elapsedRealtime() >= initialDeadline) {
-                        error = "Server connection timed out."
+                        connectionFailure = ConnectionFailure.TIMEOUT
                         break
                     }
                     if (state.reconnecting || state.currentChannel == null) {
@@ -643,10 +697,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         releaseAudio()
                     } else if (audioGeneration != state.audioGeneration) {
                         if (!established) {
-                            store.rememberLogin(request)
+                            established = true
+                            report { store.rememberLogin(connection) }
                             showConnectionForm = false
                         }
-                        val server = state.serverKey ?: "address:${request.address.trim()}"
+                        val server = state.serverKey ?: "address:${connection.address.trim()}"
                         if (server != captureServer) {
                             captureServer = server
                             transmissionMode = capturePreferences.mode(server)
@@ -657,7 +712,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                             whisperAccount = account
                             whispers = runCatching { store.whisperHistory(account) }.getOrDefault(emptyList())
                         }
-                        established = true
                         releaseAudio()
                         val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
                         audio = AndroidVoice(manager, connected.audio(), viewModelScope, { echoCancellation = it }) {
@@ -699,9 +753,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                error = if (failure is UnavailableIdentityException) {
-                    getApplication<Application>().getString(R.string.selected_identity_unavailable)
-                } else failure.localizedMessage ?: "Connection failed."
+                if (established) error = failure.localizedMessage ?:
+                    getApplication<Application>().getString(R.string.connection_session_error)
+                else connectionFailure = ConnectionFailure.fromCore(failure.localizedMessage.orEmpty())
             } finally {
                 if (attempt == connectionAttempt) release()
             }
@@ -714,6 +768,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         connectionAttempt++
         polling?.cancel()
         release()
+        cancelConnectionFailure()
     }
 
     private fun release() {

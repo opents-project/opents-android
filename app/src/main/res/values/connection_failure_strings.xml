@@ -1,0 +1,23 @@
+<resources>
+    <string name="connection_retry">Retry</string>
+    <string name="connection_edit">Edit connection</string>
+    <string name="connection_failed">Connection failed</string>
+    <string name="connection_invalid_address">Invalid server address</string>
+    <string name="connection_check_address">Check the server address and port, then try again.</string>
+    <string name="connection_timeout">Connection timed out</string>
+    <string name="connection_check_network">Check the server address, port, and network, then try again.</string>
+    <string name="connection_server_password">Incorrect server password</string>
+    <string name="connection_edit_server_password">Check the server password in Connection options.</string>
+    <string name="connection_channel_password">Incorrect channel password</string>
+    <string name="connection_edit_channel_password">Check the default channel password in Connection options.</string>
+    <string name="connection_nickname_in_use">Nickname already in use</string>
+    <string name="connection_edit_nickname">Edit the connection and choose a different nickname.</string>
+    <string name="connection_server_full">Server is full</string>
+    <string name="connection_wait_for_slot">Try again when a slot becomes available.</string>
+    <string name="connection_identity_in_use">This identity is already connected</string>
+    <string name="connection_edit_identity_in_use">Choose a different identity or disconnect an existing session with this identity before retrying.</string>
+    <string name="connection_identity_rejected">Server rejected this identity</string>
+    <string name="connection_choose_available_identity">Edit the connection and choose an available identity.</string>
+    <string name="connection_edit_rejected_identity">Check the server’s identity requirements or try a different identity.</string>
+    <string name="connection_session_error">The session ended unexpectedly.</string>
+</resources>

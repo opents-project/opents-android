@@ -32,6 +32,7 @@ internal fun ConnectionLanding(
     model: ConnectionModel,
     formTitle: Int,
     newConnection: () -> Unit,
+    editFailedConnection: () -> Unit,
     newTab: () -> Unit,
     tools: List<Pair<Int, () -> Unit>>,
     edit: (Bookmark) -> Unit,
@@ -138,6 +139,22 @@ internal fun ConnectionLanding(
                 }
             }
         }
+    }
+    model.connectionFailure?.let { failure ->
+        AlertDialog(
+            onDismissRequest = model::cancelConnectionFailure,
+            title = { Text(stringResource(failure.title)) },
+            text = { Text(stringResource(failure.advice)) },
+            confirmButton = {
+                if (failure.canRetry) {
+                    Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
+            },
+        )
     }
 }
 
