@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,15 +39,12 @@ internal fun BookmarkManagement(
     var folderName by rememberSaveable { mutableStateOf("") }
     var editingFolder by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<BookmarkRow?>(null) }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var bookmarkName by rememberSaveable { mutableStateOf("") }
-    var bookmarkFolder by rememberSaveable { mutableStateOf("") }
+    var editor by remember { mutableStateOf<Bookmark?>(null) }
+    var isNew by remember { mutableStateOf(false) }
     val openBookmark: (Bookmark) -> Unit = edit ?: { bookmark ->
-        editingId = bookmark.id
-        bookmarkName = bookmark.name
-        bookmarkFolder = bookmark.folder
+        isNew = false
+        editor = bookmark
     }
-
 
     fun folderEditor(name: String?) {
         renaming = name
@@ -69,7 +68,10 @@ internal fun BookmarkManagement(
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (add != null) TextButton(onClick = add) { Text(stringResource(R.string.save_new_bookmark)) }
+                    TextButton(onClick = add ?: {
+                        isNew = true
+                        editor = Bookmark("", Login())
+                    }) { Text(stringResource(R.string.save_new_bookmark)) }
                     TextButton(onClick = { folderEditor(null) }) { Text(stringResource(R.string.bookmark_new_folder)) }
                 }
                 model.error?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
@@ -130,15 +132,14 @@ internal fun BookmarkManagement(
             }
         }
 
-        editingId?.let { id ->
-            BookmarkDetailsDialog(bookmarkName, bookmarkFolder, { bookmarkName = it }, { bookmarkFolder = it },
-                close = { editingId = null },
-                save = {
-                    val name = bookmarkName.trim()
-                    val folder = bookmarkFolder.trim()
-                    model.updateBookmarks { it.editDetails(id, name, folder) }
-                    editingId = null
-                })
+        editor?.let { original ->
+            BookmarkEditor(model, original, close = { editor = null }) { edited ->
+                val create = isNew
+                model.updateBookmarks { library ->
+                    if (create) library.save(edited, null) else library.editBookmark(original, edited)
+                }
+                editor = null
+            }
         }
 
         if (editingFolder) {
@@ -287,6 +288,45 @@ internal fun BookmarkDetailsDialog(
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = save) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
+internal fun BookmarkEditor(
+    model: ConnectionModel,
+    bookmark: Bookmark,
+    close: () -> Unit,
+    save: (Bookmark) -> Unit,
+) {
+    var draft by remember(bookmark.id) { mutableStateOf(bookmark) }
+    val login = draft.login
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.bookmark)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(stringResource(R.string.name), draft.name) { draft = draft.copy(name = it) }
+                Field(stringResource(R.string.bookmark_folder), draft.folder) { draft = draft.copy(folder = it) }
+                Field(stringResource(R.string.address), login.address) { draft = draft.copy(login = login.copy(address = it)) }
+                Field(stringResource(R.string.nickname), login.nickname) { draft = draft.copy(login = login.copy(nickname = it)) }
+                IdentityPicker(model, login.identityUid) { draft = draft.copy(login = login.copy(identityUid = it)) }
+                Field(stringResource(R.string.server_password), login.password, secret = true) {
+                    draft = draft.copy(login = login.copy(password = it))
+                }
+                Field(stringResource(R.string.default_channel), login.channel) { draft = draft.copy(login = login.copy(channel = it)) }
+                Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) {
+                    draft = draft.copy(login = login.copy(channelPassword = it))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = draft.name.isNotBlank() && login.address.isNotBlank(), onClick = {
+                save(draft.copy(name = draft.name.trim(), folder = draft.folder.trim()))
+            }) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }

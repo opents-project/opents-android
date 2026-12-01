@@ -40,9 +40,24 @@ internal data class BookmarkLibrary(
         )
     }
 
-    fun editDetails(id: String, name: String, folder: String): BookmarkLibrary {
-        val existing = bookmarks.firstOrNull { it.id == id } ?: return this
-        return save(existing.copy(name = name, folder = folder), id)
+    fun editBookmark(original: Bookmark, edited: Bookmark): BookmarkLibrary {
+        val latest = bookmarks.firstOrNull { it.id == original.id } ?: return this
+        fun <T> changed(before: T, after: T, stored: T): T = if (before != after) after else stored
+        val before = original.login
+        val after = edited.login
+        val stored = latest.login
+        return save(latest.copy(
+            name = changed(original.name, edited.name, latest.name),
+            folder = changed(original.folder, edited.folder, latest.folder),
+            login = stored.copy(
+                address = changed(before.address, after.address, stored.address),
+                nickname = changed(before.nickname, after.nickname, stored.nickname),
+                password = changed(before.password, after.password, stored.password),
+                channel = changed(before.channel, after.channel, stored.channel),
+                channelPassword = changed(before.channelPassword, after.channelPassword, stored.channelPassword),
+                identityUid = changed(before.identityUid, after.identityUid, stored.identityUid),
+            ),
+        ), original.id)
     }
 
     fun removeBookmark(id: String) = copy(bookmarks = bookmarks.filterNot { it.id == id })

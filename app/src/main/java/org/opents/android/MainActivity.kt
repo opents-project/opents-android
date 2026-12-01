@@ -201,15 +201,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         BookmarkManagement(model, close = { manageConnectedBookmarks = false })
     }
     currentServerBookmark?.let { bookmark ->
-        var name by remember(bookmark.id) { mutableStateOf(bookmark.name) }
-        var folder by remember(bookmark.id) { mutableStateOf(bookmark.folder) }
-        BookmarkDetailsDialog(name, folder, { name = it }, { folder = it },
-            close = { currentServerBookmark = null },
-            save = {
-                val saved = bookmark.copy(name = name.trim(), folder = folder.trim())
-                model.updateBookmarks { it.save(saved, null) }
-                currentServerBookmark = null
-            })
+        BookmarkEditor(model, bookmark, close = { currentServerBookmark = null }) { edited ->
+            model.updateBookmarks { it.save(edited, null) }
+            currentServerBookmark = null
+        }
     }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
@@ -344,8 +339,7 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
             text = {
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                     IdentityPicker(model)
-                    val selected = model.login.identityUid
-                    val uid = (selected ?: model.defaultIdentityUid)?.takeIf {
+                    val uid = (model.login.identityUid ?: model.defaultIdentityUid)?.takeIf {
                         it == model.defaultIdentityUid || it in model.identityUids
                     }
                     if (uid != null) {
@@ -397,9 +391,12 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
 }
 
 @Composable
-private fun IdentityPicker(model: ConnectionModel) {
+internal fun IdentityPicker(
+    model: ConnectionModel,
+    selected: String? = model.login.identityUid,
+    select: (String?) -> Unit = model::selectIdentity,
+) {
     var expanded by remember { mutableStateOf(false) }
-    val selected = model.login.identityUid
     val available = selected == null || selected == model.defaultIdentityUid || selected in model.identityUids
     val defaultName = stringResource(R.string.opents_default_identity)
     fun label(uid: String?): String {
@@ -420,7 +417,7 @@ private fun IdentityPicker(model: ConnectionModel) {
                     DropdownMenuItem(
                         text = { Text(label(uid)) },
                         leadingIcon = { RadioButton(selected = selected == uid, onClick = null) },
-                        onClick = { model.selectIdentity(uid); expanded = false },
+                        onClick = { select(uid); expanded = false },
                     )
                 }
             }

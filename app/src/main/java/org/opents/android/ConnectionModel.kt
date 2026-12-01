@@ -603,7 +603,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val connection = attemptedConnection?.login ?: return null
         val uid = connectionChatIdentity?.takeIf { it.isNotBlank() } ?: return null
         if (!active || state.reconnecting || state.currentChannel == null || state.error != null) return null
-        return currentServerBookmark(state.server, connection, uid)
+        val nickname = state.rooms.firstOrNull { it.id == state.currentChannel }
+            ?.memberDetails?.firstOrNull { it.isSelf }?.name?.takeIf(String::isNotBlank)
+            ?: connection.nickname
+        return currentServerBookmark(state.server, connection.copy(nickname = nickname), uid)
     }
 
     fun connect() {
