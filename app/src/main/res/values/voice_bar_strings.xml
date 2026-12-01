@@ -1,0 +1,11 @@
+<resources>
+    <string name="voice_controls">Voice controls</string>
+    <string name="voice_no_channel">No current channel</string>
+    <string name="voice_calibrating">Calibrating microphone</string>
+    <string name="voice_start_continuous">Start transmitting</string>
+    <string name="voice_enable_activation">Enable voice activation</string>
+    <string name="voice_whispering">Whispering</string>
+    <string name="voice_start_whisper">Start whispering</string>
+    <string name="voice_start_talk">Start talking</string>
+    <string name="voice_stop_talk">Stop transmitting</string>
+</resources>

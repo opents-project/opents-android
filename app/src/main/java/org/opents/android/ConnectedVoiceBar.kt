@@ -1,0 +1,223 @@
+package org.opents.android
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import uniffi.opents_core.Snapshot
+
+@Composable
+internal fun ConnectedVoiceBar(
+    model: ConnectionModel,
+    snapshot: Snapshot,
+    locateChannel: () -> Unit,
+    showCaptureSettings: () -> Unit,
+    showRecordings: () -> Unit,
+    showDiagnostics: () -> Unit,
+) {
+    val room = snapshot.rooms.firstOrNull { it.id == snapshot.currentChannel }
+    val unavailable = when {
+        snapshot.reconnecting -> R.string.reconnecting
+        room == null -> R.string.voice_no_channel
+        !room.audioSupported -> R.string.unsupported_codec
+        model.microphoneMuted -> R.string.tree_mic_muted
+        model.calibrating -> R.string.voice_calibrating
+        !room.mayTransmit() -> R.string.tree_talk_power_required
+        else -> null
+    }
+    val targets = model.whisperChannels.values + model.whisperMembers.values
+    val whisper = targets.isNotEmpty()
+    val activeTargets = remember(snapshot.rooms, model.whisperChannels, model.whisperMembers) { model.activeWhisperTargets(snapshot) }
+    var showAudioMenu by remember { mutableStateOf(false) }
+
+    DisposableEffect(model, snapshot.currentChannel, snapshot.audioGeneration, unavailable) {
+        onDispose { model.endTalk() }
+    }
+
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            if (whisper) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.whisper_targets, targets.joinToString()),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = model::clearWhisperTargets) { Text(stringResource(R.string.clear)) }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = locateChannel, enabled = room != null) {
+                    Icon(painterResource(R.drawable.ic_tree_locate), stringResource(R.string.tree_locate))
+                }
+                IconButton(onClick = model::toggleMicrophoneMute, enabled = !snapshot.reconnecting) {
+                    val label = if (model.microphoneMuted) R.string.tree_enable_mic else R.string.mute_microphone
+                    Icon(painterResource(if (model.microphoneMuted) R.drawable.ic_tree_mic_off else R.drawable.ic_tree_mic),
+                        stringResource(label), tint = if (model.microphoneMuted) MaterialTheme.colorScheme.error else LocalContentColor.current)
+                }
+                IconButton(onClick = model::toggleOutput) {
+                    val icon = if (model.outputMuted) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output
+                    val label = if (model.outputMuted) R.string.unmute_output else R.string.mute_output
+                    Icon(painterResource(icon), stringResource(label))
+                }
+                Box {
+                    IconButton(onClick = { showAudioMenu = true }) {
+                        Icon(
+                            painterResource(if (model.recordingVoice) R.drawable.ic_voice_record else R.drawable.ic_voice_settings),
+                            stringResource(if (model.recordingVoice) R.string.voice_recording_active else R.string.voice_controls),
+                            tint = if (model.recordingVoice) MaterialTheme.colorScheme.error else LocalContentColor.current,
+                        )
+                    }
+                    DropdownMenu(expanded = showAudioMenu, onDismissRequest = { showAudioMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.capture_settings)) },
+                            onClick = { showAudioMenu = false; showCaptureSettings() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.voice_recordings)) },
+                            onClick = { showAudioMenu = false; showRecordings() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.voice_diagnostics)) },
+                            onClick = { showAudioMenu = false; showDiagnostics() },
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                val action = Modifier.weight(1f).heightIn(min = 48.dp)
+                if (whisper) {
+                    PushToTalk(model, true, unavailable ?: R.string.tree_targets_unavailable.takeIf { activeTargets == null }, Modifier.size(48.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK) {
+                    PushToTalk(model, false, unavailable, action)
+                } else {
+                    ToggleMicrophone(model, unavailable, action)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleMicrophone(model: ConnectionModel, unavailable: Int?, modifier: Modifier) {
+    val context = LocalContext.current
+    val active = model.sharingMicrophone && !model.transmittingWhisper
+    val available by rememberUpdatedState(unavailable == null && !(model.sharingMicrophone && model.transmittingWhisper))
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it && available) model.beginTalk()
+    }
+    Button(
+        modifier = modifier,
+        enabled = available || active,
+        colors = if (active) {
+            ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        } else ButtonDefaults.buttonColors(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        onClick = {
+            when {
+                active -> model.endTalk()
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                    model.beginTalk()
+                else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
+    ) {
+        val label = when {
+            active -> R.string.mute_microphone
+            unavailable != null -> unavailable
+            model.transmissionMode == TransmissionMode.CONTINUOUS -> R.string.voice_start_continuous
+            else -> R.string.voice_enable_activation
+        }
+        Text(stringResource(label), maxLines = 2)
+    }
+}
+
+@Composable
+private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: Int?, modifier: Modifier) {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val active = model.sharingMicrophone && model.transmittingWhisper == whisper
+    val allowed = unavailable == null && (!model.sharingMicrophone || active)
+    val hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+    val colors = MaterialTheme.colorScheme
+    val label = when {
+        unavailable != null -> unavailable
+        active && whisper -> R.string.voice_whispering
+        active -> R.string.talking
+        whisper -> R.string.hold_to_whisper
+        else -> R.string.hold_to_talk
+    }
+    val startAction = stringResource(if (whisper) R.string.voice_start_whisper else R.string.voice_start_talk)
+    val stopAction = stringResource(R.string.voice_stop_talk)
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = when {
+            !allowed -> colors.surfaceContainerHighest
+            active -> colors.errorContainer
+            else -> colors.primary
+        },
+        contentColor = when {
+            !allowed -> colors.onSurfaceVariant
+            active -> colors.onErrorContainer
+            else -> colors.onPrimary
+        },
+        modifier = modifier.pointerInput(allowed, whisper, model.whisperChannels, model.whisperMembers) {
+            if (!allowed) return@pointerInput
+            detectTapGestures(onPress = {
+                if (!hasPermission()) {
+                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    if (!model.beginTalk(whisper)) return@detectTapGestures
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        model.endTalk()
+                    }
+                }
+            })
+        }.semantics(mergeDescendants = true) {
+            role = Role.Button
+            if (!allowed) disabled()
+            onClick(label = if (active) stopAction else startAction) {
+                if (!allowed) false
+                else {
+                    if (active) model.endTalk()
+                    else if (hasPermission()) model.beginTalk(whisper)
+                    else permission.launch(Manifest.permission.RECORD_AUDIO)
+                    true
+                }
+            }
+        },
+    ) {
+        Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            if (whisper) Icon(painterResource(R.drawable.ic_voice_ear), stringResource(label))
+            else Text(stringResource(label), style = MaterialTheme.typography.labelLarge, maxLines = 2)
+        }
+    }
+}

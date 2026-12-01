@@ -102,11 +102,16 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var recordingPending by mutableStateOf(false)
         private set
     private var recordingAttempt = 0
+    var microphoneMuted by mutableStateOf(false)
+        private set
     var outputMuted by mutableStateOf(false)
         private set
     var transmissionMode by mutableStateOf(TransmissionMode.PUSH_TO_TALK)
         private set
     var voiceThreshold by mutableStateOf(capturePreferences.threshold)
+        private set
+    private var sendingTargets: uniffi.opents_core.WhisperTargets? = null
+    var transmittingWhisper by mutableStateOf(false)
         private set
     var sharingMicrophone by mutableStateOf(false)
         private set
@@ -451,6 +456,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         audio?.setSpatialPosition(memberId, position)
     }
 
+    fun requestMemberDetails(member: uniffi.opents_core.RoomMember, generation: ULong) {
+        if (member.databaseId != 0uL && snapshot?.audioGeneration == generation && snapshot?.reconnecting == false) {
+            session?.requestMemberDetails(member.clientId, member.databaseId, generation)
+        }
+    }
+
     fun memberQuality(member: uniffi.opents_core.RoomMember) = audio?.memberQuality(member)
     fun isSpeaking(member: uniffi.opents_core.RoomMember) = audio?.speaking(member) == true
     fun speakerMix(member: uniffi.opents_core.RoomMember) = audio?.speakerMix(member)
@@ -610,6 +621,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         getApplication<Application>().getString(R.string.mention_poke, lastPoke.sender),
                     )
                     sharingMicrophone = audio?.isRecording == true
+                    if (sharingMicrophone) {
+                        val room = state.rooms.firstOrNull { it.id == state.currentChannel }
+                        if (room?.mayTransmit() != true || (transmittingWhisper && sendingTargets != activeWhisperTargets(state))) {
+                            endTalk()
+                        }
+                    }
                     val events = audio?.whisperEvents().orEmpty()
                     if (events.isNotEmpty()) {
                         val account = whisperAccount
@@ -730,7 +747,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun refreshAudio() {
+        audio?.muteInput(microphoneMuted)
         audio?.playback(playbackSelected, outputMuted)
+    }
+
+    fun toggleMicrophoneMute() {
+        microphoneMuted = !microphoneMuted
+        if (microphoneMuted) endTalk()
+        audio?.muteInput(microphoneMuted)
     }
 
     fun toggleOutput() {
@@ -839,19 +863,25 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         whisperMembers = emptyMap()
     }
 
-    fun beginTalk(whisper: Boolean = false) {
-        if (calibrating) return
-        if (!visible || snapshot?.reconnecting != false || snapshot?.currentChannel == null) return
-        val targets = if (whisper && (whisperChannels.isNotEmpty() || whisperMembers.isNotEmpty())) {
-            uniffi.opents_core.WhisperTargets(whisperChannels.keys.toList(), whisperMembers.keys.toList())
-        } else null
-        if (whisper && targets == null) return
+    fun activeWhisperTargets(state: Snapshot) =
+        state.visibleWhisperTargets(whisperChannels.keys, whisperMembers.keys)
+
+    fun beginTalk(whisper: Boolean = false): Boolean {
+        if (sharingMicrophone) return false
+        if (calibrating || microphoneMuted) return false
+        val state = snapshot ?: return false
+        if (!visible || state.reconnecting || state.rooms.firstOrNull { it.id == state.currentChannel }?.mayTransmit() != true) return false
+        val targets = if (whisper) activeWhisperTargets(state) ?: return false else null
         val useGate = targets == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
         val gate = if (useGate) VoiceActivity(voiceThreshold) else null
+        transmittingWhisper = whisper
+        sendingTargets = targets
         sharingMicrophone = audio?.talk(targets, gate) { captureLevel = it } == true
+        return sharingMicrophone
     }
 
     fun endTalk() {
+        sendingTargets = null
         captureLevel = -100f
         audio?.stopTalking()
         sharingMicrophone = false
@@ -927,3 +957,11 @@ internal fun visibleSnapshot(lastReady: Snapshot?, current: Snapshot): Snapshot 
     if (current.reconnecting && lastReady != null) {
         lastReady.copy(reconnecting = true, audioGeneration = current.audioGeneration, error = current.error)
     } else current
+
+
+internal fun uniffi.opents_core.Room.mayTransmit(): Boolean {
+    if (!audioSupported) return false
+    val required = neededTalkPower ?: return true
+    val self = memberDetails.firstOrNull { it.isSelf } ?: return true
+    return self.talkPowerGranted || self.talkPower >= required
+}

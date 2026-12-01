@@ -1,0 +1,4 @@
+<resources>
+    <string name="write_offline_message">写离线留言</string>
+    <string name="offline_message_to">收件人：%1$s</string>
+</resources>

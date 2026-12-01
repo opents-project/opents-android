@@ -1,0 +1,4 @@
+<resources>
+    <string name="write_offline_message">Write offline message</string>
+    <string name="offline_message_to">To %1$s</string>
+</resources>

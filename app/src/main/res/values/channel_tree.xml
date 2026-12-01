@@ -1,0 +1,18 @@
+<resources>
+    <string name="channel_tree">Channel tree</string>
+    <string name="tree_joined">Current channel</string>
+    <string name="tree_expand_all">Expand all</string>
+    <string name="tree_collapse_all">Collapse all</string>
+    <string name="tree_expand">Expand %1$s</string>
+    <string name="tree_collapse">Collapse %1$s</string>
+    <string name="tree_locate">Show current channel</string>
+    <string name="tree_options">Channel tree options</string>
+    <string name="tree_away">Away</string>
+    <string name="tree_mic_muted">Microphone off</string>
+    <string name="tree_enable_mic">Enable microphone</string>
+    <string name="tree_talk_power_required">Talk power required</string>
+    <string name="tree_blocked">Blocked locally</string>
+    <string name="tree_local_mute">Muted locally</string>
+    <string name="tree_friend">Friend</string>
+    <string name="tree_targets_unavailable">Whisper targets unavailable</string>
+</resources>

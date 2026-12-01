@@ -1,0 +1,11 @@
+<resources>
+    <string name="voice_controls">语音控制</string>
+    <string name="voice_no_channel">未加入频道</string>
+    <string name="voice_calibrating">正在校准麦克风</string>
+    <string name="voice_start_continuous">开始发言</string>
+    <string name="voice_enable_activation">启用语音激活</string>
+    <string name="voice_whispering">正在耳语</string>
+    <string name="voice_start_whisper">开始耳语</string>
+    <string name="voice_start_talk">开始发言</string>
+    <string name="voice_stop_talk">停止发言</string>
+</resources>

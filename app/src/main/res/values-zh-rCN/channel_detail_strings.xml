@@ -1,0 +1,7 @@
+<resources>
+    <string name="channel_joined">已加入</string>
+    <string name="channel_manage">管理频道</string>
+    <string name="channel_join_failed">无法加入频道。</string>
+    <string name="channel_members">成员</string>
+    <string name="poke_member_title">戳一戳 %1$s</string>
+</resources>

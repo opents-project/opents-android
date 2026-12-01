@@ -1,0 +1,7 @@
+<resources>
+    <string name="channel_joined">Joined</string>
+    <string name="channel_manage">Manage channel</string>
+    <string name="channel_join_failed">Unable to join the channel.</string>
+    <string name="channel_members">Members</string>
+    <string name="poke_member_title">Poke %1$s</string>
+</resources>

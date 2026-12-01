@@ -1,0 +1,18 @@
+<resources>
+    <string name="channel_tree">频道树</string>
+    <string name="tree_joined">当前频道</string>
+    <string name="tree_expand_all">全部展开</string>
+    <string name="tree_collapse_all">全部折叠</string>
+    <string name="tree_expand">展开%1$s</string>
+    <string name="tree_collapse">折叠%1$s</string>
+    <string name="tree_locate">定位到当前频道</string>
+    <string name="tree_options">频道树选项</string>
+    <string name="tree_away">离开</string>
+    <string name="tree_mic_muted">麦克风已关闭</string>
+    <string name="tree_enable_mic">启用麦克风</string>
+    <string name="tree_talk_power_required">需要发言权</string>
+    <string name="tree_blocked">已在本地屏蔽</string>
+    <string name="tree_local_mute">已在本地静音</string>
+    <string name="tree_friend">好友</string>
+    <string name="tree_targets_unavailable">耳语目标不可用</string>
+</resources>

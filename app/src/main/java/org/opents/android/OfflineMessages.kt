@@ -22,20 +22,48 @@ import uniffi.opents_core.OfflineMessageBody
 import uniffi.opents_core.OfflineMessageHeader
 import uniffi.opents_core.OfflineMessageResponse
 
+internal data class OfflineMessageRecipient(
+    val uid: String,
+    val name: String,
+    val serverKey: String?,
+    val identityUid: String,
+    val generation: ULong,
+)
+
 @Composable
-fun OfflineMessages(model: ConnectionModel, close: () -> Unit) {
+internal fun OfflineMessages(
+    model: ConnectionModel,
+    directRecipient: OfflineMessageRecipient? = null,
+    close: () -> Unit,
+) {
+    fun connectionAvailable(): Boolean {
+        val target = directRecipient ?: return true
+        val snapshot = model.snapshot ?: return false
+        return !snapshot.reconnecting && snapshot.currentChannel != null &&
+            snapshot.audioGeneration == target.generation && snapshot.serverKey == target.serverKey &&
+            snapshot.identityUid == target.identityUid
+    }
+
+    val available = connectionAvailable()
+    val latestClose by rememberUpdatedState(close)
+    LaunchedEffect(available) {
+        if (!available) latestClose()
+    }
+    if (!available) return
+
     val scope = rememberCoroutineScope()
     var messages by remember { mutableStateOf(emptyList<OfflineMessageHeader>()) }
     var message by remember { mutableStateOf<OfflineMessageBody?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var writing by remember { mutableStateOf(false) }
+    var writing by remember(directRecipient) { mutableStateOf(directRecipient != null) }
     var deleting by remember { mutableStateOf<OfflineMessageBody?>(null) }
-    var recipient by remember { mutableStateOf("") }
+    var recipient by remember(directRecipient) { mutableStateOf(directRecipient?.uid.orEmpty()) }
     var subject by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
 
     suspend fun request(action: OfflineMessageAction): Boolean {
+        if (!connectionAvailable()) return false
         return when (val response = model.offlineMessage(action)) {
             is OfflineMessageResponse.Inbox -> { messages = response.messages; true }
             is OfflineMessageResponse.Message -> { message = response.body; true }
@@ -65,10 +93,14 @@ fun OfflineMessages(model: ConnectionModel, close: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { run { request(OfflineMessageAction.List) } }
+    LaunchedEffect(directRecipient) {
+        if (directRecipient == null) run { request(OfflineMessageAction.List) }
+    }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(stringResource(R.string.offline_messages)) },
+        title = {
+            Text(stringResource(if (directRecipient == null) R.string.offline_messages else R.string.write_offline_message))
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (busy) LinearProgressIndicator()
@@ -76,7 +108,11 @@ fun OfflineMessages(model: ConnectionModel, close: () -> Unit) {
                 val selected = message
                 when {
                     writing -> {
-                        Field(stringResource(R.string.recipient_uid), recipient) { recipient = it }
+                        if (directRecipient == null) {
+                            Field(stringResource(R.string.recipient_uid), recipient) { recipient = it }
+                        } else {
+                            Text(stringResource(R.string.offline_message_to, directRecipient.name))
+                        }
                         Field(stringResource(R.string.subject), subject) { subject = it }
                         OutlinedTextField(value = content, onValueChange = { content = it },
                             label = { Text(stringResource(R.string.message)) }, maxLines = 5)
@@ -126,10 +162,14 @@ fun OfflineMessages(model: ConnectionModel, close: () -> Unit) {
                     content.isNotBlank(), onClick = {
                     run {
                         if (request(OfflineMessageAction.Send(recipient.trim(), subject.trim(), content))) {
-                            writing = false
-                            recipient = ""
-                            content = ""
-                            subject = ""
+                            if (directRecipient != null) {
+                                close()
+                            } else {
+                                writing = false
+                                recipient = ""
+                                content = ""
+                                subject = ""
+                            }
                         }
                     }
                 }) { Text(stringResource(R.string.send)) }
@@ -137,9 +177,13 @@ fun OfflineMessages(model: ConnectionModel, close: () -> Unit) {
         },
         dismissButton = {
             if (writing || message != null) TextButton(enabled = !busy, onClick = {
-                writing = false
-                message = null
-                error = null
+                if (directRecipient != null) {
+                    close()
+                } else {
+                    writing = false
+                    message = null
+                    error = null
+                }
             }) { Text(stringResource(R.string.cancel)) }
         },
     )

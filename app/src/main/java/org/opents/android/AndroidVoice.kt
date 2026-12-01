@@ -37,6 +37,7 @@ class AndroidVoice(
     private var playbackJob: Job? = null
     private var captureJob: Job? = null
     private var outputEnabled = false
+    private var inputMuted = false
     private var muted = false
     private var recording = false
     private var activationGate: VoiceActivity? = null
@@ -182,8 +183,14 @@ class AndroidVoice(
         captureJob?.cancel()
     }
 
+    fun muteInput(mute: Boolean) {
+        if (inputMuted == mute) return
+        inputMuted = mute
+        updateDevices()
+    }
+
     private fun updateDevices() {
-        voice.setDevices(recording, outputEnabled, false, muted)
+        voice.setDevices(recording, outputEnabled, inputMuted, muted)
     }
 
     fun close() {

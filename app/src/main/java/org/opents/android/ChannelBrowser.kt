@@ -1,0 +1,243 @@
+package org.opents.android
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import uniffi.opents_core.Room
+import uniffi.opents_core.RoomMember
+import uniffi.opents_core.Snapshot
+
+private sealed interface TreeEntry {
+    val depth: Int
+    val key: String
+    data class Channel(val room: Room, override val depth: Int) : TreeEntry {
+        override val key get() = "channel:${room.id}"
+    }
+    data class Member(val roomId: ULong, val member: RoomMember, override val depth: Int) : TreeEntry {
+        override val key get() = "member:$roomId:${member.clientId}"
+    }
+}
+
+private fun channelEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): List<TreeEntry> = buildList {
+    var closedDepth = Int.MAX_VALUE
+    for ((room, depth) in rooms) {
+        if (depth > closedDepth) continue
+        add(TreeEntry.Channel(room, depth))
+        if (room.id in expanded) {
+            closedDepth = Int.MAX_VALUE
+            for (member in room.memberDetails.sortedByDescending { it.isSelf }) {
+                add(TreeEntry.Member(room.id, member, depth + 1))
+            }
+        } else closedDepth = depth
+    }
+}
+
+@Composable
+internal fun ChannelBrowser(
+    model: ConnectionModel,
+    state: Snapshot,
+    locateRequest: Int,
+    openChannel: (Room) -> Unit,
+    openMember: (RoomMember) -> Unit,
+    createChannel: () -> Unit,
+) {
+    val ordered = remember(state.rooms) { orderedRooms(state.rooms) }
+    val byId = remember(ordered) { ordered.associate { it.first.id to it.first } }
+    val parents = remember(ordered) { ordered.map { it.first.parent }.toSet() }
+    val current = state.currentChannel
+    val server = state.serverKey ?: model.login.address
+    val prefs = LocalContext.current.getSharedPreferences("channel_expansion", 0)
+    var saved by remember(server) {
+        mutableStateOf(prefs.getStringSet(server, emptySet()).orEmpty().mapNotNull { it.toULongOrNull() }.toSet())
+    }
+    var revealed by remember(server) { mutableStateOf(emptySet<ULong>()) }
+    val expanded = saved + revealed
+    val list = rememberLazyListState()
+    val path = remember(byId, current) {
+        buildSet {
+            var node = byId[current]
+            while (node != null && add(node.id)) node = byId[node.parent]
+        }
+    }
+    fun save(ids: Set<ULong>) {
+        saved = ids
+        prefs.edit().putStringSet(server, ids.map { it.toString() }.toSet()).apply()
+    }
+    suspend fun locate() {
+        revealed = revealed + path
+        val index = channelEntries(ordered, saved + revealed).indexOfFirst { it.key == "channel:$current" }
+        if (index >= 0) list.scrollToItem(index)
+    }
+    LaunchedEffect(server, current, path, locateRequest) { if (path.isNotEmpty()) locate() }
+    val entries = remember(ordered, expanded) { channelEntries(ordered, expanded) }
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.channel_tree), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Box {
+                IconButton(onClick = { menu = true }) { HomeIcon(R.drawable.ic_home_more, stringResource(R.string.tree_options)) }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.tree_expand_all)) }, onClick = {
+                        menu = false
+                        save(byId.values.filter { it.id in parents || it.memberDetails.isNotEmpty() }.map { it.id }.toSet())
+                    })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.tree_collapse_all)) }, onClick = {
+                        menu = false
+                        revealed = emptySet()
+                        save(emptySet())
+                    })
+                    DropdownMenuItem(enabled = !state.reconnecting, text = { Text(stringResource(R.string.create_channel)) },
+                        onClick = { menu = false; createChannel() })
+                }
+            }
+        }
+        LazyColumn(state = list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+            items(entries, key = { it.key }) { entry ->
+                val indent = (entry.depth.coerceAtMost(7) * 14).dp
+                when (entry) {
+                    is TreeEntry.Channel -> {
+                        val room = entry.room
+                        val active = room.id == current
+                        val colors = MaterialTheme.colorScheme
+                        val status = if (active) stringResource(R.string.tree_joined) else ""
+                        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                            .background(if (active) colors.secondaryContainer else Color.Transparent)
+                            .padding(start = indent), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).clickable { openChannel(room) }.heightIn(min = 48.dp)
+                                .semantics { if (status.isNotEmpty()) stateDescription = status }
+                                .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                TreeIcon(if (active) R.drawable.ic_tree_joined else R.drawable.ic_tree_channel,
+                                    tint = if (active) colors.primary else colors.onSurfaceVariant)
+                                Text(room.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                                if (room.iconId != 0u) ServerArtwork(model.artworkKey(room.iconId), 16.dp, null) { model.icon(room.iconId) }
+                                if (room.passwordRequired) TreeIcon(R.drawable.ic_tree_lock, stringResource(R.string.channel_password), small = true)
+                                if (room.subscribed || active) {
+                                    if (room.members.isNotEmpty()) {
+                                        TreeIcon(R.drawable.ic_tree_person, null, small = true)
+                                        Text(room.members.size.toString(), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                } else Text("—", color = colors.onSurfaceVariant)
+                            }
+                            if (room.id in parents || room.memberDetails.isNotEmpty()) {
+                                val open = room.id in expanded
+                                IconButton(onClick = {
+                                    if (open) {
+                                        revealed = revealed - room.id
+                                        save(saved - room.id)
+                                    } else save(saved + room.id)
+                                }) {
+                                    Icon(painterResource(R.drawable.ic_home_expand),
+                                        stringResource(if (open) R.string.tree_collapse else R.string.tree_expand, room.name),
+                                        Modifier.size(20.dp).rotate(if (open) 0f else -90f))
+                                }
+                            } else Spacer(Modifier.width(20.dp))
+                        }
+                    }
+                    is TreeEntry.Member -> TreeMemberRow(model, entry.member, Modifier.padding(start = indent), openMember)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TreeIcon(icon: Int, description: String? = null,
+                     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, small: Boolean = false) {
+    Icon(painterResource(icon), description, Modifier.size(if (small) 14.dp else 20.dp), tint = tint)
+}
+
+@Composable
+private fun TreeMemberRow(model: ConnectionModel, member: RoomMember, modifier: Modifier, open: (RoomMember) -> Unit) {
+    var speaking by remember(member.clientId, member.databaseId) { mutableStateOf(false) }
+    var locallyMuted by remember(member.databaseId) { mutableStateOf(false) }
+    val blocked = member.uid in model.blockedUids
+    LaunchedEffect(member.clientId, member.databaseId, blocked, member.awayMessage) {
+        speaking = false
+        if (!blocked && member.awayMessage == null) while (true) {
+            locallyMuted = !member.isSelf && model.speakerMix(member)?.muted == true
+            speaking = !locallyMuted && model.isSpeaking(member)
+            delay(250)
+        }
+    }
+    Row(modifier.fillMaxWidth().clickable { open(member) }.heightIn(min = 46.dp)
+        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        val icon = when {
+            speaking -> R.drawable.ic_tree_wave
+            blocked -> R.drawable.ic_tree_blocked
+            locallyMuted -> R.drawable.ic_voice_output_off
+            member.uid != null && member.uid in model.friends -> R.drawable.ic_tree_friend
+            else -> R.drawable.ic_tree_person
+        }
+        val label = when (icon) {
+            R.drawable.ic_tree_wave -> stringResource(R.string.speaking)
+            R.drawable.ic_tree_blocked -> stringResource(R.string.tree_blocked)
+            R.drawable.ic_voice_output_off -> stringResource(R.string.tree_local_mute)
+            R.drawable.ic_tree_friend -> stringResource(R.string.tree_friend)
+            else -> null
+        }
+        TreeIcon(icon, label, tint = if (speaking) Color(0xFF32A96B) else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(member.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium)
+        if (member.isSelf) Text(stringResource(R.string.you), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary)
+        if (member.awayMessage != null) TreeIcon(R.drawable.ic_tree_away, stringResource(R.string.tree_away), small = true)
+        val micOff = if (member.isSelf) model.microphoneMuted else member.microphoneMuted || !member.microphoneEnabled
+        if (micOff) TreeIcon(R.drawable.ic_tree_mic_off,
+            stringResource(R.string.tree_mic_muted), small = true)
+        if (member.iconId != 0u) ServerArtwork(model.artworkKey(member.iconId), 16.dp, null) { model.icon(member.iconId) }
+        val groups = member.serverGroups.filter { it.iconId != 0u }
+        if (groups.isNotEmpty()) GroupBadge("S", groups.map { it.name }, MaterialTheme.colorScheme.primary)
+        member.channelGroup?.takeIf { it.iconId != 0u }?.let {
+            GroupBadge("C", listOf(it.name), MaterialTheme.colorScheme.tertiary)
+        }
+    }
+}
+
+@Composable
+private fun GroupBadge(letter: String, names: List<String>, tint: Color) {
+    Text(letter, Modifier.clip(MaterialTheme.shapes.extraSmall).background(tint.copy(alpha = 0.13f))
+        .semantics { stateDescription = names.joinToString() }.padding(horizontal = 4.dp),
+        style = MaterialTheme.typography.labelSmall, color = tint)
+}
+private fun orderedRooms(rooms: List<Room>): List<Pair<Room, Int>> = buildList {
+    val groups = rooms.groupBy { it.parent }
+    val seen = mutableSetOf<ULong>()
+    fun visit(parent: ULong, depth: Int) {
+        val siblings = groups[parent].orEmpty()
+        val successors = siblings.groupBy { it.predecessor }
+        fun append(room: Room) {
+            if (seen.add(room.id)) {
+                add(room to depth)
+                visit(room.id, depth + 1)
+                successors[room.id].orEmpty().forEach(::append)
+            }
+        }
+        successors[0uL].orEmpty().forEach(::append)
+        siblings.forEach(::append)
+    }
+    visit(0uL, 0)
+    rooms.filter { it.id !in seen }.forEach { add(it to 0) }
+}

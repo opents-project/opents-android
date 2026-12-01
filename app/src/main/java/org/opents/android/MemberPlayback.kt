@@ -1,57 +1,292 @@
 package org.opents.android
 
-import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import uniffi.opents_core.RoomMember
 import uniffi.opents_core.SpeakerMix
 import uniffi.opents_core.SpeakerSpatialPosition
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MemberPlayback(model: ConnectionModel, member: RoomMember, onClose: () -> Unit) {
+fun MemberPlayback(
+    model: ConnectionModel,
+    member: RoomMember,
+    onChat: ((RoomMember) -> Unit)? = null,
+    onClose: () -> Unit,
+) {
+    val connection = model.snapshot
+    val generation = remember(model, member.clientId, member.databaseId, member.uid) { connection?.audioGeneration }
+    val canAct = connection?.reconnecting == false && connection.audioGeneration == generation &&
+        connection.currentChannel != null
+    fun currentMember(requireCurrentChannel: Boolean = false): RoomMember? {
+        val snapshot = model.snapshot ?: return null
+        if (!canAct || snapshot.reconnecting || snapshot.audioGeneration != generation ||
+            snapshot.currentChannel == null) return null
+        return snapshot.rooms.asSequence()
+            .filter { !requireCurrentChannel || it.id == snapshot.currentChannel }
+            .flatMap { it.memberDetails.asSequence() }
+            .firstOrNull { it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == member.uid }
+    }
+
     val current = model.speakerMix(member) ?: SpeakerMix(1f, 0f, false)
-    var mix by remember(member.databaseId) { mutableStateOf(current) }
-    var position by remember(member.databaseId) { mutableStateOf(model.spatialPosition(member.databaseId)) }
-    var quality by remember(member.databaseId) { mutableStateOf(model.memberQuality(member)) }
-    var speaking by remember(member.databaseId) { mutableStateOf(false) }
+    var mix by remember(generation, member.databaseId) { mutableStateOf(current) }
+    var position by remember(generation, member.databaseId) { mutableStateOf(model.spatialPosition(member.databaseId)) }
+    var quality by remember(generation, member.databaseId) { mutableStateOf(model.memberQuality(member)) }
+    var speaking by remember(generation, member.databaseId) { mutableStateOf(false) }
     var writingComplaint by remember { mutableStateOf(false) }
+    var showPoke by remember { mutableStateOf(false) }
+    var offlineRecipient by remember { mutableStateOf<OfflineMessageRecipient?>(null) }
     var removeAvatar by remember { mutableStateOf(false) }
     val chooseAvatar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
-        if (source != null) model.changeAvatar(source)
+        if (source != null && currentMember()?.isSelf == true) model.changeAvatar(source)
     }
-    LaunchedEffect(member.clientId, member.databaseId) {
+    LaunchedEffect(canAct, member.clientId, member.databaseId, member.uid) {
+        if (!canAct) {
+            onClose()
+            return@LaunchedEffect
+        }
+        if (generation != null) currentMember()?.let { model.requestMemberDetails(it, generation) }
         while (true) {
-            quality = model.memberQuality(member)
-            speaking = model.isSpeaking(member)
-            kotlinx.coroutines.delay(250)
+            val latest = currentMember()
+            quality = latest?.let(model::memberQuality)
+            speaking = latest?.let(model::isSpeaking) == true
+            delay(250)
         }
     }
 
     fun update(value: SpeakerMix) {
+        val latest = currentMember() ?: return
         mix = value
-        model.setSpeakerMix(member, value)
+        model.setSpeakerMix(latest, value)
     }
 
     fun reposition(value: SpeakerSpatialPosition?) {
+        val latest = currentMember() ?: return
         position = value
-        model.setSpatialPosition(member.databaseId, value)
+        model.setSpatialPosition(latest.databaseId, value)
+    }
+
+    val uid = member.uid
+    val sameChannel = uid != null && member.databaseId != 0uL && currentMember(requireCurrentChannel = true) != null
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.size(56.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Box(Modifier.clip(CircleShape), contentAlignment = Alignment.Center) {
+                        Text(member.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge)
+                        ServerArtwork(model.avatarKey(member), 56.dp, null) { model.avatar(member) }
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(member.name, style = MaterialTheme.typography.titleLarge)
+                    member.awayMessage?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                ServerArtwork(model.artworkKey(member.iconId), 20.dp, null) { model.icon(member.iconId) }
+                TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+            }
+
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+            ) {
+                if (!member.isSelf && !uid.isNullOrBlank()) {
+                    if (onChat != null) {
+                        FilledTonalButton(enabled = canAct, onClick = { currentMember()?.let(onChat) }) {
+                            Text(stringResource(R.string.member_direct_chat))
+                        }
+                    }
+                    TextButton(enabled = canAct, onClick = {
+                        val latest = currentMember()
+                        val latestUid = latest?.uid
+                        val snapshot = model.snapshot
+                        if (latest != null && !latest.isSelf && !latestUid.isNullOrBlank() &&
+                            latest.name.isNotBlank() && snapshot != null) {
+                            offlineRecipient = OfflineMessageRecipient(
+                                uid = latestUid,
+                                name = latest.name,
+                                serverKey = snapshot.serverKey,
+                                identityUid = snapshot.identityUid,
+                                generation = snapshot.audioGeneration,
+                            )
+                        }
+                    }) { Text(stringResource(R.string.write_offline_message)) }
+                }
+                MemberSection(R.string.status)
+                val status = buildList {
+                    if (speaking) add(stringResource(R.string.speaking))
+                    if (member.isRecording) add(stringResource(R.string.voice_recording_active))
+                    member.clientPlatform?.let { add(it) }
+                    member.opentsVersion?.let { add("OpenTS $it") }
+                    member.clientVersion?.let { add(stringResource(R.string.member_client_version, it)) }
+                }
+                if (status.isNotEmpty()) Text(status.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                quality?.let {
+                    val incomingLoss = it.incomingLoss?.let { loss -> (loss * 100).roundToInt().toString() }
+                    val outgoingLoss = it.outgoingLoss?.let { loss -> (loss * 100).roundToInt().toString() }
+                    Text(
+                        stringResource(
+                            R.string.member_latency,
+                            it.pingMs?.roundToInt()?.toString() ?: "—",
+                            it.deviationMs?.roundToInt()?.toString() ?: "—",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(R.string.member_packet_loss, incomingLoss ?: "—", outgoingLoss ?: "—"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(
+                            R.string.member_traffic,
+                            it.incomingBytesPerSecond?.toString() ?: "—",
+                            it.outgoingBytesPerSecond?.toString() ?: "—",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (status.isEmpty() && quality == null) {
+                    Text(stringResource(R.string.member_connected), style = MaterialTheme.typography.bodySmall)
+                }
+
+                val room = connection?.rooms?.firstOrNull { room -> room.memberDetails.any {
+                    it.clientId == member.clientId && it.databaseId == member.databaseId
+                } }
+                room?.let { Text(stringResource(R.string.member_in_channel, it.name)) }
+                if (member.serverGroups.isNotEmpty()) {
+                    Text(stringResource(R.string.member_server_groups, member.serverGroups.joinToString { it.name }))
+                }
+                member.channelGroup?.let { Text(stringResource(R.string.member_channel_group, it.name)) }
+                if (!member.isSelf) {
+                    MemberSection(R.string.member_playback)
+                    Text(stringResource(R.string.member_volume, (100 * mix.gain).roundToInt()))
+                    Slider(value = mix.gain, valueRange = 0f..2f, enabled = canAct, onValueChange = { update(mix.copy(gain = it)) })
+                    Text(stringResource(R.string.balance))
+                    Slider(value = mix.pan, valueRange = -1f..1f, enabled = canAct, onValueChange = { update(mix.copy(pan = it)) })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.mute_member), Modifier.weight(1f))
+                        Switch(checked = mix.muted, enabled = canAct, onCheckedChange = { update(mix.copy(muted = it)) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.spatial_audio), Modifier.weight(1f))
+                        Switch(checked = position != null, enabled = canAct, onCheckedChange = {
+                            reposition(if (it) SpeakerSpatialPosition(0f, 0f, 1f) else null)
+                        })
+                    }
+                    position?.let { spatial ->
+                        Text(stringResource(R.string.azimuth, spatial.azimuth.roundToInt()))
+                        Slider(spatial.azimuth, onValueChange = { reposition(spatial.copy(azimuth = it)) },
+                            valueRange = -180f..180f, enabled = canAct)
+                        Text(stringResource(R.string.elevation, spatial.elevation.roundToInt()))
+                        Slider(spatial.elevation, onValueChange = { reposition(spatial.copy(elevation = it)) },
+                            valueRange = -45f..45f, enabled = canAct)
+                        Text(stringResource(R.string.distance, spatial.distance))
+                        Slider(spatial.distance, onValueChange = { reposition(spatial.copy(distance = it)) },
+                            valueRange = 1f..8f, enabled = canAct)
+                    }
+                    TextButton(enabled = canAct, onClick = {
+                        update(SpeakerMix(1f, 0f, false))
+                        reposition(null)
+                    }) { Text(stringResource(R.string.reset_playback)) }
+                }
+
+                MemberSection(R.string.member_actions)
+                if (member.isSelf) {
+                    TextButton(enabled = canAct, onClick = {
+                        if (currentMember()?.isSelf == true) chooseAvatar.launch(arrayOf("image/*"))
+                    }) { Text(stringResource(R.string.choose_avatar)) }
+                    if (member.avatarRevision?.isNotBlank() == true) {
+                        TextButton(enabled = canAct, onClick = { removeAvatar = true }) { Text(stringResource(R.string.remove_avatar)) }
+                    }
+                } else if (uid != null) {
+                    TextButton(enabled = canAct, onClick = {
+                        currentMember()?.let {
+                            model.toggleWhisperTarget(null, uid, it.name)
+                            onClose()
+                        }
+                    }) {
+                        Text(stringResource(if (uid in model.whisperMembers) R.string.remove_whisper_target else R.string.whisper))
+                    }
+                    TextButton(enabled = canAct, onClick = { showPoke = true }) {
+                        Text(stringResource(R.string.poke))
+                    }
+                    TextButton(enabled = canAct, onClick = {
+                        currentMember()?.let { model.toggleFriend(uid, it.name) }
+                    }) {
+                        Text(stringResource(if (uid in model.friends) R.string.remove_contact else R.string.add_contact))
+                    }
+                    TextButton(enabled = canAct, onClick = {
+                        if (currentMember() != null) model.toggleBlocked(uid)
+                    }) { Text(stringResource(if (uid in model.blockedUids) R.string.unblock else R.string.block)) }
+                }
+                TextButton(enabled = sameChannel, onClick = {
+                    currentMember(requireCurrentChannel = true)?.let {
+                        model.changeMemberTalkPower(it, priority = true, enabled = !it.prioritySpeaker)
+                    }
+                }) {
+                    Text(stringResource(if (member.prioritySpeaker) R.string.clear_priority_speaker else R.string.set_priority_speaker))
+                }
+                if (!member.isSelf) {
+                    TextButton(enabled = sameChannel, onClick = {
+                        currentMember(requireCurrentChannel = true)?.let {
+                            model.changeMemberTalkPower(it, priority = false, enabled = !it.talkPowerGranted)
+                        }
+                    }) {
+                        Text(stringResource(if (member.talkPowerGranted) R.string.revoke_talk_power else R.string.grant_talk_power))
+                    }
+                    TextButton(enabled = canAct && member.databaseId != 0uL, onClick = { writingComplaint = true }) {
+                        Text(stringResource(R.string.report_member, member.name))
+                    }
+                }
+            }
+        }
+    }
+
+    offlineRecipient?.let { recipient ->
+        OfflineMessages(model, directRecipient = recipient) { offlineRecipient = null }
+    }
+
+    if (showPoke) {
+        var message by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPoke = false },
+            title = { Text(stringResource(R.string.poke_member_title, member.name)) },
+            text = { Field(stringResource(R.string.message), message) { message = it } },
+            confirmButton = {
+                TextButton(enabled = canAct, onClick = {
+                    val latest = currentMember()
+                    latest?.uid?.let { model.sendPoke(latest.clientId, it, message) }
+                    showPoke = false
+                }) { Text(stringResource(R.string.send)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPoke = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 
     if (writingComplaint) {
@@ -61,8 +296,8 @@ fun MemberPlayback(model: ConnectionModel, member: RoomMember, onClose: () -> Un
             title = { Text(stringResource(R.string.report_member, member.name)) },
             text = { Field(stringResource(R.string.reason), reason) { reason = it } },
             confirmButton = {
-                TextButton(enabled = reason.isNotBlank(), onClick = {
-                    model.submitComplaint(member, reason)
+                TextButton(enabled = canAct && reason.isNotBlank(), onClick = {
+                    currentMember()?.let { model.submitComplaint(it, reason) }
                     writingComplaint = false
                 }) { Text(stringResource(R.string.send)) }
             },
@@ -70,91 +305,31 @@ fun MemberPlayback(model: ConnectionModel, member: RoomMember, onClose: () -> Un
                 TextButton(onClick = { writingComplaint = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
-        return
     }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(member.name) },
-        text = {
-            Column(Modifier.heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ServerArtwork(model.avatarKey(member), 64.dp, member.name) { model.avatar(member) }
-                    ServerArtwork(model.artworkKey(member.iconId), 20.dp, null) { model.icon(member.iconId) }
-                }
-                if (member.isSelf) {
-                    TextButton(onClick = { chooseAvatar.launch(arrayOf("image/*")) }) {
-                        Text(stringResource(R.string.choose_avatar))
-                    }
-                    if (member.avatarRevision?.isNotBlank() == true) {
-                        TextButton(onClick = { removeAvatar = true }) { Text(stringResource(R.string.remove_avatar)) }
-                    }
-                }
-                if (speaking) Text(stringResource(R.string.speaking))
-                member.clientPlatform?.let { Text(it) }
-                member.opentsVersion?.let { Text("OpenTS $it") }
-                member.clientVersion?.let { Text("Client version: $it") }
-                quality?.let {
-                    Text("Ping: ${it.pingMs?.roundToInt() ?: "—"} ms")
-                    Text("Jitter: ${it.deviationMs?.roundToInt() ?: "—"} ms")
-                    val rx = it.incomingLoss?.let { loss -> (loss * 100).roundToInt() }
-                    val tx = it.outgoingLoss?.let { loss -> (loss * 100).roundToInt() }
-                    Text("Packet loss: ${rx ?: "—"}% in / ${tx ?: "—"}% out")
-                    Text("Traffic: ${it.incomingBytesPerSecond ?: "—"} B/s in / ${it.outgoingBytesPerSecond ?: "—"} B/s out")
-                }
-                TextButton(onClick = { model.changeMemberTalkPower(member, priority = true, enabled = !member.prioritySpeaker) }) {
-                    Text(stringResource(if (member.prioritySpeaker) R.string.clear_priority_speaker else R.string.set_priority_speaker))
-                }
-                if (!member.isSelf) {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    TextButton(onClick = { writingComplaint = true }) {
-                        Text(stringResource(R.string.report_member, member.name))
-                    }
-                    TextButton(onClick = { model.changeMemberTalkPower(member, priority = false, enabled = !member.talkPowerGranted) }) {
-                        Text(stringResource(if (member.talkPowerGranted) R.string.revoke_talk_power else R.string.grant_talk_power))
-                    }
-                    Text("Volume: ${(100 * mix.gain).roundToInt()}%")
-                    Slider(value = mix.gain, valueRange = 0f..2f, onValueChange = { update(mix.copy(gain = it)) })
-                    Text(stringResource(R.string.balance))
-                    Slider(value = mix.pan, valueRange = -1f..1f, onValueChange = { update(mix.copy(pan = it)) })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = mix.muted, onCheckedChange = { update(mix.copy(muted = it)) })
-                        Text(stringResource(R.string.mute_member), Modifier.padding(start = 12.dp))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = position != null, onCheckedChange = {
-                            reposition(if (it) SpeakerSpatialPosition(0f, 0f, 1f) else null)
-                        })
-                        Text(stringResource(R.string.spatial_audio), Modifier.padding(start = 12.dp))
-                    }
-                    position?.let { spatial ->
-                        Text(stringResource(R.string.azimuth, spatial.azimuth.roundToInt()))
-                        Slider(spatial.azimuth, onValueChange = { reposition(spatial.copy(azimuth = it)) },
-                            valueRange = -180f..180f)
-                        Text(stringResource(R.string.elevation, spatial.elevation.roundToInt()))
-                        Slider(spatial.elevation, onValueChange = { reposition(spatial.copy(elevation = it)) },
-                            valueRange = -45f..45f)
-                        Text(stringResource(R.string.distance, spatial.distance))
-                        Slider(spatial.distance, onValueChange = { reposition(spatial.copy(distance = it)) },
-                            valueRange = 1f..8f)
-                    }
-                    TextButton(onClick = { update(SpeakerMix(1f, 0f, false)); reposition(null) }) { Text(stringResource(R.string.reset_playback)) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
-    )
+
     if (removeAvatar) AlertDialog(
         onDismissRequest = { removeAvatar = false },
         title = { Text(stringResource(R.string.remove_avatar)) },
         confirmButton = {
-            TextButton(onClick = {
-                model.changeAvatar(null)
+            TextButton(enabled = canAct, onClick = {
+                if (currentMember()?.isSelf == true) model.changeAvatar(null)
                 removeAvatar = false
             }) { Text(stringResource(R.string.remove)) }
         },
         dismissButton = {
             TextButton(onClick = { removeAvatar = false }) { Text(stringResource(R.string.cancel)) }
         },
+    )
+}
+
+@Composable
+private fun MemberSection(label: Int) {
+    HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 10.dp))
+    Text(
+        stringResource(label),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(bottom = 4.dp),
     )
 }
 
