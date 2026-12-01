@@ -598,6 +598,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    internal fun currentConnectionBookmark(): Bookmark? {
+        val state = snapshot ?: return null
+        val connection = attemptedConnection?.login ?: return null
+        val uid = connectionChatIdentity?.takeIf { it.isNotBlank() } ?: return null
+        if (!active || state.reconnecting || state.currentChannel == null || state.error != null) return null
+        return currentServerBookmark(state.server, connection, uid)
+    }
+
     fun connect() {
         if (active) return
         val entered = login

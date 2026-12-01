@@ -40,6 +40,11 @@ internal data class BookmarkLibrary(
         )
     }
 
+    fun editDetails(id: String, name: String, folder: String): BookmarkLibrary {
+        val existing = bookmarks.firstOrNull { it.id == id } ?: return this
+        return save(existing.copy(name = name, folder = folder), id)
+    }
+
     fun removeBookmark(id: String) = copy(bookmarks = bookmarks.filterNot { it.id == id })
 
     fun toggleFolder(name: String): BookmarkLibrary {
@@ -82,3 +87,8 @@ internal data class BookmarkLibrary(
         return toMutableList().apply { add(index + step, removeAt(index)) }
     }
 }
+
+
+internal fun currentServerBookmark(serverName: String, connection: Login, actualIdentityUid: String): Bookmark =
+    Bookmark(serverName.ifBlank { connection.address },
+        connection.copy(identityUid = actualIdentityUid))

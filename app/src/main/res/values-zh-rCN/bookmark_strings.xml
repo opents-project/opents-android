@@ -12,4 +12,5 @@
     <string name="bookmark_empty_folder">空文件夹</string>
     <string name="bookmark_move_up">上移</string>
     <string name="bookmark_move_down">下移</string>
+    <string name="save_current_connection_bookmark">将当前连接保存为书签</string>
 </resources>

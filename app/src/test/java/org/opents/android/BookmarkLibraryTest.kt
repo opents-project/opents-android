@@ -71,4 +71,23 @@ class BookmarkLibraryTest {
         assertEquals(renamed, renamed.toggleFolder("Testing"))
         assertTrue(renamed.removeFolder("Renamed").saveFolder(null, "Renamed").collapsedFolders.isEmpty())
     }
+
+    @Test
+    fun currentConnectionBookmarkPinsEffectiveIdentityAndKeepsConnectionOptions() {
+        val bookmark = currentServerBookmark("Test server", login, "actual-uid")
+        assertEquals("Test server", bookmark.name)
+        assertEquals(login.copy(identityUid = "actual-uid"), bookmark.login)
+    }
+
+    @Test
+    fun editingDetailsRetainsLatestStoredLoginAndDoesNotRestoreDeletedEntry() {
+        val library = BookmarkLibrary().save(first, null)
+        val newLogin = first.login.copy(identityUid = "changed-uid", password = "updated")
+        val changed = library.save(first.copy(login = newLogin), first.id)
+
+        assertEquals(listOf(first.copy(name = "Renamed", folder = "Other", login = newLogin)),
+            changed.editDetails(first.id, "Renamed", "Other").bookmarks)
+        val removed = changed.removeBookmark(first.id)
+        assertEquals(removed, removed.editDetails(first.id, "Renamed", "Other"))
+    }
 }

@@ -127,6 +127,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
+    var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
+    var currentServerBookmark by remember(selected.id, model.active) { mutableStateOf<Bookmark?>(null) }
     val snackbar = remember(selected.id) { SnackbarHostState() }
     LaunchedEffect(selected.id, model.error, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
@@ -171,6 +173,11 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.offline_messages)) },
                                     enabled = model.snapshot?.currentChannel != null && model.snapshot?.reconnecting == false,
                                     onClick = { open = false; requestedPanel = ServerPanel.INBOX })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.save_current_connection_bookmark)) },
+                                    enabled = model.snapshot?.currentChannel != null && model.snapshot?.reconnecting == false,
+                                    onClick = { open = false; currentServerBookmark = model.currentConnectionBookmark() })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.manage_bookmarks)) },
+                                    onClick = { open = false; manageConnectedBookmarks = true })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.new_connection)) },
                                     onClick = { open = false; hub.add() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
@@ -189,6 +196,20 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                 if (model.active) Connected(model, split, tabs, requestedPanel, { requestedPanel = null }) { showContacts = true } else Connections(model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split)
             }
         }
+    }
+    if (manageConnectedBookmarks) {
+        BookmarkManagement(model, close = { manageConnectedBookmarks = false })
+    }
+    currentServerBookmark?.let { bookmark ->
+        var name by remember(bookmark.id) { mutableStateOf(bookmark.name) }
+        var folder by remember(bookmark.id) { mutableStateOf(bookmark.folder) }
+        BookmarkDetailsDialog(name, folder, { name = it }, { folder = it },
+            close = { currentServerBookmark = null },
+            save = {
+                val saved = bookmark.copy(name = name.trim(), folder = folder.trim())
+                model.updateBookmarks { it.save(saved, null) }
+                currentServerBookmark = null
+            })
     }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
@@ -360,29 +381,18 @@ private fun Connections(model: ConnectionModel, contacts: () -> Unit, updates: (
         )
     }
     if (editingBookmark) {
-        AlertDialog(
-            onDismissRequest = { editingBookmark = false },
-            title = { Text(stringResource(R.string.bookmark)) },
-            text = {
-                Column {
-                    Field(stringResource(R.string.name), bookmarkName) { bookmarkName = it }
-                    Field(stringResource(R.string.bookmark_folder), bookmarkFolder) { bookmarkFolder = it }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = bookmarkName.isNotBlank(), onClick = {
-                    val bookmark = Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim())
-                    val existingId = bookmarkId
-                    model.updateBookmarks { it.save(bookmark, existingId) }
-                    model.showConnectionForm = false
-                    editingBookmark = false
-                    bookmarkId = null
-                    bookmarkName = ""
-                    bookmarkFolder = ""
-                }) { Text(stringResource(R.string.save)) }
-            },
-            dismissButton = { TextButton(onClick = { editingBookmark = false }) { Text(stringResource(R.string.cancel)) } },
-        )
+        BookmarkDetailsDialog(bookmarkName, bookmarkFolder, { bookmarkName = it }, { bookmarkFolder = it },
+            close = { editingBookmark = false },
+            save = {
+                val bookmark = Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim())
+                val existingId = bookmarkId
+                model.updateBookmarks { it.save(bookmark, existingId) }
+                model.showConnectionForm = false
+                editingBookmark = false
+                bookmarkId = null
+                bookmarkName = ""
+                bookmarkFolder = ""
+            })
     }
 }
 

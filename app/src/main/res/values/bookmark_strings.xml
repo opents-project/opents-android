@@ -12,4 +12,5 @@
     <string name="bookmark_empty_folder">Empty folder</string>
     <string name="bookmark_move_up">Move up</string>
     <string name="bookmark_move_down">Move down</string>
+    <string name="save_current_connection_bookmark">Save current connection as bookmark</string>
 </resources>

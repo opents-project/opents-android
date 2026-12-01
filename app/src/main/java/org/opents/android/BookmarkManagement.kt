@@ -28,8 +28,8 @@ import androidx.compose.ui.window.DialogProperties
 internal fun BookmarkManagement(
     model: ConnectionModel,
     close: () -> Unit,
-    add: () -> Unit,
-    edit: (Bookmark) -> Unit,
+    add: (() -> Unit)? = null,
+    edit: ((Bookmark) -> Unit)? = null,
 ) {
     val library = model.bookmarkLibrary
     val root = library.root
@@ -37,6 +37,15 @@ internal fun BookmarkManagement(
     var folderName by rememberSaveable { mutableStateOf("") }
     var editingFolder by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<BookmarkRow?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var bookmarkName by rememberSaveable { mutableStateOf("") }
+    var bookmarkFolder by rememberSaveable { mutableStateOf("") }
+    val openBookmark: (Bookmark) -> Unit = edit ?: { bookmark ->
+        editingId = bookmark.id
+        bookmarkName = bookmark.name
+        bookmarkFolder = bookmark.folder
+    }
+
 
     fun folderEditor(name: String?) {
         renaming = name
@@ -60,7 +69,7 @@ internal fun BookmarkManagement(
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = add) { Text(stringResource(R.string.save_new_bookmark)) }
+                    if (add != null) TextButton(onClick = add) { Text(stringResource(R.string.save_new_bookmark)) }
                     TextButton(onClick = { folderEditor(null) }) { Text(stringResource(R.string.bookmark_new_folder)) }
                 }
                 model.error?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
@@ -80,7 +89,7 @@ internal fun BookmarkManagement(
                         }
                         when (row) {
                             is BookmarkRow.Server -> item(row.key) {
-                                ManagedBookmark(row.bookmark, false, edit, order) { removing = row }
+                                ManagedBookmark(row.bookmark, false, openBookmark, order) { removing = row }
                             }
                             is BookmarkRow.Folder -> {
                                 val open = row.name !in library.collapsedFolders
@@ -110,7 +119,7 @@ internal fun BookmarkManagement(
                                                     model.updateBookmarks { it.moveMember(row.name, member.id, 1) }
                                                 })
                                             }
-                                            ManagedBookmark(member, true, edit, memberOrder) { removing = BookmarkRow.Server(member) }
+                                            ManagedBookmark(member, true, openBookmark, memberOrder) { removing = BookmarkRow.Server(member) }
                                         }
                                     }
                                 }
@@ -119,6 +128,17 @@ internal fun BookmarkManagement(
                     }
                 }
             }
+        }
+
+        editingId?.let { id ->
+            BookmarkDetailsDialog(bookmarkName, bookmarkFolder, { bookmarkName = it }, { bookmarkFolder = it },
+                close = { editingId = null },
+                save = {
+                    val name = bookmarkName.trim()
+                    val folder = bookmarkFolder.trim()
+                    model.updateBookmarks { it.editDetails(id, name, folder) }
+                    editingId = null
+                })
         }
 
         if (editingFolder) {
@@ -245,4 +265,31 @@ private fun BookmarkOptions(@StringRes label: Int, actions: List<BookmarkAction>
             }
         }
     }
+}
+
+@Composable
+internal fun BookmarkDetailsDialog(
+    name: String,
+    folder: String,
+    nameChanged: (String) -> Unit,
+    folderChanged: (String) -> Unit,
+    close: () -> Unit,
+    save: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.bookmark)) },
+        text = {
+            Column {
+                Field(stringResource(R.string.name), name, edit = nameChanged)
+                Field(stringResource(R.string.bookmark_folder), folder, edit = folderChanged)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = save) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
