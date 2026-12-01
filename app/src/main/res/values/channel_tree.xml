@@ -19,4 +19,9 @@
     <string name="tree_talk_requested">Talk power requested</string>
     <string name="tree_talk_granted">Talk power granted</string>
     <string name="connection_detail">Details</string>
+    <string name="tree_password_protected">Password protected</string>
+    <plurals name="tree_member_count">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
 </resources>

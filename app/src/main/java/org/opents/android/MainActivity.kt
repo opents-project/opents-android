@@ -2,6 +2,11 @@ package org.opents.android
 
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -135,7 +140,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
     var currentServerBookmark by remember(selected.id, model.active) { mutableStateOf<Bookmark?>(null) }
     val snackbar = remember(selected.id) { SnackbarHostState() }
-    LaunchedEffect(selected.id, model.error, model.active) {
+    LaunchedEffect(selected.id, model.error, model.errorSequence, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
     }
     val voiceError = model.voiceErrorLabel?.let { stringResource(it) }
@@ -666,7 +671,7 @@ private fun Connected(model: ConnectionModel, split: ConnectionSplit?, tabs: @Co
     files?.let { (room, password) ->
         val server = state.serverKey
         if (server != null && state.identityUid.isNotEmpty()) {
-            ChannelFiles("${room.name} files", server, state.identityUid, room.id,
+            ChannelFiles(stringResource(R.string.channel_files_title, room.name), server, state.identityUid, room.id,
                 { model.channelFiles(room.id, password) }) { files = null }
         }
     }
@@ -795,7 +800,7 @@ private fun ChannelDialog(
     online: Boolean,
     joined: Boolean,
     close: () -> Unit,
-    join: suspend (String) -> String?,
+    join: suspend (String) -> OperationIssue?,
     edit: (ChannelEditorAction) -> Unit,
     details: (uniffi.opents_core.RoomMember) -> Unit,
     subscription: (Boolean) -> Unit,
@@ -804,12 +809,11 @@ private fun ChannelDialog(
 ) {
     var password by remember(room.id) { mutableStateOf("") }
     var joining by remember(room.id) { mutableStateOf(false) }
-    var joinError by remember(room.id) { mutableStateOf<String?>(null) }
+    var joinError by remember(room.id) { mutableStateOf<OperationIssue?>(null) }
     var showMenu by remember(room.id) { mutableStateOf(false) }
     val coroutine = rememberCoroutineScope()
-    val joinFailure = stringResource(R.string.channel_join_failed)
 
-    ServerDetails(inline, close) {
+    ServerDetails(inline, stringResource(R.string.channel_details_pane, room.name), close) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -817,9 +821,8 @@ private fun ChannelDialog(
             Column(Modifier.weight(1f)) {
                 Text(
                     room.name,
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 if (joined) {
                     Text(
@@ -855,10 +858,22 @@ private fun ChannelDialog(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
         ) {
             item {
-                Text(
-                    listOfNotNull(room.kind, room.codec, room.topic).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                val lifetime = when (room.kind) {
+                    "Temporary" -> stringResource(R.string.temporary)
+                    "SemiPermanent" -> stringResource(R.string.semi_permanent)
+                    "Permanent" -> stringResource(R.string.permanent)
+                    else -> room.kind
+                }
+                val codec = when (room.codec) {
+                    "OpusVoice" -> "Opus Voice"
+                    "OpusMusic" -> "Opus Music"
+                    else -> room.codec
+                }
+                Text(listOf(lifetime, codec).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall)
+                room.topic?.takeIf { it.isNotBlank() }?.let {
+                    Text(stringResource(R.string.channel_topic_value, it), style = MaterialTheme.typography.bodySmall)
+                }
                 room.description?.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 }
@@ -867,7 +882,11 @@ private fun ChannelDialog(
                     Field(stringResource(R.string.channel_password), password, secret = true) { password = it }
                 }
                 joinError?.let {
-                    Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+                    Text(
+                        it.message(),
+                        Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
                 if (joining) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 FlowRow(
@@ -885,7 +904,7 @@ private fun ChannelDialog(
                                 } catch (failure: kotlinx.coroutines.CancellationException) {
                                     throw failure
                                 } catch (failure: Exception) {
-                                    joinError = failure.localizedMessage ?: joinFailure
+                                    joinError = OperationIssue(R.string.channel_join_failed, details = failure.javaClass.simpleName)
                                 } finally {
                                     joining = false
                                 }
@@ -911,7 +930,7 @@ private fun ChannelDialog(
             }
             if (room.memberDetails.isNotEmpty()) item {
                 HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 12.dp))
-                Text(stringResource(R.string.channel_members), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.channel_members), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             }
             items(room.memberDetails, key = { it.clientId.toString() }) { member ->
                 val away = member.awayMessage?.takeIf { it.isNotBlank() }
@@ -919,7 +938,11 @@ private fun ChannelDialog(
                     { Text(away, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 }
                 ListItem(
-                    modifier = Modifier.clickable { details(member) },
+                    modifier = Modifier.clickable(
+                        onClickLabel = stringResource(R.string.open_member_details),
+                        role = Role.Button,
+                        onClick = { details(member) },
+                    ),
                     headlineContent = { Text(member.name) },
                     supportingContent = supporting,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),

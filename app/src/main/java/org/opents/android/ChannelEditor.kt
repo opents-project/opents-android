@@ -3,12 +3,15 @@ package org.opents.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,6 +19,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -50,14 +57,19 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
     var unlimited by remember { mutableStateOf(false) }
     var parent by remember { mutableStateOf(room?.parent ?: 0uL) }
     var predecessor by remember { mutableStateOf(room?.predecessor ?: 0uL) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<OperationIssue?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val formScroll = rememberScrollState()
+    LaunchedEffect(error) {
+        if (error != null) formScroll.scrollTo(0)
+    }
     val capacityChoice = when {
         unlimited -> ChannelCapacity.Unlimited
-        capacity.isNotBlank() -> capacity.toUIntOrNull()?.let { ChannelCapacity.Limited(it) }
+        capacity.isNotBlank() -> capacity.toIntOrNull()?.let { ChannelCapacity.Limited(it.toUInt()) }
         else -> null
     }
+    val invalidCapacity = !unlimited && capacity.isNotBlank() && capacityChoice == null
     LaunchedEffect(room?.description) {
         if (editing && !descriptionEdited) description = room?.description.orEmpty()
     }
@@ -88,9 +100,15 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
         onDismissRequest = { if (!busy) close() },
         title = { Text(stringResource(target.action.label)) },
         text = {
-            Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.heightIn(max = 450.dp).verticalScroll(formScroll),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                error?.let { Text(it) }
+                error?.let {
+                    Text(
+                        it.message(),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (busy) LinearProgressIndicator()
                 when {
                     creating || editing -> {
@@ -101,10 +119,7 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                             descriptionEdited = true
                         }, label = { Text(stringResource(R.string.description)) }, maxLines = 5)
                         if (editing) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(replacePassword, onCheckedChange = { replacePassword = it })
-                                Text(stringResource(R.string.replace_password))
-                            }
+                            ChannelEditorCheckbox(R.string.replace_password, replacePassword) { replacePassword = it }
                         }
                         if (creating || replacePassword) {
                             Field(stringResource(R.string.channel_password), password, secret = true) { password = it }
@@ -140,13 +155,21 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                                 ManagedCodec.MUSIC -> "Opus Music"
                             })
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(unlimited, onCheckedChange = { unlimited = it })
-                            Text(stringResource(R.string.unlimited_capacity))
-                        }
-                        if (!unlimited) Field(stringResource(R.string.capacity), capacity) {
-                            if (it.all(Char::isDigit)) capacity = it
-                        }
+                        ChannelEditorCheckbox(R.string.unlimited_capacity, unlimited) { unlimited = it }
+                        if (!unlimited) OutlinedTextField(
+                            capacity,
+                            onValueChange = { if (it.all(Char::isDigit)) capacity = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.capacity)) },
+                            singleLine = true,
+                            isError = invalidCapacity,
+                            supportingText = if (invalidCapacity) {
+                                { Text(stringResource(R.string.operation_invalid_capacity)) }
+                            } else null,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                            ),
+                        )
                     }
                     target.action == ChannelEditorAction.MOVE -> {
                         Text(stringResource(R.string.choose_parent))
@@ -174,7 +197,7 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
         },
         confirmButton = {
             TextButton(enabled = !busy && (!(creating || editing) || name.isNotBlank()) &&
-                (unlimited || capacity.isBlank() || capacityChoice != null), onClick = {
+                !invalidCapacity, onClick = {
                 error = null
                 busy = true
                 scope.launch {
@@ -184,7 +207,7 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                     } catch (failure: CancellationException) {
                         throw failure
                     } catch (failure: Exception) {
-                        error = failure.localizedMessage ?: "Channel change failed."
+                        error = OperationIssue(R.string.operation_channel_change_failed, details = failure.javaClass.simpleName)
                     } finally {
                         busy = false
                     }
@@ -195,6 +218,19 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
             TextButton(enabled = !busy, onClick = close) { Text(stringResource(R.string.cancel)) }
         },
     )
+}
+
+@Composable
+private fun ChannelEditorCheckbox(label: Int, selected: Boolean, update: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(selected, role = Role.Checkbox, onValueChange = update),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Checkbox(selected, onCheckedChange = null)
+        Text(stringResource(label))
+    }
 }
 
 private fun markSelected(selected: Boolean, text: String) = if (selected) "✓ $text" else text

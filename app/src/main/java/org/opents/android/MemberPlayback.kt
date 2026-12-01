@@ -3,6 +3,7 @@ package org.opents.android
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -11,7 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,7 +90,7 @@ internal fun MemberPlayback(
 
     val uid = member.uid
     val sameChannel = uid != null && member.databaseId != 0uL && currentMember(requireCurrentChannel = true) != null
-    ServerDetails(inline, onClose) {
+    ServerDetails(inline, stringResource(R.string.member_details_pane, member.name), onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -92,7 +98,7 @@ internal fun MemberPlayback(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(56.dp).clearAndSetSemantics { },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
@@ -102,7 +108,7 @@ internal fun MemberPlayback(
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(member.name, style = MaterialTheme.typography.titleLarge)
+                    Text(member.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     member.awayMessage?.takeIf { it.isNotBlank() }?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall)
                     }
@@ -193,30 +199,20 @@ internal fun MemberPlayback(
                 member.channelGroup?.let { Text(stringResource(R.string.member_channel_group, it.name)) }
                 if (!member.isSelf) {
                     MemberSection(R.string.member_playback)
-                    Text(stringResource(R.string.member_volume, (100 * mix.gain).roundToInt()))
-                    Slider(value = mix.gain, valueRange = 0f..2f, enabled = canAct, onValueChange = { update(mix.copy(gain = it)) })
-                    Text(stringResource(R.string.balance))
-                    Slider(value = mix.pan, valueRange = -1f..1f, enabled = canAct, onValueChange = { update(mix.copy(pan = it)) })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.mute_member), Modifier.weight(1f))
-                        Switch(checked = mix.muted, enabled = canAct, onCheckedChange = { update(mix.copy(muted = it)) })
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.spatial_audio), Modifier.weight(1f))
-                        Switch(checked = position != null, enabled = canAct, onCheckedChange = {
-                            reposition(if (it) SpeakerSpatialPosition(0f, 0f, 1f) else null)
-                        })
+                    MemberSlider(stringResource(R.string.member_volume, (100 * mix.gain).roundToInt()),
+                        mix.gain, 0f..2f, canAct) { update(mix.copy(gain = it)) }
+                    MemberSlider(stringResource(R.string.balance), mix.pan, -1f..1f, canAct) { update(mix.copy(pan = it)) }
+                    MemberToggle(R.string.mute_member, mix.muted, canAct) { update(mix.copy(muted = it)) }
+                    MemberToggle(R.string.spatial_audio, position != null, canAct) {
+                        reposition(if (it) SpeakerSpatialPosition(0f, 0f, 1f) else null)
                     }
                     position?.let { spatial ->
-                        Text(stringResource(R.string.azimuth, spatial.azimuth.roundToInt()))
-                        Slider(spatial.azimuth, onValueChange = { reposition(spatial.copy(azimuth = it)) },
-                            valueRange = -180f..180f, enabled = canAct)
-                        Text(stringResource(R.string.elevation, spatial.elevation.roundToInt()))
-                        Slider(spatial.elevation, onValueChange = { reposition(spatial.copy(elevation = it)) },
-                            valueRange = -45f..45f, enabled = canAct)
-                        Text(stringResource(R.string.distance, spatial.distance))
-                        Slider(spatial.distance, onValueChange = { reposition(spatial.copy(distance = it)) },
-                            valueRange = 1f..8f, enabled = canAct)
+                        MemberSlider(stringResource(R.string.azimuth, spatial.azimuth.roundToInt()),
+                            spatial.azimuth, -180f..180f, canAct) { reposition(spatial.copy(azimuth = it)) }
+                        MemberSlider(stringResource(R.string.elevation, spatial.elevation.roundToInt()),
+                            spatial.elevation, -45f..45f, canAct) { reposition(spatial.copy(elevation = it)) }
+                        MemberSlider(stringResource(R.string.distance, spatial.distance),
+                            spatial.distance, 1f..8f, canAct) { reposition(spatial.copy(distance = it)) }
                     }
                     TextButton(enabled = canAct, onClick = {
                         update(SpeakerMix(1f, 0f, false))
@@ -339,6 +335,13 @@ internal fun memberPlatformLabel(platform: String?): String? = when {
 
 @Composable
 private fun MemberValue(label: Int, value: String) {
+    if (LocalDensity.current.fontScale >= 1.3f) {
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 4.dp)) {
+            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -350,13 +353,33 @@ private fun MemberValue(label: Int, value: String) {
 }
 
 @Composable
+private fun MemberSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, enabled: Boolean, update: (Float) -> Unit) {
+    Text(label, Modifier.clearAndSetSemantics {})
+    Slider(value, onValueChange = update, modifier = Modifier.semantics { contentDescription = label },
+        enabled = enabled, valueRange = range)
+}
+
+@Composable
+private fun MemberToggle(label: Int, checked: Boolean, enabled: Boolean, update: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = update),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(label), Modifier.weight(1f))
+        Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+    }
+}
+
+@Composable
 private fun MemberSection(label: Int) {
     HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 10.dp))
     Text(
         stringResource(label),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(bottom = 4.dp),
+        modifier = Modifier.padding(bottom = 4.dp).semantics { heading() },
     )
 }
 

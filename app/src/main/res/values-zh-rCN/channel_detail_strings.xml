@@ -4,4 +4,10 @@
     <string name="channel_join_failed">无法加入频道。</string>
     <string name="channel_members">成员</string>
     <string name="poke_member_title">戳一戳 %1$s</string>
+    <string name="channel_files_title">%1$s的频道文件</string>
+    <string name="channel_details_pane">频道详情：%1$s</string>
+    <string name="member_details_pane">成员详情：%1$s</string>
+    <string name="channel_topic_value">主题：%1$s</string>
+    <string name="open_channel_details">打开频道详情</string>
+    <string name="open_member_details">打开成员详情</string>
 </resources>

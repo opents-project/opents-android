@@ -13,13 +13,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import uniffi.opents_core.Snapshot
@@ -115,7 +120,7 @@ internal fun ConnectedVoiceBar(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val toolbar: @Composable () -> Unit = {
                 IconButton(onClick = locateChannel, enabled = room != null) {
                     Icon(painterResource(R.drawable.ic_tree_locate), stringResource(R.string.tree_locate))
                 }
@@ -133,7 +138,7 @@ internal fun ConnectedVoiceBar(
                     IconButton(onClick = { showAudioMenu = true }) {
                         Icon(
                             painterResource(if (model.recordingVoice) R.drawable.ic_voice_record else R.drawable.ic_voice_settings),
-                            stringResource(if (model.recordingVoice) R.string.voice_recording_active else R.string.voice_controls),
+                            stringResource(if (model.recordingVoice) R.string.voice_controls_recording else R.string.voice_controls),
                             tint = if (model.recordingVoice) MaterialTheme.colorScheme.error else LocalContentColor.current,
                         )
                     }
@@ -157,7 +162,8 @@ internal fun ConnectedVoiceBar(
                         )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
+            }
+            val actions: @Composable RowScope.() -> Unit = {
                 val action = Modifier.weight(1f).heightIn(min = 48.dp)
                 if (whisper) {
                     PushToTalk(model, true, unavailable ?: R.string.tree_targets_unavailable.takeIf { activeTargets == null }, Modifier.size(48.dp))
@@ -169,6 +175,22 @@ internal fun ConnectedVoiceBar(
                     VoiceActivationStatus(model, unavailable, action)
                 } else {
                     ToggleMicrophone(model, unavailable, action)
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stack = maxWidth < (if (whisper) 360.dp else 320.dp) || LocalDensity.current.fontScale >= 1.3f
+                if (stack) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically) { toolbar() }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = actions)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        toolbar()
+                        Spacer(Modifier.width(8.dp))
+                        actions()
+                    }
                 }
             }
         }
@@ -211,7 +233,7 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
             else -> R.string.voice_input_idle
         }
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(label), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         }
     }
 }
@@ -248,7 +270,7 @@ private fun ToggleMicrophone(model: ConnectionModel, unavailable: Int?, modifier
             unavailable != null -> unavailable
             else -> R.string.voice_start_continuous
         }
-        Text(stringResource(label), maxLines = 2)
+        Text(stringResource(label), textAlign = TextAlign.Center)
     }
 }
 
@@ -271,12 +293,15 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
     val label = when {
         unavailable != null -> unavailable
         active && whisper && model.transmittingWhisper -> R.string.voice_whispering
+        active && whisper -> R.string.voice_whisper_paused
         whisper -> R.string.hold_to_whisper
         active -> R.string.talking
         else -> R.string.hold_to_talk
     }
+    val controlName = stringResource(if (whisper) R.string.voice_whisper_control else R.string.voice_talk_control)
+    val status = stringResource(label)
     val startAction = stringResource(if (whisper) R.string.voice_start_whisper else R.string.voice_start_talk)
-    val stopAction = stringResource(R.string.voice_stop_talk)
+    val stopAction = stringResource(if (whisper) R.string.voice_stop_whisper else R.string.voice_stop_talk)
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = when {
@@ -305,21 +330,22 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
             })
         }.semantics(mergeDescendants = true) {
             role = Role.Button
+            contentDescription = controlName
+            stateDescription = status
             if (!allowed && !active) disabled()
-            onClick(label = if (active) stopAction else startAction) {
-                if (!allowed && !active) false
-                else {
-                    if (active) end()
-                    else if (hasPermission()) begin(accessible = true)
-                    else permission.launch(Manifest.permission.RECORD_AUDIO)
-                    true
+            else onClick(label = if (active) stopAction else startAction) {
+                when {
+                    active -> { end(); true }
+                    hasPermission() -> begin(accessible = true)
+                    else -> { permission.launch(Manifest.permission.RECORD_AUDIO); true }
                 }
             }
         },
     ) {
         Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            if (whisper) Icon(painterResource(R.drawable.ic_voice_ear), stringResource(label))
-            else Text(stringResource(label), style = MaterialTheme.typography.labelLarge, maxLines = 2)
+            if (whisper) Icon(painterResource(R.drawable.ic_voice_ear), null)
+            else Text(status, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center)
         }
     }
 }
@@ -335,7 +361,10 @@ private fun SavedWhisperTarget(name: String, kind: Int, available: Boolean, enab
             }
         },
         trailingContent = {
-            TextButton(enabled = enabled, onClick = remove) { Text(stringResource(R.string.remove)) }
+            val removeLabel = stringResource(R.string.whisper_remove_named_target, name)
+            TextButton(enabled = enabled, onClick = remove, modifier = Modifier.semantics {
+                contentDescription = removeLabel
+            }) { Text(stringResource(R.string.remove), Modifier.clearAndSetSemantics {}) }
         },
     )
 }

@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -107,7 +108,15 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var identityAliases by mutableStateOf(emptyMap<String, String>())
         private set
-    var error by mutableStateOf<String?>(null)
+    private var lastError by mutableStateOf<String?>(null)
+    internal var errorSequence by mutableIntStateOf(0)
+        private set
+    var error: String?
+        get() = lastError
+        set(value) {
+            lastError = value
+            if (value != null) errorSequence++
+        }
     var blockedUids by mutableStateOf(emptySet<String>())
         private set
     var friends by mutableStateOf(emptyMap<String, String>())
@@ -313,7 +322,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         ""
                     }
                     if (session === current && snapshot?.audioGeneration == state.audioGeneration) {
-                        current.setAvatarRevision(revision, state.audioGeneration)?.let { error = it.toString() }
+                        current.setAvatarRevision(revision, state.audioGeneration)?.let { error = operationMessage(OperationIssue.fromTalkPower(it)) }
                     }
                 } finally {
                     prepared.delete()
@@ -418,7 +427,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         channel, state.audioGeneration)
                     if (session !== current || snapshot?.audioGeneration != state.audioGeneration) return@report
                     if (failure != null) {
-                        error = failure.toString()
+                        error = operationMessage(OperationIssue.fromTalkPower(failure))
                     } else if (attempt == recordingAttempt && visible && output.canRecord) {
                         output.setRecorder(WavRecording(file, viewModelScope) { failureMessage ->
                             viewModelScope.launch {
@@ -447,14 +456,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         recordingVoice = false
         val channel = snapshot?.currentChannel ?: return
         command { current, generation ->
-            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false), channel, generation)?.toString()
+            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false), channel, generation)?.let(OperationIssue::fromTalkPower)
         }
     }
 
     fun requestTalkPower(reason: String?) {
         val channel = snapshot?.currentChannel ?: return
         command { current, generation ->
-            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Request(reason), channel, generation)?.toString()
+            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Request(reason), channel, generation)?.let(OperationIssue::fromTalkPower)
         }
     }
 
@@ -466,31 +475,31 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         } else {
             uniffi.opents_core.TalkPowerChange.Member(member.clientId, member.databaseId, uid, enabled)
         }
-        command { current, generation -> current.changeTalkPower(change, channel, generation)?.toString() }
+        command { current, generation -> current.changeTalkPower(change, channel, generation)?.let(OperationIssue::fromTalkPower) }
     }
 
     fun submitComplaint(member: uniffi.opents_core.RoomMember, reason: String) {
         command { current, generation ->
-            current.complainAboutMember(member.clientId, member.databaseId, reason, generation)
+            current.complainAboutMember(member.clientId, member.databaseId, reason, generation)?.let(::coreOperationIssue)
         }
     }
 
     fun setSubscription(room: uniffi.opents_core.Room, subtree: Boolean) {
         command { session, generation ->
-            session.changeChannelSubscription(room.id, subtree, !room.subscribed, generation)?.toString()
+            session.changeChannelSubscription(room.id, subtree, !room.subscribed, generation)?.let(OperationIssue::fromSubscription)
         }
     }
 
     fun sendPoke(clientId: UShort, uid: String, message: String) {
-        command { session, generation -> session.sendPoke(clientId, uid, message, generation) }
+        command { session, generation -> session.sendPoke(clientId, uid, message, generation)?.let(::coreOperationIssue) }
     }
 
     fun updateNickname(nickname: String) {
-        command { session, generation -> session.changeNickname(nickname, generation) }
+        command { session, generation -> session.changeNickname(nickname, generation)?.let(::coreOperationIssue) }
     }
 
     fun updateAway(reason: String?) {
-        command { session, generation -> session.setAway(reason, generation) }
+        command { session, generation -> session.setAway(reason, generation)?.let(::coreOperationIssue) }
     }
 
     fun toggleWhispersBlocked() {
@@ -532,14 +541,20 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         audio?.setSpeakerMix(member, mix)
     }
 
-    private fun command(action: suspend (Session, ULong) -> String?) {
+    private fun coreOperationIssue(message: String) = OperationIssue.fromCore(message, R.string.operation_failed)
+
+    private fun operationMessage(issue: OperationIssue) = issue.message(getApplication<Application>())
+
+    private fun command(action: suspend (Session, ULong) -> OperationIssue?) {
         val current = session ?: return
         val state = snapshot ?: return
         if (state.reconnecting || state.currentChannel == null) return
         viewModelScope.launch {
             report {
                 val failure = action(current, state.audioGeneration)
-                if (failure != null && session === current) error = failure
+                if (failure != null && session === current && snapshot?.audioGeneration == state.audioGeneration) {
+                    error = operationMessage(failure)
+                }
             }
         }
     }
@@ -607,7 +622,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         command { current, generation ->
             val failure = current.redeemPrivilegeKey(key.trim(), generation)
             if (failure == null && session === current) privilegeKey = ""
-            failure
+            failure?.let(::coreOperationIssue)
         }
     }
 
@@ -1205,27 +1220,27 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         sharingMicrophone = false
     }
 
-    suspend fun join(channel: ULong, password: String): String? {
-        val current = session ?: return "Connection unavailable."
-        if (snapshot?.reconnecting != false) return "Connection unavailable."
+    internal suspend fun join(channel: ULong, password: String): OperationIssue? {
+        val current = session ?: return OperationIssue(R.string.operation_connection_unavailable)
+        val state = snapshot ?: return OperationIssue(R.string.operation_connection_unavailable)
+        if (state.reconnecting) return OperationIssue(R.string.operation_connection_unavailable)
         val failure = current.joinChannel(channel, password)
-        if (session !== current) return "Connection changed."
-        return when (failure) {
-            null -> null
-            is uniffi.opents_core.JoinFailure.Other -> failure.message
-            is uniffi.opents_core.JoinFailure.PermissionDenied ->
-                failure.permission?.let { "Permission denied (#$it)." } ?: "Permission denied."
-            is uniffi.opents_core.JoinFailure.ServerRejected -> "${failure.reason} (#${failure.code})"
+        if (session !== current || snapshot?.audioGeneration != state.audioGeneration) {
+            return OperationIssue(R.string.operation_interrupted)
         }
+        return failure?.let(OperationIssue::fromJoin)
     }
 
-    suspend fun changeChannel(change: uniffi.opents_core.ChannelChange): String? {
-        val current = session ?: return "Connection unavailable."
-        val state = snapshot ?: return "Connection unavailable."
-        if (state.reconnecting || state.currentChannel == null) return "Connection unavailable."
+    internal suspend fun changeChannel(change: uniffi.opents_core.ChannelChange): OperationIssue? {
+        val current = session ?: return OperationIssue(R.string.operation_connection_unavailable)
+        val state = snapshot ?: return OperationIssue(R.string.operation_connection_unavailable)
+        if (state.reconnecting || state.currentChannel == null) {
+            return OperationIssue(R.string.operation_connection_unavailable)
+        }
         val failure = current.changeChannel(change, state.audioGeneration)
-        return if (session === current && snapshot?.audioGeneration == state.audioGeneration) failure
-        else "Connection changed."
+        return if (session === current && snapshot?.audioGeneration == state.audioGeneration) {
+            failure?.let { OperationIssue.fromCore(it, R.string.operation_channel_change_failed) }
+        } else OperationIssue(R.string.operation_interrupted)
     }
 
     fun send(scope: ChatScope, message: String) {

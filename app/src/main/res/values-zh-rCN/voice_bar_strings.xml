@@ -26,4 +26,9 @@
     <string name="route_bluetooth_le">蓝牙 LE 音频</string>
     <string name="route_hearing_aid">助听器</string>
     <string name="route_other">其他音频设备</string>
+    <string name="voice_controls_recording">语音控制，正在录音</string>
+    <string name="voice_whisper_control">耳语</string>
+    <string name="voice_talk_control">按键说话</string>
+    <string name="voice_stop_whisper">停止耳语</string>
+    <string name="whisper_remove_named_target">移除耳语目标 %1$s</string>
 </resources>

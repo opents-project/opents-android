@@ -14,8 +14,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -89,11 +94,13 @@ internal fun ChannelBrowser(
     }
     LaunchedEffect(server, current, path, locateRequest) { if (path.isNotEmpty()) locate() }
     val entries = remember(ordered, expanded) { channelEntries(ordered, expanded) }
+    val compactIndent = LocalDensity.current.fontScale >= 1.3f
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.channel_tree), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.channel_tree), Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium)
             Box {
                 IconButton(onClick = { menu = true }) { HomeIcon(R.drawable.ic_home_more, stringResource(R.string.tree_options)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -113,17 +120,26 @@ internal fun ChannelBrowser(
         }
         LazyColumn(state = list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
             items(entries, key = { it.key }) { entry ->
-                val indent = (entry.depth.coerceAtMost(7) * 14).dp
+                val indent = if (compactIndent) (entry.depth.coerceAtMost(5) * 8).dp else (entry.depth.coerceAtMost(7) * 14).dp
                 when (entry) {
                     is TreeEntry.Channel -> {
                         val room = entry.room
                         val active = room.id == current
                         val colors = MaterialTheme.colorScheme
-                        val status = if (active) stringResource(R.string.tree_joined) else ""
+                        val status = buildList {
+                            if (active) add(stringResource(R.string.tree_joined))
+                            if (room.passwordRequired) add(stringResource(R.string.tree_password_protected))
+                            if ((room.subscribed || active) && room.members.isNotEmpty()) {
+                                add(pluralStringResource(R.plurals.tree_member_count, room.members.size, room.members.size))
+                            }
+                        }.joinToString()
                         Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                             .background(if (active) colors.secondaryContainer else Color.Transparent)
                             .padding(start = indent), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f).clickable { openChannel(room) }.heightIn(min = 48.dp)
+                            Row(Modifier.weight(1f).clickable(
+                                onClickLabel = stringResource(R.string.open_channel_details), role = Role.Button,
+                                onClick = { openChannel(room) },
+                            ).heightIn(min = 48.dp)
                                 .semantics { if (status.isNotEmpty()) stateDescription = status }
                                 .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -132,13 +148,14 @@ internal fun ChannelBrowser(
                                 Text(room.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                                 if (room.iconId != 0u) ServerArtwork(model.artworkKey(room.iconId), 16.dp, null) { model.icon(room.iconId) }
-                                if (room.passwordRequired) TreeIcon(R.drawable.ic_tree_lock, stringResource(R.string.channel_password), small = true)
+                                if (room.passwordRequired) TreeIcon(R.drawable.ic_tree_lock, small = true)
                                 if (room.subscribed || active) {
                                     if (room.members.isNotEmpty()) {
                                         TreeIcon(R.drawable.ic_tree_person, null, small = true)
-                                        Text(room.members.size.toString(), style = MaterialTheme.typography.labelMedium)
+                                        Text(room.members.size.toString(), Modifier.clearAndSetSemantics {},
+                                            style = MaterialTheme.typography.labelMedium)
                                     }
-                                } else Text("—", color = colors.onSurfaceVariant)
+                                } else Text("—", Modifier.clearAndSetSemantics {}, color = colors.onSurfaceVariant)
                             }
                             if (room.id in parents || room.memberDetails.isNotEmpty()) {
                                 val open = room.id in expanded
@@ -181,7 +198,10 @@ private fun TreeMemberRow(model: ConnectionModel, member: RoomMember, modifier: 
             delay(250)
         }
     }
-    Row(modifier.fillMaxWidth().clickable { open(member) }.heightIn(min = 46.dp)
+    Row(modifier.fillMaxWidth().clickable(
+        onClickLabel = stringResource(R.string.open_member_details), role = Role.Button,
+        onClick = { open(member) },
+    ).heightIn(min = 48.dp)
         .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         val icon = when {
@@ -199,7 +219,7 @@ private fun TreeMemberRow(model: ConnectionModel, member: RoomMember, modifier: 
             else -> null
         }
         TreeIcon(icon, label, tint = if (speaking) Color(0xFF32A96B) else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(member.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(member.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium)
         if (member.isSelf) Text(stringResource(R.string.you), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary)

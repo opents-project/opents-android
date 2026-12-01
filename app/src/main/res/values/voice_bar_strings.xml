@@ -26,4 +26,9 @@
     <string name="route_bluetooth_le">Bluetooth LE audio</string>
     <string name="route_hearing_aid">Hearing aid</string>
     <string name="route_other">Other audio device</string>
+    <string name="voice_controls_recording">Voice controls, recording audio</string>
+    <string name="voice_whisper_control">Whisper</string>
+    <string name="voice_talk_control">Push to talk</string>
+    <string name="voice_stop_whisper">Stop whispering</string>
+    <string name="whisper_remove_named_target">Remove whisper target %1$s</string>
 </resources>

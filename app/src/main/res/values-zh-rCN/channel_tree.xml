@@ -19,4 +19,8 @@
     <string name="tree_talk_requested">已申请发言权</string>
     <string name="tree_talk_granted">已获发言权</string>
     <string name="connection_detail">详情</string>
+    <string name="tree_password_protected">需要密码</string>
+    <plurals name="tree_member_count">
+        <item quantity="other">%d 位成员</item>
+    </plurals>
 </resources>
