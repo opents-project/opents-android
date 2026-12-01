@@ -21,11 +21,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-internal val connectionSplitMinimumWidth = 740.dp
+internal val connectionSplitMinimumWidth = 600.dp
 private val minimumSidebarWidth = 224.dp
 private val minimumDetailWidth = 320.dp
 private val maximumSidebarWidth = 560.dp
-private val handleWidth = 32.dp
+private val handleWidth = 48.dp
 private val resizeStep = 32.dp
 
 internal class ConnectionSplit(
