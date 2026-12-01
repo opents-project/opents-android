@@ -90,7 +90,8 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           "$signer" verify --verbose --print-certs opents-android.apk | tee "$RUNNER_TEMP/cert.txt"
           expected=686bd245c6044e78845a2f0041b44a803e0539e87b821fe0d2932eb9176d9c8b
-          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert.txt")" = "$expected"
+          actual=$(awk '/ certificate SHA-256 digest: / {print $NF}' "$RUNNER_TEMP/cert.txt" | sort -u)
+          test "$actual" = "$expected"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: opents-android-signed

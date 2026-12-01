@@ -31,3 +31,7 @@ Set `-Popents.updateFeed=https://updates.example/open-ts.json` in builds that sh
 ```
 
 Set `-Popents.versionCode` and `-Popents.versionName` for a versioned build. Additional keys are `prerelease` and `snapshot`. The debug CI workflow builds APK artifacts with no update endpoint. See [功能对照与验收](docs/验收.md) for current coverage.
+
+## Signed CI builds
+
+In GitHub Actions, open **Android CI** and choose **Run workflow** on `main`. Select **Build and verify an APK with the OpenTS distribution certificate**. The build job produces the unsigned release APK. A separate runner signs it, verifies the APK against the pinned certificate SHA-256 fingerprint and stores `opents-android-signed` for seven days. Pull requests and pushes run the regular debug checks. The signing workflow uses repository Secrets named `RELEASE_ANDROID_KEYSTORE_BASE64`, `RELEASE_ANDROID_KEYSTORE_PASSWORD`, `RELEASE_ANDROID_KEY_ALIAS` and `RELEASE_ANDROID_KEY_PASSWORD`.
