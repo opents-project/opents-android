@@ -72,13 +72,14 @@ internal data class OperationIssue(
             val label = when (message) {
                 "Connection interrupted", "Connection closed", "Client is not ready",
                 "Currently not connected", "Connection does not exist anymore" -> R.string.operation_interrupted
-                "Server denied permission", "You lack permission to poke this member.",
-                "You lack permission to send this message." -> R.string.operation_permission_denied
+                "Server denied permission", "You lack permission to poke this member." -> R.string.operation_permission_denied
+                "You lack permission to send this message." -> R.string.chat_send_permission_denied
+                "Your current channel has changed." -> R.string.operation_channel_changed
                 "The recipient is no longer available." -> R.string.member_unavailable
                 "The server did not allow this nickname change." -> R.string.operation_permission_denied
                 "Channel change timed out" -> R.string.operation_join_not_confirmed
                 "No confirmation. Check the channel list before retrying." -> R.string.operation_channel_not_confirmed
-                "Unable to queue the channel change." -> R.string.operation_busy
+                "Unable to queue the channel change.", "Unable to queue the message." -> R.string.operation_busy
                 "Channel is unavailable." -> R.string.operation_channel_unavailable
                 "The parent channel is unavailable." -> R.string.operation_parent_unavailable
                 "The selected channel position is unavailable." -> R.string.operation_position_unavailable

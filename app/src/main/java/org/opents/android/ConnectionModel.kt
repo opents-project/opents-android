@@ -1258,7 +1258,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     chatHistory.finishDraftSend(sentDraft, succeeded = failure == null)
                     if (session === current) {
                         receiveChat(current.takeChat())
-                        if (failure != null) error = failure
+                        if (failure != null && snapshot?.audioGeneration == state.audioGeneration) {
+                            error = operationMessage(coreOperationIssue(failure))
+                        }
                     }
                 }
             } finally {

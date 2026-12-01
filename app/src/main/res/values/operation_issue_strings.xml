@@ -1,4 +1,5 @@
 <resources>
+    <string name="chat_send_permission_denied">You do not have permission to send this message.</string>
     <string name="operation_failed">The operation failed.</string>
     <string name="operation_channel_change_failed">Unable to change the channel.</string>
     <string name="operation_connection_unavailable">There is no active connection.</string>
