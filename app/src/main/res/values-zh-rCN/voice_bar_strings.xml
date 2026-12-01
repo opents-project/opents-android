@@ -6,6 +6,7 @@
     <string name="voice_listening">正在监听语音</string>
     <string name="voice_input_idle">麦克风空闲</string>
     <string name="voice_allow_microphone">允许使用麦克风</string>
+    <string name="voice_whisper_paused">耳语已暂停</string>
     <string name="voice_whispering">正在耳语</string>
     <string name="voice_start_whisper">开始耳语</string>
     <string name="voice_start_talk">开始发言</string>

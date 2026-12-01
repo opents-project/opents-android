@@ -132,7 +132,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var accessibleWhisperHold = false
     var whisperHeld by mutableStateOf(false)
         private set
-    val transmittingWhisper: Boolean get() = transmission?.targets != null
+    val transmittingWhisper: Boolean get() = sharingMicrophone && transmission?.targets != null
     var locallySpeaking by mutableStateOf(false)
         private set
     var sharingMicrophone by mutableStateOf(false)
@@ -757,7 +757,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     )
                     sharingMicrophone = audio?.isRecording == true
                     if (sharingMicrophone && transmission?.stillAvailable(state, whisperChannels.keys, whisperMembers.keys) != true) {
-                        endTalk()
+                        // A recipient leaving stops audio; only releasing the whisper control opens public VAD again.
+                        endTalk(keepWhisperHold = whisperHeld && transmission?.targets != null)
                     }
                     locallySpeaking = sharingMicrophone && audio?.locallySpeaking == true
                     updateAutomaticCapture(state)
@@ -1113,9 +1114,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (whisperHeld || (sharingMicrophone && transmissionMode != TransmissionMode.VOICE_ACTIVATION)) return false
         val state = session?.snapshot() ?: return false
         val channel = state.currentChannel ?: return false
-        val targets = activeWhisperTargets(state) ?: return false
-        val request = ActiveTransmission(channel, state.audioGeneration, targets)
-        if (!request.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) return false
+        val request = activeWhisperTargets(state)?.let { ActiveTransmission(channel, state.audioGeneration, it) }
+            ?.takeIf { it.stillAvailable(state, whisperChannels.keys, whisperMembers.keys) }
+        // A physical press still silences channel VAD if the last recipient just went offline.
+        if (request == null && (accessible || transmissionMode != TransmissionMode.VOICE_ACTIVATION)) return false
         endTalk()
         whisperHeld = true
         accessibleWhisperHold = accessible
@@ -1153,7 +1155,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun beginTalk(): Boolean = startTransmission(null)
+    fun beginTalk(): Boolean = !whisperHeld && startTransmission(null)
 
     private fun startTransmission(whisper: ActiveTransmission?): Boolean {
         if (sharingMicrophone) return false
@@ -1172,9 +1174,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         return true
     }
 
-    fun endTalk() {
-        if (accessibleWhisperHold) whisperHeld = false
-        accessibleWhisperHold = false
+    fun endTalk(keepWhisperHold: Boolean = false) {
+        if (accessibleWhisperHold && !keepWhisperHold) {
+            whisperHeld = false
+            accessibleWhisperHold = false
+        }
         activationAttempted = false
         pendingWhisper = null
         transmission = null

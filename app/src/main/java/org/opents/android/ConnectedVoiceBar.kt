@@ -205,6 +205,7 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
         val label = when {
             unavailable != null -> unavailable
             model.transmittingWhisper -> R.string.voice_whispering
+            model.whisperHeld -> R.string.voice_whisper_paused
             model.locallySpeaking -> R.string.talking
             model.sharingMicrophone -> R.string.voice_listening
             else -> R.string.voice_input_idle
@@ -258,6 +259,8 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
     val active = if (whisper) model.whisperHeld else model.sharingMicrophone && !model.transmittingWhisper
     val allowed by rememberUpdatedState(unavailable == null && (!model.sharingMicrophone || active ||
         (whisper && model.transmissionMode == TransmissionMode.VOICE_ACTIVATION)))
+    val silenceChannelWhilePressed by rememberUpdatedState(whisper &&
+        model.transmissionMode == TransmissionMode.VOICE_ACTIVATION && unavailable == R.string.tree_targets_unavailable)
     fun begin(accessible: Boolean = false) = if (whisper) model.beginWhisperHold(accessible) else model.beginTalk()
     fun end() = if (whisper) model.endWhisperHold() else model.endTalk()
     DisposableEffect(model, whisper) {
@@ -288,9 +291,9 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
         },
         modifier = modifier.pointerInput(model, whisper) {
             detectTapGestures(onPress = {
-                if (!allowed) return@detectTapGestures
+                if (!allowed && !silenceChannelWhilePressed) return@detectTapGestures
                 if (!hasPermission()) {
-                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                    if (allowed) permission.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
                     if (!begin()) return@detectTapGestures
                     try {
