@@ -38,7 +38,6 @@ class AndroidVoice(
     private val scope: CoroutineScope,
     private val reportEcho: (EchoCancellation) -> Unit,
     private val stopSessionRecording: () -> Unit,
-    private val reportError: (String) -> Unit,
 ) {
     private var playbackJob: Job? = null
     private var captureJob: Job? = null
@@ -79,8 +78,9 @@ class AndroidVoice(
     }
 
     val isRecording get() = recording
-    var captureFailed by mutableStateOf(false)
+    var errorLabel by mutableStateOf<Int?>(null)
         private set
+    val captureFailed get() = errorLabel == R.string.voice_microphone_interrupted
     val locallySpeaking get() = voice.isLocallySpeaking()
     internal val captureIdle get() = !recording && captureJob?.isCompleted != false
     internal val canRecord get() = outputEnabled && !muted && playbackJob?.isActive == true
@@ -122,6 +122,7 @@ class AndroidVoice(
         muted = outputMuted
         if (enabled && !muted) {
             if (playbackJob?.isActive != true) {
+                if (errorLabel == R.string.voice_output_unavailable) errorLabel = null
                 playbackJob = scope.launch {
                     try {
                         withContext(Dispatchers.IO) { play() }
@@ -131,7 +132,8 @@ class AndroidVoice(
                         stopTalking()
                         playback(false, muted)
                         stopSessionRecording()
-                        reportError(failure.localizedMessage ?: "Audio output failed.")
+                        android.util.Log.w("OpenTS.Audio", "Playback failed", failure)
+                        errorLabel = R.string.voice_output_unavailable
                     }
                 }
             }
@@ -175,11 +177,11 @@ class AndroidVoice(
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
         recording = true
-        captureFailed = false
+        errorLabel = null
         updateDevices()
         if (!voice.setWhisperTargets(targets) && targets != null) {
             stopTalking()
-            reportError("Whisper target is unavailable.")
+            errorLabel = R.string.tree_targets_unavailable
             return false
         }
         activationGate = gate
@@ -202,8 +204,8 @@ class AndroidVoice(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                captureFailed = true
-                reportError(failure.localizedMessage ?: "Microphone interrupted.")
+                android.util.Log.w("OpenTS.Audio", "Capture failed", failure)
+                errorLabel = R.string.voice_microphone_interrupted
             } finally {
                 if (recording) stopTalking()
                 reportLevel(-100f)

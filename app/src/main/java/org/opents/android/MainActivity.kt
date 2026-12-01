@@ -137,6 +137,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     LaunchedEffect(selected.id, model.error, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
     }
+    val voiceError = model.voiceErrorLabel?.let { stringResource(it) }
+    LaunchedEffect(selected.id, voiceError) {
+        if (voiceError != null) snackbar.showSnackbar(voiceError)
+    }
     val tabs: @Composable () -> Unit = {
         if (hub.tabs.size > 1) {
             val insets = if (!wide && !model.active) Modifier.statusBarsPadding() else Modifier

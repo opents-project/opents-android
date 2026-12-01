@@ -740,9 +740,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         }
                         releaseAudio()
                         val manager = getApplication<Application>().getSystemService(AudioManager::class.java)
-                        audio = AndroidVoice(manager, connected.audio(), viewModelScope, { echoCancellation = it }, ::stopRecording) {
-                            if (attempt == connectionAttempt) error = it
-                        }
+                        audio = AndroidVoice(manager, connected.audio(), viewModelScope, { echoCancellation = it }, ::stopRecording)
                         audio?.blockSpeakers(blockedUids)
                         audioGeneration = state.audioGeneration
                         refreshAudio()
@@ -1106,6 +1104,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    val voiceErrorLabel get() = audio?.errorLabel
     val captureFailed get() = audio?.captureFailed == true
 
     fun retryVoiceActivation() { activationAttempted = false }
