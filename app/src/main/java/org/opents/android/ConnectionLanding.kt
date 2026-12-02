@@ -245,15 +245,10 @@ private fun LazyListScope.bookmarkRows(
         when (row) {
             is BookmarkRow.Server -> item(row.key) { ConnectBookmark(row.bookmark, edit, connect) }
             is BookmarkRow.Folder -> {
-                val open = row.name !in model.bookmarkLibrary.collapsedFolders
-                item(row.key) {
-                    BookmarkFolderRow(row.name, open, { model.updateBookmarks { it.toggleFolder(row.name) } })
-                }
-                if (open) {
-                    val members = model.bookmarkLibrary.members(row.name)
-                    if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkFolder() }
-                    items(members, key = { it.id }) { ConnectBookmark(it, edit, connect, nested = true) }
-                }
+                item(row.key) { BookmarkGroupHeader(row.name) }
+                val members = model.bookmarkLibrary.members(row.name)
+                if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkGroup() }
+                items(members, key = { it.id }) { ConnectBookmark(it, edit, connect, nested = true) }
             }
         }
     }

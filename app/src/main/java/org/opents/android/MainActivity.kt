@@ -738,10 +738,9 @@ private fun NewConnectionChoices(
     continueManually: () -> Unit,
     close: () -> Unit,
 ) {
-    var expandedFolders by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.new_connection), style = MaterialTheme.typography.headlineSmall)
-        if (library.bookmarks.any { it.login.address.isNotBlank() }) {
+        if (library.folders.isNotEmpty() || library.bookmarks.any { it.login.address.isNotBlank() }) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 320.dp)) {
                 for (entry in library.root) when (entry) {
                     is BookmarkRow.Server -> if (entry.bookmark.login.address.isNotBlank()) {
@@ -749,16 +748,9 @@ private fun NewConnectionChoices(
                     }
                     is BookmarkRow.Folder -> {
                         val members = library.members(entry.name).filter { it.login.address.isNotBlank() }
-                        if (members.isNotEmpty()) {
-                            val expanded = entry.name in expandedFolders
-                            item(entry.key) {
-                                BookmarkFolderRow(entry.name, expanded, toggle = {
-                                    expandedFolders = ArrayList(if (expanded) expandedFolders - entry.name
-                                        else expandedFolders + entry.name)
-                                })
-                            }
-                            if (expanded) items(members, key = { it.id }) { NewConnectionBookmark(it, true, choose) }
-                        }
+                        item(entry.key) { BookmarkGroupHeader(entry.name) }
+                        if (members.isEmpty()) item("empty:${entry.name}") { EmptyBookmarkGroup() }
+                        items(members, key = { it.id }) { NewConnectionBookmark(it, true, choose) }
                     }
                 }
             }

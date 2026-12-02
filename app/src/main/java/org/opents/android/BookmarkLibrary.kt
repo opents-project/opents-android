@@ -16,7 +16,6 @@ internal data class BookmarkLibrary(
     val bookmarks: List<Bookmark> = emptyList(),
     val folders: List<String> = emptyList(),
     val rootOrder: List<String> = emptyList(),
-    val collapsedFolders: Set<String> = emptySet(),
 ) {
     val root: List<BookmarkRow>
         get() {
@@ -60,12 +59,23 @@ internal data class BookmarkLibrary(
         ), original.id)
     }
 
-    fun removeBookmark(id: String) = copy(bookmarks = bookmarks.filterNot { it.id == id })
+    fun duplicateBookmark(id: String, copyName: (String) -> String): BookmarkLibrary {
+        val index = bookmarks.indexOfFirst { it.id == id }
+        if (index < 0) return this
+        val original = bookmarks[index]
+        val duplicate = Bookmark(copyName(original.name), original.login, original.folder)
+        val updated = bookmarks.toMutableList().apply { add(index + 1, duplicate) }
+        if (original.folder.isNotBlank()) return copy(bookmarks = updated)
 
-    fun toggleFolder(name: String): BookmarkLibrary {
-        if (name !in folders) return this
-        return copy(collapsedFolders = if (name in collapsedFolders) collapsedFolders - name else collapsedFolders + name)
+        val originalKey = BookmarkRow.Server(original).key
+        val duplicateKey = BookmarkRow.Server(duplicate).key
+        val order = root.flatMap { row ->
+            if (row.key == originalKey) listOf(originalKey, duplicateKey) else listOf(row.key)
+        }
+        return copy(bookmarks = updated, rootOrder = order)
     }
+
+    fun removeBookmark(id: String) = copy(bookmarks = bookmarks.filterNot { it.id == id })
 
     fun saveFolder(previous: String?, name: String): BookmarkLibrary {
         if (name.isBlank() || name in folders) return this
@@ -74,7 +84,6 @@ internal data class BookmarkLibrary(
         return copy(
             bookmarks = bookmarks.map { if (it.folder == previous) it.copy(folder = name) else it },
             folders = folders.map { if (it == previous) name else it },
-            collapsedFolders = if (previous in collapsedFolders) collapsedFolders - previous + name else collapsedFolders,
             rootOrder = root.map { if (it == BookmarkRow.Folder(previous)) BookmarkRow.Folder(name).key else it.key },
         )
     }
@@ -83,7 +92,6 @@ internal data class BookmarkLibrary(
         val formerMembers = members(name).map { BookmarkRow.Server(it).key }
         return copy(
             folders = folders - name,
-            collapsedFolders = collapsedFolders - name,
             bookmarks = bookmarks.map { if (it.folder == name) it.copy(folder = "") else it },
             rootOrder = root.flatMap { if (it == BookmarkRow.Folder(name)) formerMembers else listOf(it.key) },
         )

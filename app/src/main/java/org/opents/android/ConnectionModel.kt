@@ -632,6 +632,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    internal fun duplicateBookmark(id: String) {
+        val context = getApplication<Application>()
+        updateBookmarks { library ->
+            library.duplicateBookmark(id) { name -> context.getString(R.string.bookmark_copy_name, name) }
+        }
+    }
+
     internal fun updateBookmarks(edit: (BookmarkLibrary) -> BookmarkLibrary) {
         viewModelScope.launch {
             report {

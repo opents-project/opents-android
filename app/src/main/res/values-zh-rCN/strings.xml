@@ -162,7 +162,7 @@
     <string name="enter_server_address">输入服务器地址</string>
     <string name="continue_connection">继续</string>
     <string name="connection_duplicate_label">%1$d · %2$s</string>
-    <string name="bookmark_folder">文件夹（可选）</string>
+    <string name="bookmark_group">分组（可选）</string>
     <string name="notifications_blocked_by_system">Android 已阻止 OpenTS 通知。</string>
     <string name="open_system_notification_settings">打开系统通知设置</string>
     <string name="notifications">通知</string>

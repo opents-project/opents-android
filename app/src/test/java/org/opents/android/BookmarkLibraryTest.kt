@@ -59,17 +59,48 @@ class BookmarkLibraryTest {
     }
 
     @Test
-    fun folderCollapseFollowsRenameAndDoesNotSurviveDeletion() {
-        val initial = BookmarkLibrary().saveFolder(null, "Testing").save(first, null)
-        val folded = initial.toggleFolder("Testing")
-        assertEquals(setOf("Testing"), folded.collapsedFolders)
-        assertEquals(initial.root, folded.root)
-        assertEquals(initial, folded.toggleFolder("Testing"))
+    fun duplicateRootBookmarkUsesLatestFullLoginAndFollowsOriginalInCustomOrder() {
+        val original = first.copy(login = login.copy(identityUid = "saved-uid"))
+        val library = BookmarkLibrary().save(original, null).save(second, null)
+            .saveFolder(null, "Testing").moveRoot(BookmarkRow.Server(original).key, 1)
+        val duplicated = library.duplicateBookmark(original.id) { "$it copy" }
+        val copy = duplicated.bookmarks.single { it.id != first.id && it.id != second.id }
 
-        val renamed = folded.saveFolder("Testing", "Renamed")
-        assertEquals(setOf("Renamed"), renamed.collapsedFolders)
-        assertEquals(renamed, renamed.toggleFolder("Testing"))
-        assertTrue(renamed.removeFolder("Renamed").saveFolder(null, "Renamed").collapsedFolders.isEmpty())
+        assertEquals(original.copy(id = copy.id, name = "First copy"), copy)
+        assertEquals(listOf(BookmarkRow.Server(second), BookmarkRow.Server(original),
+            BookmarkRow.Server(copy), BookmarkRow.Folder("Testing")), duplicated.root)
+        assertEquals(duplicated.root, BookmarkLibrary(duplicated.bookmarks, duplicated.folders,
+            duplicated.root.map { it.key }).root)
+        assertEquals(duplicated, duplicated.duplicateBookmark("missing") { "$it copy" })
+    }
+
+    @Test
+    fun duplicateNestedBookmarkStaysInFolderAndCanBeEditedOrRemovedIndependently() {
+        val firstMember = first.copy(folder = "Testing")
+        val secondMember = second.copy(folder = "Testing")
+        val library = BookmarkLibrary().save(firstMember, null).save(secondMember, null)
+        val duplicated = library.duplicateBookmark(firstMember.id) { "$it 副本" }
+        val copy = duplicated.members("Testing")[1]
+
+        assertEquals(firstMember.copy(id = copy.id, name = "First 副本"), copy)
+        assertEquals(listOf(firstMember, copy, secondMember), duplicated.members("Testing"))
+        assertEquals(library.root, duplicated.root)
+        val edited = duplicated.editBookmark(copy, copy.copy(login = copy.login.copy(password = "changed")))
+        assertEquals(firstMember, edited.bookmarks.first())
+        assertEquals(library.bookmarks, edited.removeBookmark(copy.id).bookmarks)
+    }
+
+    @Test
+    fun emptyGroupRetainsItsLegacyRootPositionAfterRemovingItsLastBookmark() {
+        val member = second.copy(folder = "Testing")
+        val initial = BookmarkLibrary(listOf(first, member), listOf("Testing"),
+            listOf("server:first", "folder:Testing"))
+        val updated = initial.removeBookmark(member.id)
+
+        assertEquals(initial.root, updated.root)
+        assertTrue(updated.members("Testing").isEmpty())
+        val renamed = updated.saveFolder("Testing", "New name")
+        assertEquals(listOf("server:first", "folder:New name"), renamed.root.map { it.key })
     }
 
     @Test

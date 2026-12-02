@@ -1,16 +1,16 @@
 <resources>
     <string name="manage_bookmarks">管理书签</string>
     <string name="bookmarks_back">返回连接</string>
-    <string name="bookmark_new_folder">新建文件夹</string>
-    <string name="bookmark_folder_options">文件夹选项</string>
-    <string name="bookmark_rename_folder">重命名文件夹</string>
-    <string name="bookmark_duplicate_folder">已存在同名文件夹。</string>
-    <string name="bookmark_remove_folder">移除文件夹？</string>
-    <string name="bookmark_remove_folder_message">移除“%1$s”？其中的书签将移动到主列表。</string>
-    <string name="bookmark_expanded">已展开</string>
-    <string name="bookmark_collapsed">已折叠</string>
-    <string name="bookmark_empty_folder">空文件夹</string>
+    <string name="bookmark_new_group">新建分组</string>
+    <string name="bookmark_group_options">分组选项</string>
+    <string name="bookmark_rename_group">重命名分组</string>
+    <string name="bookmark_duplicate_group">已存在同名分组。</string>
+    <string name="bookmark_remove_group">移除分组？</string>
+    <string name="bookmark_remove_group_message">移除“%1$s”？其中的书签将移动到主列表。</string>
+    <string name="bookmark_empty_group">空分组</string>
     <string name="bookmark_move_up">上移</string>
     <string name="bookmark_move_down">下移</string>
     <string name="save_current_connection_bookmark">将当前连接保存为书签</string>
+    <string name="bookmark_copy">复制书签</string>
+    <string name="bookmark_copy_name">%1$s 副本</string>
 </resources>
