@@ -145,6 +145,26 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     internal var notificationEvent by mutableStateOf<NotificationEvent?>(null)
         private set
 
+    internal fun voiceSessionStatus(): VoiceSessionStatus? {
+        val active = tabs.filter { it.model.active }
+        if (active.isEmpty()) return null
+        val connections = active.sortedByDescending { it.id == selectedId }.map { tab ->
+            val snapshot = tab.model.snapshot
+            VoiceConnectionStatus(
+                tabId = tab.id,
+                server = snapshot?.server.orEmpty(),
+                channel = snapshot?.let { state -> state.rooms.firstOrNull { it.id == state.currentChannel }?.name },
+                reconnecting = snapshot?.reconnecting == true,
+                connected = snapshot?.currentChannel != null && !snapshot.reconnecting,
+            )
+        }
+        return VoiceSessionStatus(connections)
+    }
+
+    internal fun openVoiceNotification(tabId: Long) {
+        if (tabs.any { it.id == tabId && it.model.active }) select(tabId)
+    }
+
     internal fun receiveNotification(event: NotificationEvent) {
         tabs.firstOrNull { it.model.active && it.model.notificationConnection == event.connection }
             ?.let { select(it.id) }

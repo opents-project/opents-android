@@ -1,5 +1,6 @@
 package org.opents.android
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class VoiceSessionService : Service() {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var taskRemoval: Job? = null
+    private var statusUpdates: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,27 +46,86 @@ class VoiceSessionService : Service() {
 
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.voice_session), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, getString(R.string.voice_session), NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            },
         )
-        val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val target = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE)
-        val status = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
-            .setContentTitle(getString(R.string.voice_session))
-            .setContentText(getString(R.string.voice_session_active))
-            .setContentIntent(target)
-            .setOngoing(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .build()
+        val status = (application as OpenTsApplication).voiceSessionStatus
+        var displayed = status.value
+        val notification = connectionNotification(displayed)
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION, status, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
-            startForeground(NOTIFICATION, status)
+            startForeground(NOTIFICATION, notification)
+        }
+
+        statusUpdates?.cancel()
+        statusUpdates = cleanupScope.launch {
+            status.collect { next ->
+                if (next != null && next != displayed && manager.areNotificationsEnabled()) {
+                    try {
+                        manager.notify(NOTIFICATION, connectionNotification(next))
+                        displayed = next
+                    } catch (_: SecurityException) {
+                        // The permission can change between checking it and posting.
+                    }
+                }
+            }
         }
         return START_NOT_STICKY
     }
 
-    private companion object {
-        const val CHANNEL = "voice_session"
-        const val NOTIFICATION = 30
+    private fun connectionNotification(status: VoiceSessionStatus?): Notification {
+        val connections = status?.connections.orEmpty()
+        val current = connections.firstOrNull()
+        val title = current?.server?.ifBlank { getString(R.string.voice_session) } ?: getString(R.string.voice_session)
+        val detail = current?.let(::connectionDetail) ?: getString(R.string.voice_session_active)
+        val others = connections.size - 1
+        val open = Intent(this, MainActivity::class.java).setAction(OPEN_CONNECTION)
+            .putExtra(CONNECTION_TAB, current?.tabId ?: 0L)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val target = PendingIntent.getActivity(this, 0, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_tree_wave)
+            .setContentTitle(title)
+            .setContentText(if (others > 0) {
+                getString(R.string.voice_session_more_connections, detail,
+                    resources.getQuantityString(R.plurals.voice_session_other_connections, others, others))
+            } else detail)
+            .setContentIntent(target)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .apply {
+                if (others > 0) {
+                    val expanded = NotificationCompat.InboxStyle()
+                    connections.forEach { connection ->
+                        val server = connection.server.ifBlank { getString(R.string.voice_session) }
+                        expanded.addLine(getString(R.string.voice_session_server_detail, server, connectionDetail(connection)))
+                    }
+                    setStyle(expanded)
+                }
+            }
+            .build()
+    }
+
+    private fun connectionDetail(connection: VoiceConnectionStatus): String = when {
+        connection.reconnecting -> getString(R.string.reconnecting)
+        !connection.connected -> getString(R.string.connecting)
+        !connection.channel.isNullOrBlank() -> connection.channel
+        else -> getString(R.string.voice_session_active)
+    }
+
+    internal companion object {
+        const val OPEN_CONNECTION = "org.opents.android.OPEN_VOICE_CONNECTION"
+        const val CONNECTION_TAB = "voice_connection_tab"
+        private const val CHANNEL = "voice_session"
+        private const val NOTIFICATION = 30
     }
 }

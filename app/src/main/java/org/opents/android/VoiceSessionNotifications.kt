@@ -1,0 +1,72 @@
+package org.opents.android
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+
+internal data class VoiceConnectionStatus(
+    val tabId: Long,
+    val server: String,
+    val channel: String?,
+    val reconnecting: Boolean,
+    val connected: Boolean,
+)
+
+internal data class VoiceSessionStatus(val connections: List<VoiceConnectionStatus>)
+
+@Composable
+internal fun VoiceSessionNotifications(hub: ConnectionHub) {
+    val app = LocalContext.current.applicationContext as OpenTsApplication
+    val activity = LocalActivity.current
+    val notifications = remember(app) { ClientNotifications(app) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    var systemAllowed by remember(notifications) { mutableStateOf(notifications.systemAllowsNotifications()) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && app.voiceSessionStatus.value != null) app.startVoiceSessionService()
+        systemAllowed = notifications.systemAllowsNotifications()
+    }
+
+    LaunchedEffect(hub, app) {
+        var foregroundWasNeeded = false
+        snapshotFlow { hub.voiceSessionStatus() }.collect { status ->
+            app.voiceSessionStatus.value = status
+            if (status != null && !foregroundWasNeeded) app.startVoiceSessionService()
+            if (status == null) app.stopVoiceServiceWhenIdle()
+            foregroundWasNeeded = status != null
+        }
+    }
+
+    val status by app.voiceSessionStatus.collectAsState()
+    val connected = status?.connections?.any { it.connected } == true
+    LaunchedEffect(connected, lifecycle, activity) {
+        if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
+        val nowAllowed = notifications.systemAllowsNotifications()
+        if (nowAllowed && !systemAllowed && connected) app.startVoiceSessionService()
+        systemAllowed = nowAllowed
+        if (!connected || activity == null || Build.VERSION.SDK_INT < 33 ||
+            notifications.notificationPermissionRequested) return@LaunchedEffect
+        if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            notifications.notificationPermissionRequested = true
+            return@LaunchedEffect
+        }
+        // A refusal on an older version may already be known to Android.
+        val deniedPreviously = activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        notifications.notificationPermissionRequested = true
+        if (!deniedPreviously) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}

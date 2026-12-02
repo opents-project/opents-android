@@ -7,11 +7,21 @@ import android.media.AudioManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class OpenTsApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val sessionDisconnects = SessionDisconnects(applicationScope)
+    internal val voiceSessionStatus = MutableStateFlow<VoiceSessionStatus?>(null)
+
+    internal fun startVoiceSessionService() {
+        try {
+            startForegroundService(Intent(this, VoiceSessionService::class.java))
+        } catch (failure: IllegalStateException) {
+            android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
+        }
+    }
 
     internal fun stopVoiceServiceWhenIdle() {
         applicationScope.launch {

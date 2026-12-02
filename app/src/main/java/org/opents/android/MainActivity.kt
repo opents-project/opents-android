@@ -86,10 +86,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receiveIntent(intent: Intent) {
-        if (intent.action == ClientNotifications.EVENT_ACTION) {
-            ClientNotifications(application).receive(intent)?.let(hub::receiveNotification)
-        } else {
-            intent.dataString?.let(hub::receiveInvite)
+        when (intent.action) {
+            ClientNotifications.EVENT_ACTION ->
+                ClientNotifications(application).receive(intent)?.let(hub::receiveNotification)
+            VoiceSessionService.OPEN_CONNECTION ->
+                hub.openVoiceNotification(intent.getLongExtra(VoiceSessionService.CONNECTION_TAB, 0))
+            else -> intent.dataString?.let(hub::receiveInvite)
         }
     }
 
@@ -141,21 +143,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     val model = selected.model
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val updates: UpdateModel = viewModel()
-    val app = LocalContext.current.applicationContext as OpenTsApplication
-    LaunchedEffect(hub, app) {
-        val service = Intent(app, VoiceSessionService::class.java)
-        snapshotFlow { hub.tabs.any { it.model.active } }.collect { connected ->
-            if (connected) {
-                try {
-                    app.startForegroundService(service)
-                } catch (failure: IllegalStateException) {
-                    android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
-                }
-            } else {
-                app.stopVoiceServiceWhenIdle()
-            }
-        }
-    }
+    VoiceSessionNotifications(hub)
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }

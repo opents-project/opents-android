@@ -63,6 +63,10 @@ class ClientNotifications(private val app: Context) {
         preferences.edit().putBoolean(kind.channel, enabled).apply()
     }
 
+    internal var notificationPermissionRequested: Boolean
+        get() = preferences.getBoolean("permission_requested", false)
+        set(value) { preferences.edit().putBoolean("permission_requested", value).apply() }
+
     fun systemAllowsNotifications() = manager.areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT < 33 ||
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
@@ -161,23 +165,23 @@ internal fun NotificationSettings() {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         systemAllowed = notifications.systemAllowsNotifications()
     }
+    Text(stringResource(R.string.voice_session_notification_about))
+    if (!systemAllowed) Text(stringResource(R.string.notifications_blocked_by_system))
+    TextButton(onClick = {
+        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+    }) { Text(stringResource(R.string.open_system_notification_settings)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Switch(checked = allowed, onCheckedChange = { enable ->
             notifications.enabled = enable
             allowed = enable
-            if (enable && Build.VERSION.SDK_INT >= 33 &&
+            if (enable && Build.VERSION.SDK_INT >= 33 && !notifications.notificationPermissionRequested &&
                 app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notifications.notificationPermissionRequested = true
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         })
         Text(stringResource(R.string.background_notifications), Modifier.padding(start = 12.dp))
-    }
-    if (allowed && !systemAllowed) {
-        Text(stringResource(R.string.notifications_blocked_by_system))
-        TextButton(onClick = {
-            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
-        }) { Text(stringResource(R.string.open_system_notification_settings)) }
     }
     NotificationKind.entries.forEach { kind ->
         Row(verticalAlignment = Alignment.CenterVertically) {

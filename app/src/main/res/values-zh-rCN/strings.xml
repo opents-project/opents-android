@@ -167,7 +167,7 @@
     <string name="open_system_notification_settings">打开系统通知设置</string>
     <string name="notifications">通知</string>
     <string name="app_settings">设置</string>
-    <string name="background_notifications">后台通知</string>
+    <string name="background_notifications">后台活动提醒</string>
     <string name="chat_notifications">聊天消息</string>
     <string name="poke_notifications">戳一戳</string>
     <string name="whisper_notifications">耳语</string>
@@ -192,6 +192,7 @@
     <string name="diagnostics_cancelled">已取消连接</string>
     <string name="diagnostics_connection_failed">连接失败</string>
     <string name="voice_session">OpenTS 语音会话</string>
+    <string name="voice_session_notification_about">静默连接通知会显示当前服务器和频道。</string>
     <string name="voice_session_active">点按返回 TeamSpeak 会话。</string>
     <string name="whisper_targets">向 %1$s 耳语</string>
     <string name="remove_whisper_target">移除耳语目标</string>

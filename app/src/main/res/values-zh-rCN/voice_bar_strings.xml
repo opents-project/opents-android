@@ -35,4 +35,10 @@
     <string name="voice_output_unavailable_short">无音频输出</string>
     <string name="voice_talk_power_short">无发言权</string>
     <string name="voice_calibrating_short">正在校准</string>
+    <string name="voice_session_server_detail">%1$s · %2$s</string>
+    <string name="voice_session_more_connections">%1$s · %2$s</string>
+    <plurals name="voice_session_other_connections">
+        <item quantity="one">%d 条其他连接</item>
+        <item quantity="other">%d 条其他连接</item>
+    </plurals>
 </resources>
