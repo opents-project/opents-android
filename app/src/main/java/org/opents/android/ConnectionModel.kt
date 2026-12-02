@@ -907,6 +907,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                             getApplication<Application>().getString(R.string.mention_poke, event.sender), event.message,
                         ))
                     }
+                    refreshMicrophoneAccess()
                     sharingMicrophone = audio?.isRecording == true
                     if (sharingMicrophone && transmission?.stillAvailable(state, whisperChannels.keys, whisperMembers.keys) != true) {
                         // A recipient leaving stops audio; only releasing the whisper control opens public VAD again.
@@ -1062,6 +1063,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         visible = isVisible
         this.selected = selected
         if (isVisible) markChatRead()
+        refreshMicrophoneAccess()
         if (!isVisible) {
             microphoneTest.stop()
             cancelCalibration()
@@ -1074,7 +1076,18 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private fun refreshAudio() {
         audio?.muteInput(microphoneMuted)
         audio?.playback(!connectionDraft, outputMuted)
+        refreshMicrophoneAccess()
     }
+
+    private fun refreshMicrophoneAccess() {
+        val input = audio ?: return
+        val available = visible && !connectionDraft &&
+            getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED && audioDevice.microphoneAvailable()
+        if (input.setInputAccess(available)) activationAttempted = false
+    }
+
+    val microphoneAvailable get() = audio?.microphoneAvailable == true
 
     fun toggleMicrophoneMute() {
         microphoneMuted = !microphoneMuted
@@ -1265,7 +1278,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private fun updateAutomaticCapture(state: Snapshot) {
         val input = audio ?: return
         if (!visible || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted ||
-            state.reconnecting || state.audioGeneration != audioGeneration || !input.canRecord) return
+            state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture) return
         if (whisperHeld) {
             val request = pendingWhisper ?: return
             if (!request.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) {
@@ -1296,6 +1309,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
         if (whisper != null && !whisper.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) return false
         val targets = whisper?.targets
+        refreshMicrophoneAccess()
         val useGate = targets == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
         val gate = if (useGate) VoiceActivity(voiceThreshold) else null
         if (audio?.talk(targets, gate) { captureLevel = it } != true) return false

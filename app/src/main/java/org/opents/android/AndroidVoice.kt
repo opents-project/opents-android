@@ -81,6 +81,10 @@ internal class AndroidAudioDevice(private val manager: AudioManager) {
         },
     )
 
+    fun microphoneAvailable(): Boolean = runCatching {
+        !manager.isMicrophoneMute && manager.getDevices(AudioManager.GET_DEVICES_INPUTS).isNotEmpty()
+    }.getOrDefault(false)
+
     var speakerRequested by mutableStateOf(false)
         private set
     private var legacySpeakerRoute = false
@@ -124,7 +128,10 @@ internal class AndroidVoice(
     private var captureJob: Job? = null
     var outputEnabled by mutableStateOf(false)
         private set
+    private var inputAccess by mutableStateOf(false)
     private var inputMuted = false
+    private var captureFault by mutableStateOf(false)
+    private var captureRunning = false
     private var muted = false
     private var recording = false
     private var sentBeforeCapture: ULong? = null
@@ -145,6 +152,8 @@ internal class AndroidVoice(
         }
     internal val captureIdle get() = !recording && captureJob?.isCompleted != false
     internal val canRecord get() = outputEnabled && !muted && playbackJob?.isActive == true
+    internal val canCapture get() = inputAccess && !inputMuted && canRecord
+    internal val microphoneAvailable get() = inputAccess && !captureFault
 
     fun whisperEvents() = voice.takeWhisperActivity()
     fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
@@ -235,7 +244,7 @@ internal class AndroidVoice(
 
     @SuppressLint("MissingPermission")
     internal fun talk(targets: WhisperTargets?, gate: VoiceActivity?, reportLevel: (Float) -> Unit): Boolean {
-        if (!canRecord) return false
+        if (!canCapture) return false
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
         // The core keeps a short speaking hold after the last packet. Require a fresh
@@ -243,20 +252,25 @@ internal class AndroidVoice(
         sentBeforeCapture = voice.diagnostics().txSent
         recording = true
         errorLabel = null
-        updateDevices()
-        if (!voice.setWhisperTargets(targets) && targets != null) {
-            stopTalking()
-            errorLabel = R.string.tree_targets_unavailable
-            return false
-        }
         activationGate = gate
-        val epoch = voice.captureEpoch()
         captureJob = scope.launch {
             try {
                 device.communication.capture {
                     withContext(Dispatchers.IO) {
                         var levelFrame = 0
-                        captureCommunicationAudio(reportEcho, inputRoute) {
+                        var epoch = 0uL
+                        captureCommunicationAudio({ echo ->
+                            captureFault = false
+                            captureRunning = true
+                            updateDevices()
+                            if (!voice.setWhisperTargets(targets) && targets != null) {
+                                errorLabel = R.string.tree_targets_unavailable
+                                stopTalking()
+                            } else {
+                                epoch = voice.captureEpoch()
+                                reportEcho(echo)
+                            }
+                        }, inputRoute) {
                             if (gate != null && ++levelFrame % 4 == 0) {
                                 val level = levelDbfs(rms(it))
                                 scope.launch { if (recording && voice.captureEpoch() == epoch) reportLevel(level) }
@@ -271,6 +285,8 @@ internal class AndroidVoice(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
+                ensureActive()
+                captureFault = true
                 android.util.Log.w("OpenTS.Audio", "Capture failed", failure)
                 errorLabel = R.string.voice_microphone_interrupted
             } finally {
@@ -288,11 +304,20 @@ internal class AndroidVoice(
     fun stopTalking() {
         if (!recording) return
         recording = false
+        captureRunning = false
         activationGate = null
         reportEcho(EchoCancellation.IDLE)
         updateDevices()
         voice.setWhisperTargets(null)
         captureJob?.cancel()
+    }
+
+    fun setInputAccess(available: Boolean): Boolean {
+        if (inputAccess == available) return false
+        inputAccess = available
+        if (!available) stopTalking()
+        updateDevices()
+        return true
     }
 
     fun muteInput(mute: Boolean) {
@@ -302,11 +327,12 @@ internal class AndroidVoice(
     }
 
     private fun updateDevices() {
-        voice.setDevices(recording, outputEnabled, inputMuted, muted)
+        voice.setDevicesWithCapture(microphoneAvailable, captureRunning, outputEnabled, inputMuted, muted)
     }
 
     fun close() {
         setRecorder(null)
+        setInputAccess(false)
         stopTalking()
         playback(false, muted)
         // A blocking PCM read or write may still be unwinding on the audio thread.
@@ -340,9 +366,17 @@ internal suspend fun captureCommunicationAudio(
             }
             runCatching { noise?.enabled = true }
             input.startRecording()
+            check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start." }
+            fun checkInputActive() {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    check(input.activeRecordingConfiguration?.isClientSilenced != true) { "Microphone input is silenced." }
+                }
+            }
+            checkInputActive()
             route?.attach(input)
             withContext(Dispatchers.Main.immediate) { reportEcho(aec) }
             val samples = ShortArray(CAPTURE_FRAME)
+            var frames = 0
             while (kotlin.coroutines.coroutineContext.isActive) {
                 var filled = 0
                 while (filled < samples.size && kotlin.coroutines.coroutineContext.isActive) {
@@ -351,6 +385,7 @@ internal suspend fun captureCommunicationAudio(
                     filled += read
                 }
                 if (filled == samples.size && kotlin.coroutines.coroutineContext.isActive) {
+                    if (frames++ % 10 == 0) checkInputActive()
                     frame(samples)
                 }
             }

@@ -213,7 +213,7 @@ fn identity_uid(uid: Option<&Uid>) -> Option<IdentityUid> {
     uid.and_then(|uid| (&uid.0).try_into().ok())
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct DeviceState {
     pub microphone: bool,
     pub output: bool,
@@ -868,6 +868,18 @@ impl Voice {
     }
 
     pub fn set_devices(&self, microphone: bool, output: bool, mic_muted: bool, output_muted: bool) {
+        self.set_devices_with_capture(microphone, microphone, output, mic_muted, output_muted);
+    }
+
+    /// Report the microphone's availability separately from the local PCM capture gate.
+    pub fn set_devices_with_capture(
+        &self,
+        microphone: bool,
+        capturing: bool,
+        output: bool,
+        mic_muted: bool,
+        output_muted: bool,
+    ) {
         let devices = DeviceState {
             microphone,
             output,
@@ -876,14 +888,20 @@ impl Voice {
         };
         {
             let mut capture = self.capture_state.lock().unwrap();
-            let device_enabled = devices.can_capture();
+            let device_enabled = capturing && devices.can_capture();
             if capture.device_enabled && !device_enabled {
                 // Frames queued before a mute or hardware stop cannot survive a restart.
                 capture.invalidate();
                 capture.destination.suspend_whisper();
             }
             capture.device_enabled = device_enabled;
-            self.enabled.send_replace(devices);
+            self.enabled.send_if_modified(|previous| {
+                if *previous == devices {
+                    return false;
+                }
+                *previous = devices;
+                true
+            });
         }
         if !output || output_muted {
             let mut playback = self.playback.lock().unwrap();
@@ -1676,6 +1694,45 @@ mod tests {
             assert!(io.packet(fresh).unwrap().is_some());
         }
         io.set_channel(None).unwrap();
+        assert_eq!(io.voice.capture_epoch(), 0);
+    }
+
+    #[test]
+    fn closing_capture_keeps_microphone_available_and_retires_whisper_frames() {
+        let mut io = Voice::pair();
+        io.set_channel(Some((1, CodecType::OpusVoice))).unwrap();
+        io.voice
+            .set_devices_with_capture(true, false, true, false, false);
+        assert!(io.enabled.borrow_and_update().microphone);
+        assert_eq!(io.voice.capture_epoch(), 0);
+
+        io.voice
+            .set_devices_with_capture(true, true, true, false, false);
+        assert!(io.voice.set_whisper_targets(Some(WhisperTargets {
+            channels: vec![8],
+            client_uids: vec![],
+        })));
+        let old_epoch = io.voice.capture_epoch();
+        assert_ne!(old_epoch, 0);
+        io.voice.submit_pcm(old_epoch, vec![0.1; FRAME]);
+
+        io.voice
+            .set_devices_with_capture(true, false, true, false, false);
+        assert!(io.enabled.borrow().microphone);
+        assert!(!io.enabled.has_changed().unwrap());
+        assert_eq!(io.voice.capture_epoch(), 0);
+        let queued = io.capture.try_recv().unwrap();
+        assert!(io.packet(queued).unwrap().is_none());
+        io.voice.submit_pcm(old_epoch, vec![0.2; FRAME]);
+        assert!(io.capture.try_recv().is_err());
+
+        io.voice.set_whisper_targets(None);
+        io.voice
+            .set_devices_with_capture(true, true, true, false, false);
+        assert_ne!(io.voice.capture_epoch(), old_epoch);
+        io.voice
+            .set_devices_with_capture(true, true, true, true, false);
+        assert!(io.enabled.borrow().mic_muted);
         assert_eq!(io.voice.capture_epoch(), 0);
     }
 

@@ -258,7 +258,11 @@ private fun TreeMemberRow(
                 val status = treePresence(
                     isAway = member.awayMessage != null,
                     outputOff = if (member.isSelf) model.outputMuted else member.outputMuted || !member.outputEnabled,
-                    microphoneOff = if (member.isSelf) model.microphoneMuted else member.microphoneMuted || !member.microphoneEnabled,
+                    microphoneOff = if (member.isSelf) {
+                        model.microphoneMuted || !model.microphoneAvailable
+                    } else {
+                        member.microphoneMuted || !member.microphoneEnabled
+                    },
                     speaking = speaking,
                 )
                 val friend = member.uid != null && member.uid in model.friends
