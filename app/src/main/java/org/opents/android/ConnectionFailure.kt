@@ -4,6 +4,8 @@ internal enum class ConnectionFailure(val title: Int, val advice: Int) {
     INVALID_INVITE(R.string.invalid_invite, R.string.connection_check_address),
     INVALID_ADDRESS(R.string.connection_invalid_address, R.string.connection_check_address),
     NICKNAME_NOT_FOUND(R.string.server_nickname_not_found, R.string.connection_check_address),
+    UNRESOLVED(R.string.connection_unresolved, R.string.connection_check_address),
+    SERVER_REFUSED(R.string.connection_refused, R.string.connection_contact_admin),
     TIMEOUT(R.string.connection_timeout, R.string.connection_check_network),
     SERVER_PASSWORD(R.string.connection_server_password, R.string.connection_edit_server_password),
     CHANNEL_PASSWORD(R.string.connection_channel_password, R.string.connection_edit_channel_password),
@@ -22,6 +24,7 @@ internal enum class ConnectionFailure(val title: Int, val advice: Int) {
             return when {
                 error.startsWith("Failed to resolve address: Invalid IP") ||
                     error.startsWith("Failed to resolve address: Failed to parse port:") -> INVALID_ADDRESS
+                error.startsWith("Failed to connect to server at ") && error.endsWith(": []") -> UNRESOLVED
                 error == "Server connection timed out" || error.contains("Connect(TsProto(Timeout(") -> TIMEOUT
                 code.contains("channelinvalidpassword") -> CHANNEL_PASSWORD
                 code.contains("serverinvalidpassword") || code.contains("clientinvalidpassword") -> SERVER_PASSWORD
@@ -31,6 +34,7 @@ internal enum class ConnectionFailure(val title: Int, val advice: Int) {
                 code.contains("clientcouldnotvalidateidentity") || code.contains("identitylevelcorrupted") ||
                     error.startsWith("The server needs an identity of level ") ||
                     error.startsWith("The server requested an identity of level ") -> IDENTITY_REJECTED
+                error.startsWith("Server refused connection: ") -> SERVER_REFUSED
                 else -> OTHER
             }
         }

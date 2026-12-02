@@ -20,4 +20,8 @@
     <string name="connection_choose_available_identity">请编辑连接并选择可用的身份。</string>
     <string name="connection_edit_rejected_identity">请检查服务器的身份要求，或尝试其他身份。</string>
     <string name="connection_session_error">会话意外结束。</string>
+    <string name="connection_unresolved">无法解析服务器地址</string>
+    <string name="connection_refused">服务器拒绝连接</string>
+    <string name="connection_contact_admin">请检查服务器的加入条件，或联系服务器管理员。</string>
+    <string name="connection_server_code">服务器返回：%1$s</string>
 </resources>

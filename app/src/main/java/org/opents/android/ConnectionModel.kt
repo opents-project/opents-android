@@ -647,6 +647,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal var connectionFailure by mutableStateOf<ConnectionFailure?>(null)
         private set
 
+    internal var connectionFailureCode by mutableStateOf<String?>(null)
+        private set
+
     private class ConnectionAttempt(val login: Login, val privilegeKey: String)
 
     private var attemptedConnection: ConnectionAttempt? = null
@@ -656,6 +659,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal fun cancelConnectionFailure() {
         if (active) return
         connectionFailure = null
+        connectionFailureCode = null
         attemptedConnection = null
         privilegeKey = ""
         privilegeKeyServer = null
@@ -742,6 +746,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         showConnectionForm = false
         attemptedConnection = request
         connectionFailure = null
+        connectionFailureCode = null
         val attempt = ++connectionAttempt
         val diagnostic = clientDiagnostics.begin()
         connectionDiagnostic = diagnostic
@@ -811,7 +816,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     if (coreError != null && !state.reconnecting) {
                         diagnostic.fail()
                         if (established) error = coreError
-                        else connectionFailure = ConnectionFailure.fromCore(coreError)
+                        else {
+                            connectionFailure = ConnectionFailure.fromCore(coreError)
+                            connectionFailureCode = coreError.removePrefix("Server refused connection: ").takeIf {
+                                connectionFailure == ConnectionFailure.SERVER_REFUSED && it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,80}"))
+                            }
+                        }
                         break
                     }
                     if (!established && state.currentChannel == null &&

@@ -20,4 +20,8 @@
     <string name="connection_choose_available_identity">Edit the connection and choose an available identity.</string>
     <string name="connection_edit_rejected_identity">Check the server’s identity requirements or try a different identity.</string>
     <string name="connection_session_error">The session ended unexpectedly.</string>
+    <string name="connection_unresolved">Server address could not be resolved</string>
+    <string name="connection_refused">Server refused the connection</string>
+    <string name="connection_contact_admin">Check the server’s access requirements or contact its administrator.</string>
+    <string name="connection_server_code">Server response: %1$s</string>
 </resources>

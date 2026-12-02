@@ -17,6 +17,8 @@ class ConnectionFailureTest {
             "Failed to resolve address: Failed to parse port: invalid digit" to ConnectionFailure.INVALID_ADDRESS,
             "Connect(TsProto(Timeout(\"Packet was not acked\")))" to ConnectionFailure.TIMEOUT,
             "Server connection timed out" to ConnectionFailure.TIMEOUT,
+            "Failed to connect to server at \"rbq\": []" to ConnectionFailure.UNRESOLVED,
+            "Server refused connection: Database" to ConnectionFailure.SERVER_REFUSED,
             "Unexpected error" to ConnectionFailure.OTHER,
         )
         for ((error, expected) in failures) {
