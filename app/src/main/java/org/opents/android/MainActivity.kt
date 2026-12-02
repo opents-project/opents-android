@@ -173,6 +173,15 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     }
     val routedEvent = connectedEvent?.takeIf { it.kind == NotificationKind.WHISPER || it == chatEvent }
     val snackbar = remember(selected.id) { SnackbarHostState() }
+    val endedConnection = hub.endedConnection
+    LaunchedEffect(endedConnection, snackbar) {
+        if (endedConnection != null) {
+            val (id, message) = endedConnection
+            tabState.removeState(id)
+            if (message != null) snackbar.showSnackbar(message)
+            hub.dismissEndedConnection(id)
+        }
+    }
     LaunchedEffect(selected.id, model.error, model.errorSequence, model.active) {
         if (model.active) model.error?.let { snackbar.showSnackbar(it) }
     }
@@ -195,9 +204,18 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         }
     }
     val serverMenu: @Composable () -> Unit = {
-        CompactConnectionMenu(hub.tabs, selected, hub::select, hub::add) {
-            if (hub.tabs.size > 1) closeTab(selected.id) else model.disconnect()
+        CompactConnectionMenu(hub.tabs, selected, hub::select, hub::openConnectionDraft) {
+            closeTab(selected.id)
         }
+    }
+    val suggestedBookmarkName: (String) -> String = { address ->
+        val endpoint = parseServerInvite(address)?.login?.address
+            ?: address.trim().substringBefore('?').substringBefore('#')
+        hub.tabs.firstNotNullOfOrNull { tab ->
+            tab.model.currentConnectionBookmark()?.takeIf {
+                it.login.address.equals(endpoint, ignoreCase = true)
+            }?.name
+        } ?: endpoint
     }
     Scaffold(
         modifier = Modifier.imePadding(),
@@ -246,7 +264,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                 }
                             }
                         }
-                        if (wide) IconButton(onClick = hub::add) {
+                        if (wide) IconButton(onClick = hub::openConnectionDraft) {
                             HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                         }
                         Box {
@@ -275,7 +293,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.client_diagnostics)) },
                                     onClick = { open = false; showClientDiagnostics = true })
                                 if (wide) DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
-                                    onClick = { open = false; model.disconnect() })
+                                    onClick = { open = false; closeTab(selected.id) })
                             }
                         }
                     },
@@ -287,24 +305,24 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
-                    Connected(model, split, connectionRows, requestedPanel, { requestedPanel = null },
+                    Connected(model, split, connectionRows, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
                         routedEvent, hub::dismissNotification) { showContacts = true }
                 } else Connections(
-                    model, { showContacts = true }, { showUpdates = true }, hub::add, connectionRows, split,
+                    model, { showContacts = true }, { showUpdates = true }, hub::openConnectionDraft, connectionRows, split,
                     multipleConnections = hub.tabs.size > 1,
                     compactTitle = serverMenu.takeIf { !wide && hub.tabs.size > 1 },
                     diagnostics = { showClientDiagnostics = true },
-                    suggestedBookmarkName = { address ->
-                        val endpoint = parseServerInvite(address)?.login?.address
-                            ?: address.trim().substringBefore('?').substringBefore('#')
-                        hub.tabs.firstNotNullOfOrNull { tab ->
-                            tab.model.currentConnectionBookmark()?.takeIf {
-                                it.login.address.equals(endpoint, ignoreCase = true)
-                            }?.name
-                        } ?: endpoint
-                    },
+                    connectBookmark = hub::connectBookmark,
+                    connectLogin = hub::connectLogin,
+                    suggestedBookmarkName = suggestedBookmarkName,
                 )
             }
+        }
+    }
+    hub.connectionDraft?.let { draft ->
+        key(draft) {
+            NewConnectionDraft(draft, model.bookmarkLibrary, wide, hub::dismissConnectionDraft, suggestedBookmarkName,
+                saveBookmark = { bookmark -> model.updateBookmarks { it.save(bookmark, null) } })
         }
     }
     awayEditor?.let { target ->
@@ -384,7 +402,7 @@ private fun CompactConnectionMenu(
                 } else label
                 val status = when {
                     state?.reconnecting == true -> stringResource(R.string.reconnecting)
-                    state?.currentChannel != null -> stringResource(R.string.cue_connected)
+                    state?.currentChannel != null -> stringResource(R.string.connection_status_connected)
                     model.active -> stringResource(R.string.connecting)
                     model.connectionFailure != null -> stringResource(R.string.diagnostics_connection_failed)
                     else -> null
@@ -410,8 +428,8 @@ private fun CompactConnectionMenu(
             HorizontalDivider()
             DropdownMenuItem(text = { Text(stringResource(R.string.new_connection)) },
                 leadingIcon = { HomeIcon(R.drawable.ic_home_add) }, onClick = { open = false; add() })
-            DropdownMenuItem(
-                text = { Text(stringResource(if (current.model.active) R.string.disconnect else R.string.close_tab)) },
+            if (current.model.active) DropdownMenuItem(
+                text = { Text(stringResource(R.string.disconnect)) },
                 onClick = { open = false; disconnect() },
             )
         }
@@ -438,13 +456,13 @@ private fun ConnectionTabRow(
             if (connection.active) {
                 ConnectionAudioButtons(connection, enabled = state?.currentChannel != null && !state.reconnecting, server = label)
             }
-            Box {
+            if (connection.active) Box {
                 IconButton(onClick = { menu = true }) {
                     HomeIcon(R.drawable.ic_home_more, stringResource(R.string.connection_audio_action, label,
                         stringResource(R.string.home_more)))
                 }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.close_tab)) },
+                    DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
                         onClick = { menu = false; close() })
                 }
             }
@@ -457,12 +475,14 @@ private fun Connections(
     model: ConnectionModel,
     contacts: () -> Unit,
     updates: () -> Unit,
-    newTab: () -> Unit,
+    newConnection: () -> Unit,
     tabs: @Composable () -> Unit,
     split: ConnectionSplit?,
     multipleConnections: Boolean,
     compactTitle: (@Composable () -> Unit)?,
     diagnostics: () -> Unit,
+    connectBookmark: (Bookmark) -> Unit,
+    connectLogin: (Login) -> Unit,
     suggestedBookmarkName: (String) -> String,
 ) {
     val login = model.login
@@ -483,7 +503,7 @@ private fun Connections(
     val exportIdentity = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         uri?.let { model.exportIdentity(it, exportIdentityUid) }
     }
-    fun newConnection() {
+    fun newBookmarkConnection() {
         bookmarkId = null
         bookmarkName = ""
         bookmarkFolder = ""
@@ -498,7 +518,7 @@ private fun Connections(
         model.showConnectionForm = true
     }
     ConnectionLanding(model, split, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
-        newConnection = ::newConnection, newTab = newTab, tabs = tabs, compactTitle = compactTitle,
+        newConnection = newConnection, tabs = tabs, compactTitle = compactTitle,
         multipleConnections = multipleConnections,
         manageBookmarks = { managingBookmarks = true; model.showConnectionForm = false },
         testMicrophone = { showMicrophone = true },
@@ -516,32 +536,10 @@ private fun Connections(
             R.string.updates to updates,
         ),
         edit = editBookmark,
+        connectBookmark = connectBookmark,
     ) {
-        Field(stringResource(R.string.address), login.address) { model.login = login.copy(address = it) }
-        Field(stringResource(R.string.nickname), login.nickname,
-            hint = if (login.nickname.hasShortNickname()) stringResource(R.string.connection_nickname_hint) else null,
-        ) { model.login = login.copy(nickname = it) }
-        val identity = login.identityUid
-        val missingIdentity = identity != null && identity != model.defaultIdentityUid && identity !in model.identityUids
-        TextButton(onClick = { advanced = !advanced }) {
-            Text(stringResource(R.string.connection_options))
-            if (!advanced && !missingIdentity && identity != null && identity != model.defaultIdentityUid) {
-                Text(model.identityAliases[identity] ?: identity, Modifier.weight(1f, fill = false), maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            HomeIcon(R.drawable.ic_home_expand)
-        }
-        if (advanced || missingIdentity) {
-            Field(stringResource(R.string.server_password), login.password, secret = true) { model.login = login.copy(password = it) }
-            Field(stringResource(R.string.default_channel), login.channel) { model.login = login.copy(channel = it) }
-            Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) { model.login = login.copy(channelPassword = it) }
-            IdentityPicker(model)
-        }
-        Button(onClick = model::connect, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            enabled = login.address.isNotBlank() && (login.nickname.isNotBlank() ||
-                login.address.trim().startsWith("ts3server://", true) || login.address.trim().startsWith("tsserver://", true))) {
-            Text(stringResource(R.string.connect))
-        }
+        ConnectionLoginFields(model, login, advanced, { advanced = !advanced },
+            update = { model.login = it }, selectIdentity = model::selectIdentity, connect = { connectLogin(login) })
         TextButton(onClick = {
             if (bookmarkId == null) bookmarkName = suggestedBookmarkName(login.address)
             editingBookmark = true
@@ -597,7 +595,7 @@ private fun Connections(
         BookmarkManagement(
             model = model,
             close = { managingBookmarks = false },
-            add = { model.login = model.newLogin(); newConnection() },
+            add = { model.login = model.newLogin(); newBookmarkConnection() },
             edit = editBookmark,
         )
     }
@@ -615,6 +613,178 @@ private fun Connections(
                 bookmarkFolder = ""
             })
     }
+}
+
+@Composable
+private fun ConnectionLoginFields(
+    model: ConnectionModel,
+    login: Login,
+    advanced: Boolean,
+    toggleAdvanced: () -> Unit,
+    update: (Login) -> Unit,
+    selectIdentity: (String?) -> Unit,
+    connect: () -> Unit,
+) {
+    Field(stringResource(R.string.address), login.address) { update(login.copy(address = it)) }
+    Field(stringResource(R.string.nickname), login.nickname,
+        hint = if (login.nickname.hasShortNickname()) stringResource(R.string.connection_nickname_hint) else null,
+    ) { update(login.copy(nickname = it)) }
+    val identity = login.identityUid
+    val missingIdentity = identity != null && identity != model.defaultIdentityUid && identity !in model.identityUids
+    TextButton(onClick = toggleAdvanced) {
+        Text(stringResource(R.string.connection_options))
+        if (!advanced && !missingIdentity && identity != null && identity != model.defaultIdentityUid) {
+            Text(model.identityAliases[identity] ?: identity, Modifier.weight(1f, fill = false), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        HomeIcon(R.drawable.ic_home_expand)
+    }
+    if (advanced || missingIdentity) {
+        Field(stringResource(R.string.server_password), login.password, secret = true) { update(login.copy(password = it)) }
+        Field(stringResource(R.string.default_channel), login.channel) { update(login.copy(channel = it)) }
+        Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) { update(login.copy(channelPassword = it)) }
+        IdentityPicker(model, login.identityUid, selectIdentity)
+    }
+    Button(onClick = connect, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+        enabled = login.address.isNotBlank() && (login.nickname.isNotBlank() ||
+            login.address.trim().startsWith("ts3server://", true) || login.address.trim().startsWith("tsserver://", true))) {
+        Text(stringResource(R.string.connect))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NewConnectionDraft(
+    model: ConnectionModel,
+    library: BookmarkLibrary,
+    wide: Boolean,
+    close: () -> Unit,
+    suggestedBookmarkName: (String) -> String,
+    saveBookmark: (Bookmark) -> Unit,
+) {
+    val login = model.login
+    val update: (Login) -> Unit = { model.login = it }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    var savingBookmark by remember { mutableStateOf(false) }
+    var bookmarkName by remember { mutableStateOf("") }
+    var bookmarkFolder by remember { mutableStateOf("") }
+    val content: @Composable () -> Unit = {
+        val failure = model.connectionFailure
+        if (model.active) {
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator()
+                Text(model.connectingAddress, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.connecting))
+                TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
+            }
+        } else if (failure != null) {
+            ConnectionFailureContent(model, failure, edit = {
+                advanced = true
+                model.editFailedConnection()
+            }, cancel = close)
+        } else if (model.showConnectionForm) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.new_connection), style = MaterialTheme.typography.headlineSmall)
+                model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                ConnectionLoginFields(model, login, advanced, { advanced = !advanced }, update,
+                    selectIdentity = model::selectIdentity, connect = model::connect)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(enabled = login.address.isNotBlank(), onClick = {
+                        bookmarkName = suggestedBookmarkName(login.address)
+                        bookmarkFolder = ""
+                        savingBookmark = true
+                    }) { Text(stringResource(R.string.save_bookmark)) }
+                    TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
+                }
+            }
+        } else {
+            NewConnectionChoices(library, login.address, { update(login.copy(address = it)) },
+                choose = { bookmark ->
+                    update(model.bookmarkLogin(bookmark))
+                    model.connect()
+                },
+                continueManually = { model.showConnectionForm = true },
+                close = close,
+            )
+        }
+    }
+    if (wide) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+            Surface(shape = MaterialTheme.shapes.extraLarge, content = content)
+        }
+    } else {
+        ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            content()
+        }
+    }
+    if (savingBookmark) {
+        BookmarkDetailsDialog(bookmarkName, bookmarkFolder, { bookmarkName = it }, { bookmarkFolder = it },
+            close = { savingBookmark = false },
+            save = {
+                saveBookmark(Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim()))
+                close()
+            })
+    }
+}
+
+@Composable
+private fun NewConnectionChoices(
+    library: BookmarkLibrary,
+    address: String,
+    updateAddress: (String) -> Unit,
+    choose: (Bookmark) -> Unit,
+    continueManually: () -> Unit,
+    close: () -> Unit,
+) {
+    var expandedFolders by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.new_connection), style = MaterialTheme.typography.headlineSmall)
+        if (library.bookmarks.any { it.login.address.isNotBlank() }) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 320.dp)) {
+                for (entry in library.root) when (entry) {
+                    is BookmarkRow.Server -> if (entry.bookmark.login.address.isNotBlank()) {
+                        item(entry.key) { NewConnectionBookmark(entry.bookmark, false, choose) }
+                    }
+                    is BookmarkRow.Folder -> {
+                        val members = library.members(entry.name).filter { it.login.address.isNotBlank() }
+                        if (members.isNotEmpty()) {
+                            val expanded = entry.name in expandedFolders
+                            item(entry.key) {
+                                BookmarkFolderRow(entry.name, expanded, toggle = {
+                                    expandedFolders = ArrayList(if (expanded) expandedFolders - entry.name
+                                        else expandedFolders + entry.name)
+                                })
+                            }
+                            if (expanded) items(members, key = { it.id }) { NewConnectionBookmark(it, true, choose) }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+        }
+        Field(stringResource(R.string.enter_server_address), address, edit = updateAddress)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
+            Button(onClick = continueManually, enabled = address.isNotBlank()) {
+                Text(stringResource(R.string.continue_connection))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewConnectionBookmark(bookmark: Bookmark, nested: Boolean, choose: (Bookmark) -> Unit) {
+    ListItem(
+        modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clickable { choose(bookmark) },
+        headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            val address = bookmark.login.address.substringBefore('?').substringBefore('#').substringAfterLast('@')
+            Text(address, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingContent = { HomeIcon(R.drawable.ic_home_server) },
+    )
 }
 
 @Composable
@@ -659,13 +829,13 @@ internal fun IdentityPicker(
 @Composable
 private fun Connected(
     model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
-    panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
+    disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     contacts: () -> Unit,
 ) {
     val wide = split != null
     val state = model.snapshot
     if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
-        BackHandler(onBack = model::disconnect)
+        BackHandler(onBack = disconnect)
         Row(Modifier.fillMaxSize()) {
             if (split != null) {
                 Column(Modifier.width(split.sidebarWidth).verticalScroll(rememberScrollState())) { connectionRows() }
@@ -676,7 +846,7 @@ private fun Connected(
                 CircularProgressIndicator()
                 Text(model.connectingAddress, style = MaterialTheme.typography.titleLarge)
                 Text(if (state?.reconnecting == true) stringResource(R.string.reconnecting) else stringResource(R.string.connecting))
-                TextButton(onClick = model::disconnect) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = disconnect) { Text(stringResource(R.string.cancel)) }
             }
         }
         return

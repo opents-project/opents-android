@@ -36,11 +36,11 @@ internal fun ConnectionLanding(
     multipleConnections: Boolean,
     newConnection: () -> Unit,
     editFailedConnection: () -> Unit,
-    newTab: () -> Unit,
     manageBookmarks: () -> Unit,
     testMicrophone: () -> Unit,
     tools: List<Pair<Int, () -> Unit>>,
     edit: (Bookmark) -> Unit,
+    connectBookmark: (Bookmark) -> Unit,
     form: @Composable ColumnScope.() -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -56,8 +56,7 @@ internal fun ConnectionLanding(
                 title = compactTitle ?: { Text(stringResource(R.string.home_connections)) },
                 actions = {
                     if (wide || (compactTitle == null && hasBookmarks)) {
-                        val create = if (wide && (multipleConnections || model.connectionFailure != null)) newTab else newConnection
-                        IconButton(onClick = create) {
+                        IconButton(onClick = newConnection) {
                             HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                         }
                     }
@@ -86,7 +85,7 @@ internal fun ConnectionLanding(
                 if (multipleConnections && failure != null) {
                     ConnectionFailureContent(model, failure, editFailedConnection)
                 } else HomeList(testMicrophone = testMicrophone) {
-                    if (hasBookmarks) bookmarkRows(model, edit) else item { EmptyConnections(newConnection) }
+                    if (hasBookmarks) bookmarkRows(model, edit, connectBookmark) else item { EmptyConnections(newConnection) }
                 }
             } else {
                 Row(Modifier.fillMaxSize()) {
@@ -103,7 +102,7 @@ internal fun ConnectionLanding(
                                     color = colors.onSurfaceVariant,
                                 )
                             }
-                            if (hasBookmarks) bookmarkRows(model, edit)
+                            if (hasBookmarks) bookmarkRows(model, edit, connectBookmark)
                         }
                     }
                     ConnectionSplitHandle(split)
@@ -162,7 +161,12 @@ internal fun ConnectionLanding(
 }
 
 @Composable
-private fun ConnectionFailureContent(model: ConnectionModel, failure: ConnectionFailure, edit: () -> Unit) {
+internal fun ConnectionFailureContent(
+    model: ConnectionModel,
+    failure: ConnectionFailure,
+    edit: () -> Unit,
+    cancel: () -> Unit = model::cancelConnectionFailure,
+) {
     Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(failure.title), style = MaterialTheme.typography.headlineSmall)
@@ -171,7 +175,7 @@ private fun ConnectionFailureContent(model: ConnectionModel, failure: Connection
             Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
             TextButton(onClick = edit) { Text(stringResource(R.string.connection_edit)) }
         } else Button(onClick = edit) { Text(stringResource(R.string.connection_edit)) }
-        TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
+        TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
     }
 }
 
@@ -232,12 +236,14 @@ private fun EmptyConnections(newConnection: () -> Unit) {
     }
 }
 
-private fun LazyListScope.bookmarkRows(model: ConnectionModel, edit: (Bookmark) -> Unit) {
+private fun LazyListScope.bookmarkRows(
+    model: ConnectionModel, edit: (Bookmark) -> Unit, connect: (Bookmark) -> Unit,
+) {
     item { Text(stringResource(R.string.bookmarks), Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
         style = MaterialTheme.typography.titleMedium) }
     model.bookmarkLibrary.root.forEach { row ->
         when (row) {
-            is BookmarkRow.Server -> item(row.key) { ConnectBookmark(model, row.bookmark, edit) }
+            is BookmarkRow.Server -> item(row.key) { ConnectBookmark(row.bookmark, edit, connect) }
             is BookmarkRow.Folder -> {
                 val open = row.name !in model.bookmarkLibrary.collapsedFolders
                 item(row.key) {
@@ -246,7 +252,7 @@ private fun LazyListScope.bookmarkRows(model: ConnectionModel, edit: (Bookmark) 
                 if (open) {
                     val members = model.bookmarkLibrary.members(row.name)
                     if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkFolder() }
-                    items(members, key = { it.id }) { ConnectBookmark(model, it, edit, nested = true) }
+                    items(members, key = { it.id }) { ConnectBookmark(it, edit, connect, nested = true) }
                 }
             }
         }
@@ -254,14 +260,13 @@ private fun LazyListScope.bookmarkRows(model: ConnectionModel, edit: (Bookmark) 
 }
 
 @Composable
-private fun ConnectBookmark(model: ConnectionModel, bookmark: Bookmark, edit: (Bookmark) -> Unit, nested: Boolean = false) {
+private fun ConnectBookmark(
+    bookmark: Bookmark, edit: (Bookmark) -> Unit, connect: (Bookmark) -> Unit, nested: Boolean = false,
+) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clip(MaterialTheme.shapes.large).clickable {
-            if (bookmark.login.address.isBlank()) edit(bookmark) else {
-                model.login = model.bookmarkLogin(bookmark)
-                model.connect()
-            }
+            if (bookmark.login.address.isBlank()) edit(bookmark) else connect(bookmark)
         },
         headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },

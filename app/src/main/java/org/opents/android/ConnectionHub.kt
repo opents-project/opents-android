@@ -7,9 +7,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class ConnectionTab internal constructor(
     val id: Long,
@@ -35,16 +40,67 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
 
     var tabs by mutableStateOf(listOf(create()))
         private set
+    private var homeTabId: Long? = tabs.first().id
     var selectedId by mutableStateOf(tabs.first().id)
         private set
     val selected get() = tabs.first { it.id == selectedId }
 
-    fun add() {
-        val tab = create()
-        tab.model.login = Login(nickname = tab.model.login.nickname)
-        tab.model.showConnectionForm = true
-        tabs = tabs + tab
-        select(tab.id)
+    private var draftTab by mutableStateOf<ConnectionTab?>(null)
+    val connectionDraft get() = draftTab?.model
+    private var draftMonitor: Job? = null
+    private val connectionMonitors = mutableMapOf<Long, Job>()
+    var endedConnection by mutableStateOf<Pair<Long, String?>?>(null)
+        private set
+
+    fun openConnectionDraft() {
+        if (draftTab != null) return
+        val draft = create()
+        draft.model.beginConnectionDraft()
+        draftTab = draft
+        draftMonitor = viewModelScope.launch {
+            snapshotFlow {
+                draft.model.active && draft.model.snapshot?.let {
+                    it.currentChannel != null && !it.reconnecting && it.error == null
+                } == true
+            }.first { it }
+            if (draftTab !== draft) return@launch
+            val idle = tabs.firstOrNull { it.id == homeTabId }
+            homeTabId = null
+            tabs = tabs + draft
+            select(draft.id)
+            draft.model.promoteConnectionDraft()
+            connectionMonitors[draft.id] = viewModelScope.launch {
+                snapshotFlow { draft.model.active }.first { active -> !active }
+                val error = draft.model.error
+                close(draft.id)
+                endedConnection = draft.id to error
+            }
+            draftTab = null
+            draftMonitor = null
+            if (idle != null) {
+                tabs = tabs - idle
+                idle.store.clear()
+            }
+        }
+    }
+
+    fun dismissConnectionDraft() {
+        draftMonitor?.cancel()
+        draftMonitor = null
+        draftTab?.store?.clear()
+        draftTab = null
+    }
+
+    fun connectBookmark(bookmark: Bookmark) {
+        connectLogin(selected.model.bookmarkLogin(bookmark))
+    }
+
+    fun connectLogin(login: Login) {
+        if (draftTab != null) return
+        openConnectionDraft()
+        val draft = connectionDraft ?: return
+        draft.login = login
+        draft.connect()
     }
 
     fun select(id: Long) {
@@ -57,14 +113,23 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     }
 
     fun close(id: Long) {
-        if (tabs.size == 1) return
         val closing = tabs.firstOrNull { it.id == id } ?: return
+        connectionMonitors.remove(id)?.cancel()
         if (selectedId == id) {
+            if (tabs.size == 1) {
+                val home = create()
+                homeTabId = home.id
+                tabs = tabs + home
+            }
             val index = tabs.indexOf(closing)
             select(tabs[if (index > 0) index - 1 else 1].id)
         }
         tabs = tabs - closing
         closing.store.clear()
+    }
+
+    fun dismissEndedConnection(id: Long) {
+        if (endedConnection?.first == id) endedConnection = null
     }
 
     fun setVisible(isVisible: Boolean) {
@@ -73,8 +138,9 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     }
 
     fun receiveInvite(link: String) {
-        if (parseServerInvite(link) != null && selected.model.active) add()
-        selected.model.receiveInvite(link)
+        dismissConnectionDraft()
+        openConnectionDraft()
+        connectionDraft?.receiveInvite(link)
     }
 
     internal var notificationEvent by mutableStateOf<NotificationEvent?>(null)
@@ -98,6 +164,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        dismissConnectionDraft()
         tabs.forEach { it.store.clear() }
         val app = getApplication<Application>()
         app.stopService(Intent(app, VoiceSessionService::class.java))

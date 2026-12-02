@@ -7,7 +7,7 @@
     <string name="default_channel">默认频道</string>
     <string name="channel_password">频道密码</string>
     <string name="connect">连接</string>
-    <string name="disconnect">断开</string>
+    <string name="disconnect">断开连接</string>
     <string name="save_bookmark">保存书签</string>
     <string name="edit_bookmark">编辑书签</string>
     <string name="bookmarks">书签</string>
@@ -158,8 +158,10 @@
     <string name="delete_channel_prompt">删除 %1$s？</string>
     <string name="new_connection">新连接</string>
     <string name="connection_tab">连接 %1$d</string>
+    <string name="connection_status_connected">已连接</string>
+    <string name="enter_server_address">输入服务器地址</string>
+    <string name="continue_connection">继续</string>
     <string name="connection_duplicate_label">%1$d · %2$s</string>
-    <string name="close_tab">关闭标签</string>
     <string name="bookmark_folder">文件夹（可选）</string>
     <string name="notifications_blocked_by_system">Android 已阻止 OpenTS 通知。</string>
     <string name="open_system_notification_settings">打开系统通知设置</string>

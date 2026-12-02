@@ -714,6 +714,18 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         return currentServerBookmark(state.server, connection.copy(nickname = nickname), uid)
     }
 
+    private var connectionDraft = false
+
+    internal fun beginConnectionDraft() {
+        connectionDraft = true
+        login = newLogin()
+    }
+
+    internal fun promoteConnectionDraft() {
+        connectionDraft = false
+        refreshAudio()
+    }
+
     fun connect() {
         if (active) return
         val entered = login
@@ -1029,7 +1041,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     private fun refreshAudio() {
         audio?.muteInput(microphoneMuted)
-        audio?.playback(true, outputMuted)
+        audio?.playback(!connectionDraft, outputMuted)
     }
 
     fun toggleMicrophoneMute() {
