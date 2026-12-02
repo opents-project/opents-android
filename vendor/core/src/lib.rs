@@ -188,6 +188,7 @@ pub struct Session {
     messages: mpsc::Sender<chat::SendRequest>,
     group_requests: mpsc::Sender<group_management::Request>,
     group_preflight: tokio::sync::Mutex<()>,
+    group_power_hints: Arc<Mutex<group_management::GroupPowerHints>>,
     log_requests: mpsc::Sender<server_log::Request>,
     offline_message_requests: mpsc::Sender<offline_messages::Request>,
     member_details: watch::Sender<Option<MemberDetailsRequest>>,
@@ -270,6 +271,8 @@ impl Session {
         let (joins, requests) = mpsc::channel(1);
         let (stop, closed) = oneshot::channel();
         let (finish, finished) = watch::channel(false);
+        let group_power_hints = Arc::<Mutex<group_management::GroupPowerHints>>::default();
+        let worker_group_power_hints = group_power_hints.clone();
         std::thread::spawn(move || {
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -296,6 +299,7 @@ impl Session {
                         member_details_rx,
                         file_rx,
                         &worker_inbox,
+                        &worker_group_power_hints,
                         io,
                         &current_voice,
                         &worker,
@@ -316,6 +320,7 @@ impl Session {
             messages,
             group_requests,
             group_preflight: tokio::sync::Mutex::new(()),
+            group_power_hints,
             log_requests,
             offline_message_requests,
             member_details,
@@ -627,6 +632,7 @@ async fn run(
     mut member_details_rx: watch::Receiver<Option<MemberDetailsRequest>>,
     mut file_rx: mpsc::Receiver<files::Request>,
     inbox: &Mutex<chat::Inbox>,
+    group_power_hints: &Mutex<group_management::GroupPowerHints>,
     mut io: voice::AudioIo,
     current_voice: &Mutex<Arc<Voice>>,
     state: &Mutex<Snapshot>,
@@ -711,6 +717,9 @@ async fn run(
         if ready && con.get_state().is_ok() {
             files.resume(&mut con, audio_generation);
         }
+        group_power_hints.lock().unwrap().set_scope(con.get_state().ok().and_then(|book| {
+            book.clients.get(&book.own_client).map(|client| (audio_generation, client.channel.0))
+        }));
         let book = con.get_state().ok().filter(|_| ready);
         let connected = book.is_some();
         let current = book.and_then(|book| {
@@ -981,6 +990,17 @@ async fn run(
             continue;
         };
         match event {
+            StreamItem::MessageEvent(InMessage::ClientNeededPermissions(list)) => {
+                let scope = con.get_state().ok().and_then(|book| {
+                    book.clients.get(&book.own_client).map(|client| (audio_generation, client.channel.0))
+                });
+                let mut hints = group_power_hints.lock().unwrap();
+                hints.set_scope(scope);
+                for power in list.iter() {
+                    hints.observe(power.permission_id.0, power.permission_value);
+                }
+                continue;
+            }
             StreamItem::MessageEvent(InMessage::ChannelListFinished(_)) => {
                 if !ready {
                     if let Some(command) =
