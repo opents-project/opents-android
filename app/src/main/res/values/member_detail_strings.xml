@@ -22,4 +22,14 @@
     <string name="member_quality_bytes_per_second">%1$s B/s</string>
     <string name="member_quality_field">%1$s · %2$s</string>
     <string name="member_quality_summary_loss">%1$s · Packet loss %2$s</string>
+    <string name="member_assign_server_groups">Set server groups</string>
+    <string name="member_assign_channel_group">Set channel group</string>
+    <string name="member_group_confirming">Waiting for the server to confirm group membership…</string>
+    <string name="member_group_pending">The server accepted the change. The membership update is still pending.</string>
+    <string name="member_group_empty">No assignable groups.</string>
+    <string name="member_group_confirm_self_title">Change your own group?</string>
+    <string name="member_group_confirm_self">Changing your membership in %1$s may affect your permissions on this server.</string>
+    <string name="member_group_apply">Change group</string>
+    <string name="member_group_inherited">Inherited group</string>
+    <string name="member_group_selection_changed">Group membership changed. Check the current selection and try again.</string>
 </resources>

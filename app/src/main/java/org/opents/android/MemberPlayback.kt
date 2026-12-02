@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import uniffi.opents_core.GroupKind
 import uniffi.opents_core.RoomMember
 import uniffi.opents_core.SpeakerMix
 import uniffi.opents_core.SpeakerSpatialPosition
@@ -57,6 +58,7 @@ internal fun MemberPlayback(
     val quality = rememberMemberQuality(model, member, generation)
     var speaking by remember(generation, member.databaseId) { mutableStateOf(false) }
     var writingComplaint by remember { mutableStateOf(false) }
+    var assigningGroups by remember { mutableStateOf<Pair<GroupKind, MemberGroupTarget>?>(null) }
     var showPoke by remember { mutableStateOf(false) }
     var removeAvatar by remember { mutableStateOf(false) }
     val chooseAvatar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
@@ -241,6 +243,14 @@ internal fun MemberPlayback(
                         if (currentMember() != null) model.toggleBlocked(uid)
                     }) { Text(stringResource(if (uid in model.blockedUids) R.string.unblock else R.string.block)) }
                 }
+                if (!uid.isNullOrBlank() && member.databaseId != 0uL) {
+                    TextButton(enabled = canAct, onClick = {
+                        model.memberGroupTarget(member)?.let { assigningGroups = GroupKind.SERVER to it }
+                    }) { Text(stringResource(R.string.member_assign_server_groups)) }
+                    TextButton(enabled = canAct, onClick = {
+                        model.memberGroupTarget(member)?.let { assigningGroups = GroupKind.CHANNEL to it }
+                    }) { Text(stringResource(R.string.member_assign_channel_group)) }
+                }
                 if (canChangePriority) {
                     TextButton(onClick = {
                         currentMember(requireCurrentChannel = true)?.let {
@@ -264,6 +274,10 @@ internal fun MemberPlayback(
                 }
             }
         }
+    }
+
+    assigningGroups?.let { (kind, target) ->
+        MemberGroupAssignmentDialog(model, kind, target) { assigningGroups = null }
     }
 
     if (showPoke) {

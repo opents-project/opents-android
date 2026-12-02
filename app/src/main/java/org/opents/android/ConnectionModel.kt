@@ -503,6 +503,23 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    internal fun memberGroupTarget(member: RoomMember): MemberGroupTarget? {
+        val current = session ?: return null
+        val state = snapshot ?: return null
+        val uid = member.uid?.takeUnless(String::isBlank) ?: return null
+        if (!visible || state.reconnecting || member.databaseId == 0uL) return null
+        val room = state.rooms.firstOrNull { room -> room.memberDetails.any {
+            it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == uid
+        } } ?: return null
+        return MemberGroupTarget(current, state.audioGeneration, state.identityUid, room.id, member.clientId,
+            member.databaseId, uid).takeIf { liveGroupMember(it) != null }
+    }
+
+    internal fun liveGroupMember(target: MemberGroupTarget): RoomMember? {
+        if (!visible || session !== target.session || target.memberIn(snapshot) == null) return null
+        return target.memberIn(target.session.snapshot())
+    }
+
     internal suspend fun canChangePrioritySpeaker(member: RoomMember, channel: ULong, generation: ULong): Boolean {
         val current = session ?: return false
         fun targetIsCurrent(): Boolean {
