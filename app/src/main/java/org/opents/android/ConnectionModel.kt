@@ -502,7 +502,22 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun changeMemberTalkPower(member: uniffi.opents_core.RoomMember, priority: Boolean, enabled: Boolean) {
+    internal suspend fun canChangePrioritySpeaker(member: RoomMember, channel: ULong, generation: ULong): Boolean {
+        val current = session ?: return false
+        fun targetIsCurrent(): Boolean {
+            val state = snapshot ?: return false
+            return session === current && !state.reconnecting && state.currentChannel == channel &&
+                state.audioGeneration == generation && state.rooms.firstOrNull { it.id == channel }
+                    ?.memberDetails?.any {
+                        it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == member.uid
+                    } == true
+        }
+        return targetIsCurrent() &&
+            current.canChangePrioritySpeaker(member.clientId, member.databaseId, channel, generation) &&
+            targetIsCurrent()
+    }
+
+    fun changeMemberTalkPower(member: RoomMember, priority: Boolean, enabled: Boolean) {
         val uid = member.uid ?: return
         val channel = snapshot?.currentChannel ?: return
         val change = if (priority) {
@@ -510,7 +525,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         } else {
             uniffi.opents_core.TalkPowerChange.Member(member.clientId, member.databaseId, uid, enabled)
         }
-        command { current, generation -> current.changeTalkPower(change, channel, generation)?.let(OperationIssue::fromTalkPower) }
+        command { current, generation ->
+            if (priority && !canChangePrioritySpeaker(member, channel, generation)) return@command null
+            current.changeTalkPower(change, channel, generation)?.let(OperationIssue::fromTalkPower)
+        }
     }
 
     fun submitComplaint(member: uniffi.opents_core.RoomMember, reason: String) {

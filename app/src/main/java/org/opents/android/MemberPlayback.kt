@@ -89,6 +89,18 @@ internal fun MemberPlayback(
 
     val uid = member.uid
     val sameChannel = uid != null && member.databaseId != 0uL && currentMember(requireCurrentChannel = true) != null
+    val targetChannel = connection?.currentChannel?.takeIf { sameChannel }
+    val actor = connection?.rooms?.firstOrNull { it.id == targetChannel }?.memberDetails?.firstOrNull { it.isSelf }
+    val priorityPermissionKeys = arrayOf(
+        model, generation, targetChannel, connection?.identityUid, member.clientId, member.databaseId, uid,
+        actor?.clientId, actor?.serverGroups, actor?.channelGroup, actor?.inheritedChannelGroupFrom,
+    )
+    var canChangePriority by remember(*priorityPermissionKeys) { mutableStateOf(false) }
+    LaunchedEffect(*priorityPermissionKeys) {
+        if (generation != null && targetChannel != null && actor != null) {
+            canChangePriority = model.canChangePrioritySpeaker(member, targetChannel, generation)
+        }
+    }
     ServerDetails(inline, stringResource(R.string.member_details_pane, member.name), onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(
@@ -225,12 +237,14 @@ internal fun MemberPlayback(
                         if (currentMember() != null) model.toggleBlocked(uid)
                     }) { Text(stringResource(if (uid in model.blockedUids) R.string.unblock else R.string.block)) }
                 }
-                TextButton(enabled = sameChannel, onClick = {
-                    currentMember(requireCurrentChannel = true)?.let {
-                        model.changeMemberTalkPower(it, priority = true, enabled = !it.prioritySpeaker)
+                if (canChangePriority) {
+                    TextButton(onClick = {
+                        currentMember(requireCurrentChannel = true)?.let {
+                            model.changeMemberTalkPower(it, priority = true, enabled = !it.prioritySpeaker)
+                        }
+                    }) {
+                        Text(stringResource(if (member.prioritySpeaker) R.string.clear_priority_speaker else R.string.set_priority_speaker))
                     }
-                }) {
-                    Text(stringResource(if (member.prioritySpeaker) R.string.clear_priority_speaker else R.string.set_priority_speaker))
                 }
                 if (!member.isSelf) {
                     TextButton(enabled = sameChannel, onClick = {
