@@ -65,6 +65,7 @@ internal fun ChannelBrowser(
     model: ConnectionModel,
     state: Snapshot,
     locateRequest: Int,
+    sidebarConnections: (@Composable () -> Unit)?,
     openChannel: (Room) -> Unit,
     openMember: (RoomMember) -> Unit,
     createChannel: () -> Unit,
@@ -94,13 +95,16 @@ internal fun ChannelBrowser(
     suspend fun locate() {
         revealed = revealed + path
         val index = channelEntries(ordered, saved + revealed).indexOfFirst { it.key == "channel:$current" }
-        if (index >= 0) list.scrollToItem(index)
+        if (index >= 0) {
+            val headerOffset = if (sidebarConnections != null && (index > 0 || locateRequest > 0)) 1 else 0
+            list.scrollToItem(index + headerOffset)
+        }
     }
     LaunchedEffect(server, current, path, locateRequest) { if (path.isNotEmpty()) locate() }
     val entries = remember(ordered, expanded) { channelEntries(ordered, expanded) }
     val compactIndent = LocalDensity.current.fontScale >= 1.3f
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    val treeHeading: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.channel_tree), Modifier.weight(1f).semantics { heading() },
@@ -122,7 +126,16 @@ internal fun ChannelBrowser(
                 }
             }
         }
+    }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        if (sidebarConnections == null) treeHeading()
         LazyColumn(state = list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+            if (sidebarConnections != null) item(key = "sidebar-heading") {
+                Column {
+                    sidebarConnections()
+                    treeHeading()
+                }
+            }
             items(entries, key = { it.key }) { entry ->
                 val indent = if (compactIndent) (entry.depth.coerceAtMost(5) * 8).dp else (entry.depth.coerceAtMost(7) * 14).dp
                 when (entry) {

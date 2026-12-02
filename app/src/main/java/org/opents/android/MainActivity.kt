@@ -181,24 +181,24 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     LaunchedEffect(selected.id, voiceError) {
         if (voiceError != null) snackbar.showSnackbar(voiceError)
     }
+    val connectionRows: @Composable () -> Unit = {
+        if (hub.tabs.size > 1) hub.tabs.forEachIndexed { index, tab ->
+            key(tab.id) {
+                ConnectionTabRow(tab, index, selected.id == tab.id, wide,
+                    select = { hub.select(tab.id) },
+                    close = { hub.close(tab.id); tabState.removeState(tab.id) })
+            }
+        }
+    }
     val tabs: @Composable () -> Unit = {
         if (hub.tabs.size > 1) {
             val insets = if (!wide && !model.active) Modifier.statusBarsPadding() else Modifier
-            val entries: @Composable () -> Unit = {
-                hub.tabs.forEachIndexed { index, tab ->
-                    key(tab.id) {
-                        ConnectionTabRow(tab, index, selected.id == tab.id, wide,
-                            select = { hub.select(tab.id) },
-                            close = { hub.close(tab.id); tabState.removeState(tab.id) })
-                    }
-                }
-            }
             if (wide) {
                 Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
-                    content = { entries() })
+                    content = { connectionRows() })
             } else {
                 Row(insets.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp), content = { entries() })
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), content = { connectionRows() })
             }
         }
     }
@@ -288,7 +288,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
-                    Connected(model, split, tabs, requestedPanel, { requestedPanel = null },
+                    Connected(model, split, connectionRows, requestedPanel, { requestedPanel = null },
                         routedEvent, hub::dismissNotification) { showContacts = true }
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split,
@@ -362,7 +362,7 @@ private fun ConnectionTabRow(
         ?: stringResource(R.string.connection_tab, index + 1)
     var menu by remember { mutableStateOf(false) }
     val position = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected) { if (selected) position.bringIntoView() }
+    LaunchedEffect(selected) { if (selected && !wide) position.bringIntoView() }
     Surface(modifier = Modifier.bringIntoViewRequester(position), shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.surface) {
         Row(if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 304.dp),
@@ -591,7 +591,7 @@ internal fun IdentityPicker(
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun Connected(
-    model: ConnectionModel, split: ConnectionSplit?, tabs: @Composable () -> Unit,
+    model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
     panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     contacts: () -> Unit,
 ) {
@@ -601,7 +601,7 @@ private fun Connected(
         BackHandler(onBack = model::disconnect)
         Row(Modifier.fillMaxSize()) {
             if (split != null) {
-                Column(Modifier.width(split.sidebarWidth)) { tabs() }
+                Column(Modifier.width(split.sidebarWidth).verticalScroll(rememberScrollState())) { connectionRows() }
                 ConnectionSplitHandle(split)
             }
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -684,7 +684,7 @@ private fun Connected(
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
     val tree: @Composable () -> Unit = {
-        ChannelBrowser(model, state, locateRequest,
+        ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide },
             openChannel = {
                 memberKey = null
                 selected = it.id.toString()
@@ -756,7 +756,6 @@ private fun Connected(
         Row(Modifier.weight(1f).fillMaxWidth()) {
             if (split != null) {
                 Column(Modifier.width(split.sidebarWidth).fillMaxHeight()) {
-                    tabs()
                     tree()
                 }
                 ConnectionSplitHandle(split)
