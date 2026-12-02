@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -17,11 +19,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -181,25 +180,23 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     LaunchedEffect(selected.id, voiceError) {
         if (voiceError != null) snackbar.showSnackbar(voiceError)
     }
+    fun closeTab(id: Long) {
+        hub.close(id)
+        tabState.removeState(id)
+    }
     val connectionRows: @Composable () -> Unit = {
-        if (hub.tabs.size > 1) hub.tabs.forEachIndexed { index, tab ->
-            key(tab.id) {
-                ConnectionTabRow(tab, index, selected.id == tab.id, wide,
-                    select = { hub.select(tab.id) },
-                    close = { hub.close(tab.id); tabState.removeState(tab.id) })
+        if (wide && hub.tabs.size > 1) {
+            hub.tabs.forEachIndexed { index, tab ->
+                key(tab.id) {
+                    ConnectionTabRow(tab, index, selected.id == tab.id,
+                        select = { hub.select(tab.id) }, close = { closeTab(tab.id) })
+                }
             }
         }
     }
-    val tabs: @Composable () -> Unit = {
-        if (hub.tabs.size > 1) {
-            val insets = if (!wide && !model.active) Modifier.statusBarsPadding() else Modifier
-            if (wide) {
-                Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
-                    content = { connectionRows() })
-            } else {
-                Row(insets.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp), content = { connectionRows() })
-            }
+    val serverMenu: @Composable () -> Unit = {
+        CompactConnectionMenu(hub.tabs, selected, hub::select, hub::add) {
+            if (hub.tabs.size > 1) closeTab(selected.id) else model.disconnect()
         }
     }
     Scaffold(
@@ -208,8 +205,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
             Column {
                 if (model.active) TopAppBar(
                     title = {
-                        Text(model.snapshot?.server?.ifBlank { "OpenTS" } ?: "OpenTS",
-                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (wide) {
+                            Text(connectionTabLabel(selected, hub.tabs.indexOf(selected)),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else serverMenu()
                     },
                     actions = {
                         var open by remember { mutableStateOf(false) }
@@ -247,6 +246,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                 }
                             }
                         }
+                        if (wide) IconButton(onClick = hub::add) {
+                            HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
+                        }
                         Box {
                             IconButton(onClick = { open = true }) { HomeIcon(R.drawable.ic_home_more, stringResource(R.string.home_more)) }
                             DropdownMenu(open, onDismissRequest = { open = false }) {
@@ -272,15 +274,12 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                     onClick = { open = false; manageConnectedBookmarks = true })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.client_diagnostics)) },
                                     onClick = { open = false; showClientDiagnostics = true })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.new_connection)) },
-                                    onClick = { open = false; hub.add() })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
+                                if (wide) DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
                                     onClick = { open = false; model.disconnect() })
                             }
                         }
                     },
                 )
-                if (!wide) tabs()
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -291,7 +290,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                     Connected(model, split, connectionRows, requestedPanel, { requestedPanel = null },
                         routedEvent, hub::dismissNotification) { showContacts = true }
                 } else Connections(
-                    model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split,
+                    model, { showContacts = true }, { showUpdates = true }, hub::add, connectionRows, split,
+                    multipleConnections = hub.tabs.size > 1,
+                    compactTitle = serverMenu.takeIf { !wide && hub.tabs.size > 1 },
                     diagnostics = { showClientDiagnostics = true },
                     suggestedBookmarkName = { address ->
                         val endpoint = parseServerInvite(address)?.login?.address
@@ -351,23 +352,86 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
 }
 
 @Composable
+private fun connectionTabLabel(tab: ConnectionTab, index: Int): String =
+    tab.model.snapshot?.server?.takeIf(String::isNotBlank)
+        ?: tab.model.connectingAddress.takeIf(String::isNotBlank)
+        ?: stringResource(R.string.connection_tab, index + 1)
+
+@Composable
+private fun CompactConnectionMenu(
+    tabs: List<ConnectionTab>,
+    current: ConnectionTab,
+    select: (Long) -> Unit,
+    add: () -> Unit,
+    disconnect: () -> Unit,
+) {
+    var open by remember(current.id) { mutableStateOf(false) }
+    val labels = tabs.mapIndexed { index, tab -> connectionTabLabel(tab, index) }
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Text(labels[tabs.indexOf(current)], Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HomeIcon(R.drawable.ic_home_expand)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.width(320.dp)) {
+            tabs.forEachIndexed { index, tab ->
+                val model = tab.model
+                val state = model.snapshot
+                val selected = tab.id == current.id
+                val label = labels[index]
+                val displayLabel = if (labels.count { it == label } > 1) {
+                    stringResource(R.string.connection_duplicate_label, index + 1, label)
+                } else label
+                val status = when {
+                    state?.reconnecting == true -> stringResource(R.string.reconnecting)
+                    state?.currentChannel != null -> stringResource(R.string.cue_connected)
+                    model.active -> stringResource(R.string.connecting)
+                    model.connectionFailure != null -> stringResource(R.string.diagnostics_connection_failed)
+                    else -> null
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    DropdownMenuItem(
+                        modifier = Modifier.weight(1f).semantics { this.selected = selected },
+                        text = {
+                            Column {
+                                Text(displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                                status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            }
+                        },
+                        onClick = { open = false; select(tab.id) },
+                    )
+                    if (model.active) {
+                        ConnectionAudioButtons(model, enabled = state?.currentChannel != null && !state.reconnecting,
+                            server = displayLabel)
+                    }
+                }
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text(stringResource(R.string.new_connection)) },
+                leadingIcon = { HomeIcon(R.drawable.ic_home_add) }, onClick = { open = false; add() })
+            DropdownMenuItem(
+                text = { Text(stringResource(if (current.model.active) R.string.disconnect else R.string.close_tab)) },
+                onClick = { open = false; disconnect() },
+            )
+        }
+    }
+}
+
+@Composable
 private fun ConnectionTabRow(
-    tab: ConnectionTab, index: Int, selected: Boolean, wide: Boolean,
+    tab: ConnectionTab, index: Int, selected: Boolean,
     select: () -> Unit, close: () -> Unit,
 ) {
     val connection = tab.model
     val state = connection.snapshot
-    val label = state?.server?.takeIf(String::isNotBlank)
-        ?: connection.connectingAddress.takeIf(String::isNotBlank)
-        ?: stringResource(R.string.connection_tab, index + 1)
+    val label = connectionTabLabel(tab, index)
     var menu by remember { mutableStateOf(false) }
-    val position = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected) { if (selected && !wide) position.bringIntoView() }
-    Surface(modifier = Modifier.bringIntoViewRequester(position), shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+    Surface(shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.surface) {
-        Row(if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 304.dp),
+        Row(Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f, fill = wide)
+            Text(label, Modifier.weight(1f)
                 .selectable(selected, role = Role.Tab, onClick = select)
                 .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -396,6 +460,8 @@ private fun Connections(
     newTab: () -> Unit,
     tabs: @Composable () -> Unit,
     split: ConnectionSplit?,
+    multipleConnections: Boolean,
+    compactTitle: (@Composable () -> Unit)?,
     diagnostics: () -> Unit,
     suggestedBookmarkName: (String) -> String,
 ) {
@@ -432,7 +498,8 @@ private fun Connections(
         model.showConnectionForm = true
     }
     ConnectionLanding(model, split, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
-        newConnection = ::newConnection, newTab = newTab, tabs = tabs,
+        newConnection = ::newConnection, newTab = newTab, tabs = tabs, compactTitle = compactTitle,
+        multipleConnections = multipleConnections,
         manageBookmarks = { managingBookmarks = true; model.showConnectionForm = false },
         testMicrophone = { showMicrophone = true },
         editFailedConnection = {

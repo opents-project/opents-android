@@ -32,6 +32,8 @@ internal fun ConnectionLanding(
     split: ConnectionSplit?,
     formTitle: Int,
     tabs: @Composable () -> Unit,
+    compactTitle: (@Composable () -> Unit)?,
+    multipleConnections: Boolean,
     newConnection: () -> Unit,
     editFailedConnection: () -> Unit,
     newTab: () -> Unit,
@@ -51,10 +53,13 @@ internal fun ConnectionLanding(
         Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surfaceContainerLow),
-                title = { Text(stringResource(R.string.home_connections)) },
+                title = compactTitle ?: { Text(stringResource(R.string.home_connections)) },
                 actions = {
-                    if (wide || hasBookmarks) IconButton(onClick = newConnection) {
-                        HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
+                    if (wide || (compactTitle == null && hasBookmarks)) {
+                        val create = if (wide && (multipleConnections || model.connectionFailure != null)) newTab else newConnection
+                        IconButton(onClick = create) {
+                            HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
+                        }
                     }
                     Box {
                         IconButton(onClick = { menu = true }) {
@@ -66,9 +71,6 @@ internal fun ConnectionLanding(
                             tools.forEach { (label, open) ->
                                 DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; open() })
                             }
-                            HorizontalDivider()
-                            DropdownMenuItem(text = { Text(stringResource(R.string.home_new_tab)) },
-                                onClick = { menu = false; newTab() })
                         }
                     }
                 },
@@ -80,13 +82,19 @@ internal fun ConnectionLanding(
                 }
             }
             if (split == null) {
-                HomeList(testMicrophone = testMicrophone) {
+                val failure = model.connectionFailure
+                if (multipleConnections && failure != null) {
+                    ConnectionFailureContent(model, failure, editFailedConnection)
+                } else HomeList(testMicrophone = testMicrophone) {
                     if (hasBookmarks) bookmarkRows(model, edit) else item { EmptyConnections(newConnection) }
                 }
             } else {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.width(split.sidebarWidth)) {
-                        tabs()
+                        if (multipleConnections) {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 200.dp)
+                                .verticalScroll(rememberScrollState())) { tabs() }
+                        }
                         HomeList {
                             if (!hasBookmarks) item {
                                 Text(
@@ -102,16 +110,7 @@ internal fun ConnectionLanding(
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         val failure = model.connectionFailure
                         if (failure != null) {
-                            Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(stringResource(failure.title), style = MaterialTheme.typography.headlineSmall)
-                                FailureDescription(model.connectingAddress, failure, model.connectionFailureCode)
-                                if (failure.canRetry) {
-                                    Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
-                                    TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
-                                } else Button(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
-                                TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
-                            }
+                            ConnectionFailureContent(model, failure, editFailedConnection)
                         } else if (editing) {
                             Column(Modifier.widthIn(max = 500.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 16.dp),
@@ -143,7 +142,7 @@ internal fun ConnectionLanding(
                 }
             }
         }
-        if (!wide) model.connectionFailure?.let { failure ->
+        if (!wide && !multipleConnections) model.connectionFailure?.let { failure ->
             AlertDialog(
                 onDismissRequest = model::cancelConnectionFailure,
                 title = { Text(stringResource(failure.title)) },
@@ -159,6 +158,20 @@ internal fun ConnectionLanding(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun ConnectionFailureContent(model: ConnectionModel, failure: ConnectionFailure, edit: () -> Unit) {
+    Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(failure.title), style = MaterialTheme.typography.headlineSmall)
+        FailureDescription(model.connectingAddress, failure, model.connectionFailureCode)
+        if (failure.canRetry) {
+            Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
+            TextButton(onClick = edit) { Text(stringResource(R.string.connection_edit)) }
+        } else Button(onClick = edit) { Text(stringResource(R.string.connection_edit)) }
+        TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
     }
 }
 
