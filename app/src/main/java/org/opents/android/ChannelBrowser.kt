@@ -256,8 +256,9 @@ private fun TreeMemberRow(
                     TreePresence.SPEAKING -> R.drawable.ic_tree_wave
                     TreePresence.IDLE -> contactIcon ?: if (locallyMuted) R.drawable.ic_voice_output_off else R.drawable.ic_tree_person
                 }
+                val awayReason = treeAwayReason(member.awayMessage)
                 val label = when (status) {
-                    TreePresence.AWAY -> member.awayMessage?.takeIf { it.isNotBlank() }?.let {
+                    TreePresence.AWAY -> awayReason?.let {
                         stringResource(R.string.tree_away_with_reason, it)
                     } ?: stringResource(R.string.tree_away)
                     TreePresence.OUTPUT_OFF -> stringResource(R.string.tree_output_muted)
@@ -276,8 +277,23 @@ private fun TreeMemberRow(
                     )
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(member.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium)
+                    if (awayReason == null) {
+                        Text(member.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(member.name, Modifier.weight(2f, fill = false),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium)
+                            Text("[$awayReason]", Modifier.weight(1f, fill = false).clearAndSetSemantics { },
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (stackedBadges) badges()
                 }
                 if (!stackedBadges) badges()

@@ -673,6 +673,15 @@ private fun Connected(
                 close = { selected = null },
                 details = { member -> memberKey = memberKeyOf(member); if (!wide) selected = null },
                 join = { model.join(displayedRoom.id, it) },
+                onJoined = { joinedChannel ->
+                    if (!wide && selected == joinedChannel.toString()) {
+                        selected = null
+                        memberKey = null
+                        privateChatOrigin = null
+                        tab = 0
+                        locateRequest++
+                    }
+                },
                 edit = { action ->
                     channelEdit = ChannelEditorTarget(displayedRoom, action)
                     if (!wide) selected = null
@@ -917,6 +926,7 @@ private fun ChannelDialog(
     joined: Boolean,
     close: () -> Unit,
     join: suspend (String) -> OperationIssue?,
+    onJoined: (ULong) -> Unit,
     edit: (ChannelEditorAction) -> Unit,
     details: (uniffi.opents_core.RoomMember) -> Unit,
     subscription: (Boolean) -> Unit,
@@ -928,6 +938,7 @@ private fun ChannelDialog(
     var joinError by remember(room.id) { mutableStateOf<OperationIssue?>(null) }
     var showMenu by remember(room.id) { mutableStateOf(false) }
     val coroutine = rememberCoroutineScope()
+    val currentOnJoined by rememberUpdatedState(onJoined)
 
     ServerDetails(inline, stringResource(R.string.channel_details_pane, room.name), close) {
         Row(
@@ -1014,7 +1025,7 @@ private fun ChannelDialog(
                             coroutine.launch {
                                 try {
                                     joinError = join(password)
-                                    if (joinError == null) close()
+                                    if (joinError == null) currentOnJoined(room.id)
                                 } catch (failure: kotlinx.coroutines.CancellationException) {
                                     throw failure
                                 } catch (failure: Exception) {

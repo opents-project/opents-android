@@ -9,3 +9,9 @@ internal fun treePresence(isAway: Boolean, outputOff: Boolean, microphoneOff: Bo
     speaking -> TreePresence.SPEAKING
     else -> TreePresence.IDLE
 }
+
+internal fun treeAwayReason(message: String?): String? = message?.lineSequence()
+    ?.map(String::trim)
+    ?.filter(String::isNotEmpty)
+    ?.joinToString(" ")
+    ?.takeIf(String::isNotEmpty)

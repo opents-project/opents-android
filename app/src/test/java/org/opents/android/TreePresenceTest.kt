@@ -1,6 +1,7 @@
 package org.opents.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TreePresenceTest {
@@ -23,5 +24,17 @@ class TreePresenceTest {
     fun availableMembersShowVoiceActivityOrIdle() {
         assertEquals(TreePresence.SPEAKING, treePresence(isAway = false, outputOff = false, microphoneOff = false, speaking = true))
         assertEquals(TreePresence.IDLE, treePresence(isAway = false, outputOff = false, microphoneOff = false, speaking = false))
+    }
+
+    @Test
+    fun emptyAwayReasonDoesNotAddAVisibleLabel() {
+        assertNull(treeAwayReason(null))
+        assertNull(treeAwayReason(""))
+        assertNull(treeAwayReason(" \t\n "))
+    }
+
+    @Test
+    fun multilineAwayReasonFitsOneLineOfText() {
+        assertEquals("开会中 回复较慢", treeAwayReason("  开会中\r\n\n回复较慢  "))
     }
 }
