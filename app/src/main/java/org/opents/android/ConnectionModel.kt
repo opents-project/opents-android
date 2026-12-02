@@ -817,7 +817,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         diagnostic.fail()
                         if (established) error = coreError
                         else {
-                            connectionFailure = ConnectionFailure.fromCore(coreError)
+                            connectionFailure = ConnectionFailure.fromCore(coreError, connection.nickname)
                             connectionFailureCode = coreError.removePrefix("Server refused connection: ").takeIf {
                                 connectionFailure == ConnectionFailure.SERVER_REFUSED && it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,80}"))
                             }
@@ -898,7 +898,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 diagnostic.fail()
                 if (established) error = failure.localizedMessage ?:
                     getApplication<Application>().getString(R.string.connection_session_error)
-                else connectionFailure = ConnectionFailure.fromCore(failure.localizedMessage.orEmpty())
+                else connectionFailure = ConnectionFailure.fromCore(failure.localizedMessage.orEmpty(), connection.nickname)
             } finally {
                 if (attempt == connectionAttempt) {
                     connectionDiagnostic = null

@@ -119,8 +119,10 @@ internal fun ConnectionLanding(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(stringResource(failure.title), style = MaterialTheme.typography.headlineSmall)
                                 FailureDescription(model.connectingAddress, failure, model.connectionFailureCode)
-                                if (failure.canRetry) Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
-                                TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
+                                if (failure.canRetry) {
+                                    Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
+                                    TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
+                                } else Button(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
                                 TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
                             }
                         } else if (editing) {
@@ -162,11 +164,11 @@ internal fun ConnectionLanding(
                 confirmButton = {
                     if (failure.canRetry) {
                         Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
-                    }
+                    } else Button(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
                 },
                 dismissButton = {
                     TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
-                    TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
+                    if (failure.canRetry) TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
                 },
             )
         }

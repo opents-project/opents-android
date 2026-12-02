@@ -402,7 +402,9 @@ private fun Connections(
         edit = editBookmark,
     ) {
         Field(stringResource(R.string.address), login.address) { model.login = login.copy(address = it) }
-        Field(stringResource(R.string.nickname), login.nickname) { model.login = login.copy(nickname = it) }
+        Field(stringResource(R.string.nickname), login.nickname,
+            hint = if (login.nickname.hasShortNickname()) stringResource(R.string.connection_nickname_hint) else null,
+        ) { model.login = login.copy(nickname = it) }
         IdentityPicker(model)
         TextButton(onClick = { advanced = !advanced }) {
             Text(stringResource(R.string.connection_options))
@@ -1065,8 +1067,9 @@ private fun ChannelDialog(
 }
 
 @Composable
-internal fun Field(label: String, value: String, secret: Boolean = false, edit: (String) -> Unit) {
+internal fun Field(label: String, value: String, secret: Boolean = false, hint: String? = null, edit: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = edit, label = { Text(label) },
+        supportingText = hint?.let { { Text(it) } },
         modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)

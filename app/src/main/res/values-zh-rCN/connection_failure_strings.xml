@@ -24,4 +24,7 @@
     <string name="connection_refused">服务器拒绝连接</string>
     <string name="connection_contact_admin">请检查服务器的加入条件，或联系服务器管理员。</string>
     <string name="connection_server_code">服务器返回：%1$s</string>
+    <string name="connection_short_nickname">昵称太短</string>
+    <string name="connection_lengthen_nickname">请编辑连接，换成至少 3 个字符的昵称后再连接。</string>
+    <string name="connection_nickname_hint">部分服务器要求昵称至少有 3 个字符。</string>
 </resources>

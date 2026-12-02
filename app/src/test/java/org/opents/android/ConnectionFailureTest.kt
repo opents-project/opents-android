@@ -27,6 +27,17 @@ class ConnectionFailureTest {
     }
 
     @Test
+    fun identifiesRejectedShortNicknamesWithoutMislabelingOtherParameters() {
+        val rejected = "Server refused connection: ParameterInvalidSize"
+        assertEquals(ConnectionFailure.NICKNAME_TOO_SHORT, ConnectionFailure.fromCore(rejected, " yj "))
+        assertFalse(ConnectionFailure.NICKNAME_TOO_SHORT.canRetry)
+        for (nickname in listOf("yj1", "中文", "")) {
+            assertEquals(ConnectionFailure.SERVER_REFUSED, ConnectionFailure.fromCore(rejected, nickname))
+        }
+        assertEquals(ConnectionFailure.TIMEOUT, ConnectionFailure.fromCore("Server connection timed out", "yj"))
+    }
+
+    @Test
     fun invalidInvitesMustBeEditedBeforeRetrying() {
         assertFalse(ConnectionFailure.INVALID_INVITE.canRetry)
         assertTrue(ConnectionFailure.TIMEOUT.canRetry)

@@ -24,4 +24,7 @@
     <string name="connection_refused">Server refused the connection</string>
     <string name="connection_contact_admin">Check the server’s access requirements or contact its administrator.</string>
     <string name="connection_server_code">Server response: %1$s</string>
+    <string name="connection_short_nickname">Nickname too short</string>
+    <string name="connection_lengthen_nickname">Edit the connection and try a nickname with at least 3 characters.</string>
+    <string name="connection_nickname_hint">Some servers require nicknames with at least 3 characters.</string>
 </resources>
