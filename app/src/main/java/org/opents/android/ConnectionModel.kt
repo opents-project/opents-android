@@ -98,7 +98,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var chatAccount by mutableStateOf<ChatHistoryAccount?>(null)
     private var readingChat: String? = null
     private val sends = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
-    var login by mutableStateOf(Login())
+    var login by mutableStateOf(store.lastLogin())
     internal var bookmarkLibrary by mutableStateOf(BookmarkLibrary())
         private set
     val bookmarks: List<Bookmark> get() = bookmarkLibrary.bookmarks
@@ -173,13 +173,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     init { refreshLocalData() }
 
-    fun restoreLastLogin() {
-        viewModelScope.launch {
-            report {
-                val last = withContext(Dispatchers.IO) { store.lastLogin() }
-                if (login == Login()) login = last
-            }
-        }
+    fun newLogin() = Login(nickname = store.preferredNickname())
+
+    internal fun bookmarkLogin(bookmark: Bookmark): Login = bookmark.login.let { saved ->
+        if (saved.nickname.isBlank()) saved.copy(nickname = store.preferredNickname()) else saved
     }
 
     fun refreshLocalData() {
@@ -691,7 +688,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private fun applyInvite(invite: ServerInvite) {
         error = null
         login = invite.login.copy(
-            nickname = invite.login.nickname.ifBlank { login.nickname },
+            nickname = invite.login.nickname.ifBlank { login.nickname.ifBlank { store.preferredNickname() } },
             identityUid = login.identityUid,
         )
         privilegeKey = invite.privilegeKey.orEmpty()

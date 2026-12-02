@@ -70,7 +70,7 @@ internal fun BookmarkManagement(
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = add ?: {
                         isNew = true
-                        editor = Bookmark("", Login())
+                        editor = Bookmark("", model.newLogin())
                     }) { Text(stringResource(R.string.save_new_bookmark)) }
                     TextButton(onClick = { folderEditor(null) }) { Text(stringResource(R.string.bookmark_new_folder)) }
                 }

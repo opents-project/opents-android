@@ -472,7 +472,7 @@ private fun Connections(
         BookmarkManagement(
             model = model,
             close = { managingBookmarks = false },
-            add = { model.login = Login(); newConnection() },
+            add = { model.login = model.newLogin(); newConnection() },
             edit = editBookmark,
         )
     }

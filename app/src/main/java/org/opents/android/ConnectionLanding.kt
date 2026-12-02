@@ -258,10 +258,10 @@ private fun ConnectBookmark(model: ConnectionModel, bookmark: Bookmark, edit: (B
     ListItem(
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clip(MaterialTheme.shapes.large).clickable {
-            model.login = bookmark.login
-            val nickname = parseServerInvite(bookmark.login.address)?.login?.nickname
-            if (bookmark.login.nickname.isBlank() && nickname.isNullOrBlank()) edit(bookmark)
-            else model.connect()
+            if (bookmark.login.address.isBlank()) edit(bookmark) else {
+                model.login = model.bookmarkLogin(bookmark)
+                model.connect()
+            }
         },
         headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },

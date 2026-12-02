@@ -39,10 +39,9 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         private set
     val selected get() = tabs.first { it.id == selectedId }
 
-    init { selected.model.restoreLastLogin() }
-
     fun add() {
         val tab = create()
+        tab.model.login = Login(nickname = tab.model.login.nickname)
         tab.model.showConnectionForm = true
         tabs = tabs + tab
         select(tab.id)

@@ -1,6 +1,8 @@
 package org.opents.android
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -54,7 +56,12 @@ internal fun migrateBookmarkIdentityBindings(entries: JSONArray, legacyUid: Stri
     }
 }
 
-class ConnectionStore private constructor(context: Context) {
+internal fun deviceNickname(deviceName: String?, model: String?): String =
+    deviceName?.trim()?.takeIf(String::isNotEmpty)
+        ?: model?.trim()?.takeUnless { it.isEmpty() || it.equals("unknown", ignoreCase = true) }
+        ?: "OpenTS"
+
+class ConnectionStore private constructor(private val context: Context) {
     companion object {
         private var instance: ConnectionStore? = null
 
@@ -65,7 +72,7 @@ class ConnectionStore private constructor(context: Context) {
 
     private val preferences = context.getSharedPreferences("connections", Context.MODE_PRIVATE)
     private val keyAlias = "OpenTS connection credentials"
-    private val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    private val keystore by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
     @Synchronized
     private fun defaultIdentity(): String {
@@ -151,9 +158,19 @@ class ConnectionStore private constructor(context: Context) {
         preferences.edit().putString("whispers:$account", records.toString()).apply()
     }
 
+    fun preferredNickname(): String {
+        preferences.getString("lastNickname", null)?.takeIf(String::isNotBlank)?.let { return it }
+        val name = try {
+            Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+        } catch (_: SecurityException) {
+            null
+        }
+        return deviceNickname(name, Build.MODEL)
+    }
+
     fun lastLogin(): Login = Login(
         address = preferences.getString("lastAddress", "").orEmpty(),
-        nickname = preferences.getString("lastNickname", "").orEmpty(),
+        nickname = preferredNickname(),
         // Only the restored tab inherits the prior Android selector on upgrade.
         identityUid = (preferences.getString("lastIdentityUid", null)
             ?: preferences.getString("activeIdentity", null))?.takeUnless(String::isEmpty),
