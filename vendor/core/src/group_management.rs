@@ -421,6 +421,7 @@ struct PendingResponse {
     server_properties: Option<ServerProperties>,
     group: GroupPermissionResponse,
     overview: Option<PermissionOverviewResponse>,
+    assignment_requirements: HashMap<u64, (i32, Option<i32>)>,
     server_members: Vec<ServerMemberRecord>,
     next_member_offset: Option<u32>,
 }
@@ -1133,8 +1134,8 @@ impl Session {
         if catalog.error.is_some() { return None; }
         let ids = GroupAssignmentPermissionIds::from_catalog(&catalog.definitions)?;
         actor.resolve(&catalog.definitions);
-        let mut add = PrioritySpeakerPermissionIds::effective(&actor, ids.add)?;
-        let mut remove = PrioritySpeakerPermissionIds::effective(&actor, ids.remove)?;
+        let mut add = effective_permission_value(&actor, ids.add)?;
+        let mut remove = effective_permission_value(&actor, ids.remove)?;
         if matches!(kind, GroupKind::Server) {
             // A room delegation alone is insufficient to advertise virtual-server administration.
             actor.permissions.retain_mut(|permission| {
@@ -1145,50 +1146,33 @@ impl Session {
                 !permission.assignments.is_empty()
             });
             actor.resolve(&catalog.definitions);
-            add = add.min(PrioritySpeakerPermissionIds::effective(&actor, ids.add)?);
-            remove = remove.min(PrioritySpeakerPermissionIds::effective(&actor, ids.remove)?);
+            add = add.min(effective_permission_value(&actor, ids.add)?);
+            remove = remove.min(effective_permission_value(&actor, ids.remove)?);
         }
         if add <= 0 && remove <= 0 { return Some(Vec::new()); }
-        let groups = self.list_assignable_groups(kind.clone(), generation).await;
-        if groups.error.is_some() { return None; }
-        let mut available = Vec::new();
+        let response = self.permission_request(kind.clone(), 0, generation, Action::AssignableGroups).await;
+        if response.group.error.is_some() { return None; }
         if matches!(kind, GroupKind::Channel) {
             let old = context.channel_group?;
-            let old_powers = self.group_membership_requirements(kind.clone(), old, generation, &ids).await?;
-            if !has_group_membership_power(remove, old_powers.1) || add <= 0 {
-                return Some(available);
+            let (_, needed_remove) = response.assignment_requirements.get(&old)?;
+            if !has_group_membership_power(remove, (*needed_remove)?) || add <= 0 {
+                return Some(Vec::new());
             }
         }
-        for group in groups.groups {
-            if GroupAssignmentContext::read(&self.snapshot(), client_id, database_id, channel, generation).as_ref() != Some(&context) {
-                return None;
-            }
-            let adding = match kind {
-                GroupKind::Server => !context.server_groups.contains(&group.id),
-                GroupKind::Channel if context.channel_group == Some(group.id) => continue,
-                GroupKind::Channel => true,
+        let available = response.group.groups.into_iter().filter(|group| {
+            let Some(&(needed_add, needed_remove)) = response.assignment_requirements.get(&group.id) else {
+                return false;
             };
-            let power = if adding { add } else { remove };
-            if power <= 0 { continue; }
-            let Some(requirements) = self.group_membership_requirements(kind.clone(), group.id, generation, &ids).await else { continue };
-            let needed = if adding { requirements.0 } else { requirements.1 };
-            if has_group_membership_power(power, needed) { available.push(group); }
-        }
+            match kind {
+                GroupKind::Server if context.server_groups.contains(&group.id) => {
+                    needed_remove.is_some_and(|needed| has_group_membership_power(remove, needed))
+                }
+                GroupKind::Channel if context.channel_group == Some(group.id) => false,
+                _ => has_group_membership_power(add, needed_add),
+            }
+        }).collect();
         (GroupAssignmentContext::read(&self.snapshot(), client_id, database_id, channel, generation).as_ref() == Some(&context))
             .then_some(available)
-    }
-
-    async fn group_membership_requirements(
-        &self, kind: GroupKind, group: u64, generation: u64, ids: &GroupAssignmentPermissionIds,
-    ) -> Option<(i32, i32)> {
-        let response = self.list_group_permissions(kind, group, generation).await;
-        if response.error.is_some() { return None; }
-        let value = |id| {
-            let mut rows = response.permissions.iter().filter(|permission| permission.id == id);
-            let value = rows.next().map_or(0, |permission| permission.value);
-            rows.next().is_none().then_some(value)
-        };
-        Some((value(ids.needed_add)?, value(ids.needed_remove)?))
     }
 
     async fn group_request(
@@ -1278,8 +1262,6 @@ impl GroupAssignmentContext {
 struct GroupAssignmentPermissionIds {
     add: u32,
     remove: u32,
-    needed_add: u32,
-    needed_remove: u32,
 }
 
 impl GroupAssignmentPermissionIds {
@@ -1287,8 +1269,6 @@ impl GroupAssignmentPermissionIds {
         Some(Self {
             add: permission_id(catalog, "i_group_member_add_power")?,
             remove: permission_id(catalog, "i_group_member_remove_power")?,
-            needed_add: permission_id(catalog, "i_group_needed_member_add_power")?,
-            needed_remove: permission_id(catalog, "i_group_needed_member_remove_power")?,
         })
     }
 }
@@ -1299,6 +1279,16 @@ fn permission_id(catalog: &[PermissionDefinition], name: &str) -> Option<u32> {
     (id != 0 && matches.next().is_none()
         && catalog.iter().filter(|permission| permission.id == id).count() == 1)
         .then_some(id)
+}
+
+fn effective_permission_value(overview: &PermissionOverview, id: u32) -> Option<i32> {
+    // An absent permission in a successful unfiltered overview defaults to zero.
+    // A present but unresolved permission has an unknown value.
+    overview
+        .permissions
+        .iter()
+        .find(|permission| permission.id == id)
+        .map_or(Some(0), |permission| permission.effective_value)
 }
 
 fn has_group_membership_power(power: i32, needed: i32) -> bool {
@@ -1331,22 +1321,12 @@ impl PrioritySpeakerPermissionIds {
         })
     }
 
-    fn effective(overview: &PermissionOverview, id: u32) -> Option<i32> {
-        // An absent permission in a successful unfiltered overview defaults to zero.
-        // A present but unresolved permission has an unknown value.
-        overview
-            .permissions
-            .iter()
-            .find(|permission| permission.id == id)
-            .map_or(Some(0), |permission| permission.effective_value)
-    }
-
     fn has_grant(&self, actor: &PermissionOverview) -> Option<bool> {
-        if Self::effective(actor, self.ignore_grant)? > 0 {
+        if effective_permission_value(actor, self.ignore_grant)? > 0 {
             return Some(true);
         }
-        let grant = Self::effective(actor, self.priority_speaker_grant)?;
-        Some(grant != 0 && Self::effective(actor, self.permission_power)? >= grant)
+        let grant = effective_permission_value(actor, self.priority_speaker_grant)?;
+        Some(grant != 0 && effective_permission_value(actor, self.permission_power)? >= grant)
     }
 
     fn can_modify(
@@ -1365,9 +1345,9 @@ impl PrioritySpeakerPermissionIds {
             return None;
         }
         Some(
-            Self::effective(actor, self.client_power)?
-                >= Self::effective(target, self.needed_client_power)?
-                && Self::effective(actor, self.channel_power)? >= needed_channel_power,
+            effective_permission_value(actor, self.client_power)?
+                >= effective_permission_value(target, self.needed_client_power)?
+                && effective_permission_value(actor, self.channel_power)? >= needed_channel_power,
         )
     }
 }
@@ -1925,6 +1905,7 @@ pub(crate) struct Pending {
     definitions: Vec<PermissionDefinition>,
     next_permission_id: u32,
     directory_ids: HashSet<u64>,
+    assignment_requirements: HashMap<u64, (i32, Option<i32>)>,
     members: BTreeMap<u64, Option<String>>,
     server_members: BTreeMap<u64, Option<ServerMemberRecord>>,
     reply: Option<oneshot::Sender<PendingResponse>>,
@@ -1982,6 +1963,7 @@ impl Pending {
                     definitions: Vec::new(),
                     next_permission_id: 1,
                     directory_ids: HashSet::new(),
+                    assignment_requirements: HashMap::new(),
                     members: BTreeMap::new(),
                     server_members: BTreeMap::new(),
                     reply: Some(request.reply),
@@ -2050,6 +2032,22 @@ impl Pending {
             return;
         }
         match (&self.action, message) {
+            (Action::AssignableGroups, InMessage::ServerGroupList(list))
+                if matches!(self.kind, GroupKind::Server) && self.matches_return_code(list.return_code.as_deref()) =>
+            {
+                self.assignment_requirements.extend(list.iter().map(|group| (
+                    group.server_group_id.0, (group.needed_member_add_power, group.needed_member_remove_power)
+                )));
+                return;
+            }
+            (Action::AssignableGroups, InMessage::ChannelGroupList(list))
+                if matches!(self.kind, GroupKind::Channel) && self.matches_return_code(list.return_code.as_deref()) =>
+            {
+                self.assignment_requirements.extend(list.iter().map(|group| (
+                    group.channel_group.0, (group.needed_member_add_power, group.needed_member_remove_power)
+                )));
+                return;
+            }
             (Action::ListServerMembers(_), InMessage::ClientDbList(list))
                 if self.matches_return_code(list.return_code.as_deref()) =>
             {
@@ -2653,6 +2651,12 @@ impl Pending {
                     Ok(book) => {
                         let assignable_only = matches!(self.action, Action::AssignableGroups);
                         response.groups = listed_groups(book, self.kind, assignable_only);
+                        let _ = reply.send(PendingResponse {
+                            group: response,
+                            assignment_requirements: self.assignment_requirements,
+                            ..Default::default()
+                        });
+                        return;
                     }
                     Err(e) => response.error = Some(e.to_string()),
                 }
@@ -2897,6 +2901,7 @@ mod tests {
             definitions: Vec::new(),
             next_permission_id: 1,
             directory_ids: HashSet::new(),
+            assignment_requirements: HashMap::new(),
             members: BTreeMap::new(),
             server_members: BTreeMap::new(),
             reply: Some(reply),
@@ -2945,6 +2950,7 @@ mod tests {
             definitions: Vec::new(),
             next_permission_id: 1,
             directory_ids: HashSet::new(),
+            assignment_requirements: HashMap::new(),
             members: BTreeMap::new(),
             server_members: BTreeMap::new(),
             reply: None,
@@ -2994,6 +3000,7 @@ mod tests {
             definitions: Vec::new(),
             next_permission_id: 1,
             directory_ids: HashSet::new(),
+            assignment_requirements: HashMap::new(),
             members: BTreeMap::new(),
             server_members: BTreeMap::new(),
             reply: Some(oneshot::channel().0),
@@ -3155,6 +3162,7 @@ mod tests {
             definitions: Vec::new(),
             next_permission_id: 1,
             directory_ids: HashSet::new(),
+            assignment_requirements: HashMap::new(),
             members: BTreeMap::new(),
             server_members: BTreeMap::new(),
             reply: Some(oneshot::channel().0),
@@ -3232,6 +3240,7 @@ mod tests {
             definitions: Vec::new(),
             next_permission_id: 1,
             directory_ids: HashSet::new(),
+            assignment_requirements: HashMap::new(),
             members: BTreeMap::new(),
             server_members: BTreeMap::new(),
             reply: Some(reply),
