@@ -102,7 +102,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class ServerPanel { PROFILE, INBOX }
+private enum class ServerPanel(val channelAction: ChannelEditorAction? = null) {
+    PROFILE, INBOX, CHANNEL_CHAT, PRIVATE_CHAT,
+    EDIT_CHANNEL(ChannelEditorAction.EDIT),
+    CREATE_SUBCHANNEL(ChannelEditorAction.CREATE),
+    MOVE_CHANNEL(ChannelEditorAction.MOVE),
+    DELETE_CHANNEL(ChannelEditorAction.DELETE),
+}
+
+private val channelToolbarActions = listOf(
+    R.string.edit_channel to ServerPanel.EDIT_CHANNEL,
+    R.string.create_subchannel to ServerPanel.CREATE_SUBCHANNEL,
+    R.string.move_channel to ServerPanel.MOVE_CHANNEL,
+    R.string.delete_channel to ServerPanel.DELETE_CHANNEL,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,6 +156,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     }
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
+    val awayTarget = model.awayTarget
+    var awayEditor by remember(awayTarget) { mutableStateOf<AwayTarget?>(null) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
     var showClientDiagnostics by rememberSaveable { mutableStateOf(false) }
     var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
@@ -194,9 +209,55 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                     },
                     actions = {
                         var open by remember { mutableStateOf(false) }
+                        val state = model.snapshot
+                        val ready = state != null && state.currentChannel != null && !state.reconnecting
+                        val isAway = state?.selfMember()?.awayMessage != null
+                        if (state?.currentChannel != null) {
+                            IconButton(enabled = ready, onClick = { requestedPanel = ServerPanel.CHANNEL_CHAT }) {
+                                HomeIcon(R.drawable.ic_channel_chat, stringResource(R.string.chat_current))
+                            }
+                            IconButton(enabled = ready, onClick = { requestedPanel = ServerPanel.PRIVATE_CHAT }) {
+                                HomeIcon(R.drawable.ic_private_chat, stringResource(R.string.chat_directs))
+                            }
+                            IconButton(enabled = awayTarget != null && !model.updatingAway, onClick = {
+                                awayTarget?.let { target ->
+                                    if (isAway) model.updateAway(target, null) else awayEditor = target
+                                }
+                            }) {
+                                HomeIcon(
+                                    if (isAway) R.drawable.ic_tree_away else R.drawable.ic_away_available,
+                                    stringResource(if (isAway) R.string.clear_away else R.string.set_away),
+                                )
+                            }
+                            if (wide) {
+                                var showChannelActions by remember(selected.id, ready) { mutableStateOf(false) }
+                                Box {
+                                    IconButton(enabled = ready, onClick = { showChannelActions = true }) {
+                                        HomeIcon(R.drawable.ic_tree_channel, stringResource(R.string.channel_actions))
+                                    }
+                                    DropdownMenu(showChannelActions, onDismissRequest = { showChannelActions = false }) {
+                                        channelToolbarActions.forEach { (label, panel) ->
+                                            DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
+                                                showChannelActions = false
+                                                requestedPanel = panel
+                                            })
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Box {
                             IconButton(onClick = { open = true }) { HomeIcon(R.drawable.ic_home_more, stringResource(R.string.home_more)) }
                             DropdownMenu(open, onDismissRequest = { open = false }) {
+                                if (!wide && state?.currentChannel != null) {
+                                    channelToolbarActions.forEach { (label, panel) ->
+                                        DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = ready, onClick = {
+                                            open = false
+                                            requestedPanel = panel
+                                        })
+                                    }
+                                    HorizontalDivider()
+                                }
                                 DropdownMenuItem(text = { Text(stringResource(R.string.my_status)) },
                                     enabled = model.snapshot?.currentChannel != null,
                                     onClick = { open = false; requestedPanel = ServerPanel.PROFILE })
@@ -233,6 +294,12 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                     diagnostics = { showClientDiagnostics = true },
                 )
             }
+        }
+    }
+    awayEditor?.let { target ->
+        AwayReasonDialog(model.lastAwayReason(target), onCancel = { awayEditor = null }) { reason ->
+            awayEditor = null
+            model.updateAway(target, reason)
         }
     }
     if (manageConnectedBookmarks) {
@@ -530,11 +597,23 @@ private fun Connected(
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
     var showChannelSounds by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showPrivateChat by remember(state.serverKey, state.audioGeneration, state.reconnecting) { mutableStateOf(false) }
     LaunchedEffect(panel) {
         when (panel) {
             ServerPanel.PROFILE -> showProfile = true
             ServerPanel.INBOX -> showOfflineMessages = true
+            ServerPanel.CHANNEL_CHAT -> {
+                chatSelection = null
+                privateChatOrigin = null
+                tab = 1
+            }
+            ServerPanel.PRIVATE_CHAT -> showPrivateChat = true
             null -> return@LaunchedEffect
+            else -> if (!state.reconnecting) {
+                val action = panel.channelAction
+                val currentRoom = state.rooms.firstOrNull { it.id == state.currentChannel }
+                if (action != null && currentRoom != null) channelEdit = ChannelEditorTarget(currentRoom, action)
+            }
         }
         onPanelOpened()
     }
@@ -549,7 +628,6 @@ private fun Connected(
         }
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
-    var awayReason by rememberSaveable { mutableStateOf("") }
     val tree: @Composable () -> Unit = {
         ChannelBrowser(model, state, locateRequest,
             openChannel = {
@@ -769,6 +847,17 @@ private fun Connected(
             },
         )
     }
+    if (showPrivateChat && !state.reconnecting) {
+        PrivateChatPicker(state, onCancel = { showPrivateChat = false }) { recipient ->
+            val uid = recipient.uid ?: return@PrivateChatPicker
+            val destination = ChatScope.Direct(recipient.clientId, uid).draftKey()
+            model.nameChat(destination, recipient.name)
+            chatSelection = destination
+            privateChatOrigin = null
+            tab = 1
+            showPrivateChat = false
+        }
+    }
     if (showProfile) {
         AlertDialog(
             onDismissRequest = { showProfile = false },
@@ -780,9 +869,6 @@ private fun Connected(
                         model.updateNickname(newNickname)
                         showProfile = false
                     }) { Text(stringResource(R.string.change_nickname)) }
-                    Field(stringResource(R.string.away_message), awayReason) { awayReason = it }
-                    TextButton(onClick = { model.updateAway(awayReason); showProfile = false }) { Text(stringResource(R.string.set_away)) }
-                    TextButton(onClick = { model.updateAway(null); showProfile = false }) { Text(stringResource(R.string.clear_away)) }
                     TextButton(onClick = { showProfile = false; contacts() }) { Text(stringResource(R.string.contacts)) }
                     TextButton(onClick = { showProfile = false; showRecordings = true }) {
                         Text(stringResource(R.string.voice_recordings))
@@ -865,16 +951,14 @@ private fun ChannelDialog(
                     Icon(painterResource(R.drawable.ic_home_more), stringResource(R.string.channel_manage))
                 }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    listOf(
-                        R.string.edit_channel to ChannelEditorAction.EDIT,
-                        R.string.create_subchannel to ChannelEditorAction.CREATE,
-                        R.string.move_channel to ChannelEditorAction.MOVE,
-                        R.string.delete_channel to ChannelEditorAction.DELETE,
-                    ).forEach { (label, action) ->
+                    channelToolbarActions.forEach { (label, panel) ->
                         DropdownMenuItem(
                             text = { Text(stringResource(label)) },
                             enabled = online && !joining,
-                            onClick = { showMenu = false; edit(action) },
+                            onClick = {
+                                showMenu = false
+                                panel.channelAction?.let(edit)
+                            },
                         )
                     }
                 }

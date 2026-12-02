@@ -257,4 +257,9 @@
     <string name="speaker_audio_route">Use speakerphone</string>
     <string name="system_audio_route">Let Android choose the audio output</string>
     <string name="speaker_route_failed">Could not switch the call audio route.</string>
+    <string name="channel_actions">Channel actions</string>
+    <string name="no_private_chat_recipients">No online recipients are visible.</string>
+    <string name="away_reason_optional">Away reason (optional)</string>
+    <string name="tree_away_with_reason">Away: %1$s</string>
+    <string name="tree_output_muted">Speakers off</string>
 </resources>

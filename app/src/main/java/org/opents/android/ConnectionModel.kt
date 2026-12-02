@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -21,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,6 +48,17 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private val store by lazy { ConnectionStore.shared(application) }
     internal val clientDiagnostics by lazy { (application as OpenTsApplication).clientDiagnostics }
     private val capturePreferences = CapturePreferences(application)
+    private val awayReasons = application.getSharedPreferences("away_reasons", android.content.Context.MODE_PRIVATE)
+    private var pendingAway by mutableStateOf<AwayTarget?>(null)
+    internal val awayTarget: AwayTarget?
+        get() {
+            val state = snapshot ?: return null
+            val server = state.serverKey ?: return null
+            if (state.currentChannel == null || state.reconnecting || state.selfMember() == null) return null
+            return AwayTarget(notificationConnection, server, state.audioGeneration)
+        }
+    internal val updatingAway: Boolean
+        get() = pendingAway?.let { it == awayTarget } == true
     private val cues = ChannelCueTracker()
     private val sounds by lazy { ChannelSounds.get(application) }
     private var captureServer: String? = null
@@ -523,8 +536,33 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         command { session, generation -> session.changeNickname(nickname, generation)?.let(::coreOperationIssue) }
     }
 
-    fun updateAway(reason: String?) {
-        command { session, generation -> session.setAway(reason, generation)?.let(::coreOperationIssue) }
+    internal fun lastAwayReason(target: AwayTarget): String = awayReasons.getString(target.server, "").orEmpty()
+
+    internal fun updateAway(target: AwayTarget, reason: String?) {
+        val current = session ?: return
+        if (target != awayTarget || updatingAway) return
+        val isAway = snapshot?.selfMember()?.awayMessage != null
+        if ((reason != null) == isAway) return
+        pendingAway = target
+        viewModelScope.launch {
+            try {
+                report {
+                    val failure = current.setAway(reason, target.generation)
+                    if (failure != null) {
+                        if (target == awayTarget) error = operationMessage(coreOperationIssue(failure))
+                    } else {
+                        if (reason != null) awayReasons.edit().putString(target.server, reason).apply()
+                        // The confirmed snapshot can arrive in the poll after the command reply.
+                        withTimeoutOrNull(2_000) {
+                            snapshotFlow { awayTarget != target || (snapshot?.selfMember()?.awayMessage != null) != isAway }
+                                .first { it }
+                        }
+                    }
+                }
+            } finally {
+                if (pendingAway == target) pendingAway = null
+            }
+        }
     }
 
     fun toggleWhispersBlocked() {

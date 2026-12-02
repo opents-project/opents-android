@@ -257,4 +257,9 @@
     <string name="speaker_audio_route">扬声器外放</string>
     <string name="system_audio_route">让系统选择播放设备</string>
     <string name="speaker_route_failed">未能切换通话音频路由。</string>
+    <string name="channel_actions">频道操作</string>
+    <string name="no_private_chat_recipients">没有可见的在线收件人。</string>
+    <string name="away_reason_optional">离开原因（可选）</string>
+    <string name="tree_away_with_reason">离开：%1$s</string>
+    <string name="tree_output_muted">扬声器已关闭</string>
 </resources>
