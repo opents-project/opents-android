@@ -615,7 +615,7 @@ private fun Connected(
     var showPrivilegeKey by rememberSaveable { mutableStateOf(false) }
     var showRecordings by rememberSaveable { mutableStateOf(false) }
     var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
-    var showAudioSettings by rememberSaveable { mutableStateOf(false) }
+    var showThreshold by rememberSaveable { mutableStateOf(false) }
     var showChannelSounds by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showPrivateChat by remember(state.serverKey, state.audioGeneration, state.reconnecting) { mutableStateOf(false) }
@@ -790,7 +790,7 @@ private fun Connected(
             model = model,
             snapshot = state,
             locateChannel = { tab = 0; selected = null; memberKey = null; privateChatOrigin = null; locateRequest++ },
-            showCaptureSettings = { showAudioSettings = true },
+            showThreshold = { showThreshold = true },
             showRecordings = { showRecordings = true },
             showDiagnostics = { showAudioDiagnostics = true },
         )
@@ -858,7 +858,7 @@ private fun Connected(
     }
     if (showRecordings) RecordingControls(model) { showRecordings = false }
     if (showAudioDiagnostics) AudioDiagnostics(model) { showAudioDiagnostics = false }
-    if (showAudioSettings) CaptureSettings(model) { showAudioSettings = false }
+    if (showThreshold && model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) ActivationThresholdSheet(model) { showThreshold = false }
     if (showChannelSounds) ChannelSoundSettings { showChannelSounds = false }
     if (showPrivilegeKey) {
         var key by remember(model.privilegeKey) { mutableStateOf(model.privilegeKey) }
@@ -906,7 +906,6 @@ private fun Connected(
                     TextButton(onClick = { showProfile = false; showAudioDiagnostics = true }) {
                         Text(stringResource(R.string.voice_diagnostics))
                     }
-                    TextButton(onClick = { showProfile = false; showAudioSettings = true }) { Text(stringResource(R.string.capture_settings)) }
                     TextButton(onClick = { showProfile = false; showChannelSounds = true }) {
                         Text(stringResource(R.string.channel_sounds))
                     }

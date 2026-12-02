@@ -55,7 +55,7 @@
     <string name="chat">聊天</string>
     <string name="whispers">耳语</string>
     <string name="allow_whispers">允许接收耳语</string>
-    <string name="block_whispers">屏蔽收到的耳语</string>
+    <string name="block_whispers">屏蔽传入耳语</string>
     <string name="no_whispers">暂无耳语记录</string>
     <string name="sent_whisper">已发送耳语</string>
     <string name="received_whisper">已接收耳语</string>
@@ -119,7 +119,7 @@
     <string name="snapshot">快照版</string>
     <string name="push_to_talk">按键说话</string>
     <string name="voice_activation">语音激活</string>
-    <string name="continuous">连续发言</string>
+    <string name="continuous">持续发言</string>
     <string name="aec_enabled">系统回声消除已启用</string>
     <string name="aec_unavailable">系统回声消除不可用</string>
     <string name="aec_disabled">系统回声消除未启用</string>
@@ -211,7 +211,7 @@
     <string name="clear_whisper_history">清除耳语历史</string>
     <string name="choose_avatar">选择头像</string>
     <string name="remove_avatar">移除头像</string>
-    <string name="voice_recordings">语音录音</string>
+    <string name="voice_recordings">通话录音</string>
     <string name="voice_recording_active">正在录音</string>
     <string name="unmute_for_recording">录音前请恢复声音输出。</string>
     <string name="start_recording">开始录音</string>
@@ -224,6 +224,7 @@
     <string name="cue_member_joined">成员加入当前频道</string>
     <string name="cue_member_left">成员离开当前频道</string>
     <string name="capture_settings">采集设置</string>
+    <string name="current_input_level">当前输入</string>
     <string name="activation_threshold">激活阈值 %1$d dBFS</string>
     <string name="calibrate_capture">自动校准</string>
     <string name="calibration_running">正在测量环境噪声，请保持安静。</string>
@@ -254,8 +255,8 @@
     <string name="home_bookmark_options">书签选项</string>
     <string name="home_remove_bookmark">移除书签？</string>
     <string name="home_new_tab">新标签页</string>
-    <string name="speaker_audio_route">扬声器外放</string>
-    <string name="system_audio_route">让系统选择播放设备</string>
+    <string name="speaker_audio_route">开启外放</string>
+    <string name="system_audio_route">关闭外放</string>
     <string name="speaker_route_failed">未能切换通话音频路由。</string>
     <string name="channel_actions">频道操作</string>
     <string name="no_private_chat_recipients">没有可见的在线收件人。</string>

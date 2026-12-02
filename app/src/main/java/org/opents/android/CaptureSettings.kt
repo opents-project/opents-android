@@ -6,13 +6,12 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -72,46 +71,41 @@ internal fun Float.validThreshold() = if (isFinite()) coerceIn(MIN_THRESHOLD, MA
 private fun decodeMode(value: String?) =
     TransmissionMode.entries.firstOrNull { it.name == value } ?: TransmissionMode.PUSH_TO_TALK
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CaptureSettings(model: ConnectionModel, close: () -> Unit) {
+internal fun ActivationThresholdSheet(model: ConnectionModel, close: () -> Unit) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) model.startCalibration()
     }
     DisposableEffect(model) { onDispose { model.cancelCalibration() } }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(stringResource(R.string.capture_settings)) },
-        text = {
-            Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
-                TransmissionMode.entries.forEach { mode ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                        selected = model.transmissionMode == mode, enabled = !model.calibrating, role = Role.RadioButton,
-                        onClick = { model.changeTransmissionMode(mode) },
-                    ), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = model.transmissionMode == mode, enabled = !model.calibrating, onClick = null)
-                        Text(stringResource(mode.label), Modifier.padding(start = 12.dp))
-                    }
-                }
-                if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
-                    Text(stringResource(R.string.activation_threshold, model.voiceThreshold.roundToInt()))
-                    Slider(value = model.voiceThreshold, onValueChange = { model.changeVoiceThreshold(it.roundToInt().toFloat()) },
-                        enabled = !model.calibrating, valueRange = MIN_THRESHOLD..MAX_THRESHOLD, steps = 59)
-                    LinearProgressIndicator(progress = {
-                        ((model.captureLevel - MIN_THRESHOLD) / -MIN_THRESHOLD).coerceIn(0f, 1f)
-                    })
-                    TextButton(enabled = model.canCalibrate, onClick = {
-                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            model.startCalibration()
-                        } else permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }) { Text(stringResource(R.string.calibrate_capture)) }
-                    if (model.calibrating) {
-                        Text(stringResource(R.string.calibration_running))
-                        TextButton(onClick = model::cancelCalibration) { Text(stringResource(R.string.cancel)) }
-                    } else if (model.calibrationFailed) Text(stringResource(R.string.calibration_failed))
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
-    )
+    ModalBottomSheet(onDismissRequest = close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.activation_threshold, model.voiceThreshold.roundToInt()),
+                style = MaterialTheme.typography.titleLarge)
+            Slider(value = model.voiceThreshold, onValueChange = { model.changeVoiceThreshold(it.roundToInt().toFloat()) },
+                enabled = !model.calibrating, valueRange = MIN_THRESHOLD..MAX_THRESHOLD, steps = 59)
+            Text(stringResource(R.string.current_input_level))
+            val marker = MaterialTheme.colorScheme.onSurface
+            LinearProgressIndicator(
+                progress = { ((model.captureLevel - MIN_THRESHOLD) / -MIN_THRESHOLD).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().drawWithContent {
+                    drawContent()
+                    val fraction = (model.voiceThreshold - MIN_THRESHOLD) / -MIN_THRESHOLD
+                    val x = size.width * if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f - fraction else fraction
+                    drawLine(marker, Offset(x, -2.dp.toPx()), Offset(x, size.height + 2.dp.toPx()), 2.dp.toPx())
+                },
+            )
+            TextButton(enabled = model.canCalibrate, onClick = {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    model.startCalibration()
+                } else permission.launch(Manifest.permission.RECORD_AUDIO)
+            }) { Text(stringResource(R.string.calibrate_capture)) }
+            if (model.calibrating) {
+                Text(stringResource(R.string.calibration_running))
+                TextButton(onClick = model::cancelCalibration) { Text(stringResource(R.string.cancel)) }
+            } else if (model.calibrationFailed) Text(stringResource(R.string.calibration_failed))
+        }
+    }
 }

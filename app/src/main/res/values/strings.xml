@@ -224,6 +224,7 @@
     <string name="cue_member_joined">Member joined current channel</string>
     <string name="cue_member_left">Member left current channel</string>
     <string name="capture_settings">Capture settings</string>
+    <string name="current_input_level">Current input</string>
     <string name="activation_threshold">Activation threshold %1$d dBFS</string>
     <string name="calibrate_capture">Calibrate automatically</string>
     <string name="calibration_running">Measuring room noise. Stay quiet.</string>
@@ -254,8 +255,8 @@
     <string name="home_bookmark_options">Bookmark options</string>
     <string name="home_remove_bookmark">Remove bookmark?</string>
     <string name="home_new_tab">New tab</string>
-    <string name="speaker_audio_route">Use speakerphone</string>
-    <string name="system_audio_route">Let Android choose the audio output</string>
+    <string name="speaker_audio_route">Turn speakerphone on</string>
+    <string name="system_audio_route">Turn speakerphone off</string>
     <string name="speaker_route_failed">Could not switch the call audio route.</string>
     <string name="channel_actions">Channel actions</string>
     <string name="no_private_chat_recipients">No online recipients are visible.</string>

@@ -1,5 +1,6 @@
 package org.opents.android
 
+import kotlin.math.roundToInt
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +37,7 @@ internal fun ConnectedVoiceBar(
     model: ConnectionModel,
     snapshot: Snapshot,
     locateChannel: () -> Unit,
-    showCaptureSettings: () -> Unit,
+    showThreshold: () -> Unit,
     showRecordings: () -> Unit,
     showDiagnostics: () -> Unit,
 ) {
@@ -146,15 +147,32 @@ internal fun ConnectedVoiceBar(
                         )
                     }
                     DropdownMenu(expanded = showAudioMenu, onDismissRequest = { showAudioMenu = false }) {
+                        for (mode in TransmissionMode.entries) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(mode.label)) },
+                                trailingIcon = { RadioButton(selected = model.transmissionMode == mode, onClick = null) },
+                                enabled = !snapshot.reconnecting && !model.calibrating,
+                                onClick = { showAudioMenu = false; model.changeTransmissionMode(mode) },
+                            )
+                        }
+                        if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.activation_threshold, model.voiceThreshold.roundToInt())) },
+                                onClick = { showAudioMenu = false; showThreshold() },
+                            )
+                        }
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text(stringResource(if (model.speakerRequested) R.string.system_audio_route else R.string.speaker_audio_route)) },
                             enabled = !snapshot.reconnecting,
                             onClick = { showAudioMenu = false; model.toggleSpeakerRoute() },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.capture_settings)) },
-                            onClick = { showAudioMenu = false; showCaptureSettings() },
+                            text = { Text(stringResource(R.string.block_whispers)) },
+                            trailingIcon = { Checkbox(checked = model.whispersBlocked, onCheckedChange = null) },
+                            onClick = { showAudioMenu = false; model.toggleWhispersBlocked() },
                         )
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.voice_recordings)) },
                             onClick = { showAudioMenu = false; showRecordings() },
