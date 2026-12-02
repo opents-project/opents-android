@@ -357,7 +357,9 @@ private fun TreeMemberBadges(
         if (locallyMuted) TreeIcon(R.drawable.ic_voice_output_off, stringResource(R.string.tree_local_mute), small = true)
         if (member.isRecording) TreeIcon(R.drawable.ic_voice_record, stringResource(R.string.voice_recording_active),
             tint = MaterialTheme.colorScheme.error, small = true)
-        if (member.prioritySpeaker) TreeIcon(R.drawable.ic_voice_output, stringResource(R.string.tree_priority_speaker), small = true)
+        if (member.prioritySpeaker) {
+            TreeIcon(R.drawable.ic_tree_priority_speaker, stringResource(R.string.tree_priority_speaker), small = true)
+        }
         if (member.talkPowerRequest != null) {
             TreeIcon(R.drawable.ic_tree_request, stringResource(R.string.tree_talk_requested), small = true)
         } else if (member.talkPowerGranted) {
