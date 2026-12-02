@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import uniffi.opents_core.GroupKind
 import uniffi.opents_core.RoomMember
@@ -107,6 +108,48 @@ internal fun MemberPlayback(
             delay(30_000)
         }
     }
+    val memberRoom = connection?.rooms?.firstOrNull { room ->
+        room.memberDetails.any { it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == uid }
+    }
+    val currentActor = connection?.rooms?.firstOrNull { it.id == connection.currentChannel }
+        ?.memberDetails?.firstOrNull { it.isSelf }
+    val assignmentKeys = arrayOf(
+        model, canAct, generation, connection?.identityUid, connection?.currentChannel, memberRoom?.id,
+        member.clientId, member.databaseId, uid, member.serverGroups, member.channelGroup,
+        member.inheritedChannelGroupFrom, currentActor?.serverGroups, currentActor?.channelGroup,
+        currentActor?.inheritedChannelGroupFrom, connection?.channelGroups,
+    )
+    var canAssignServerGroups by remember(*assignmentKeys) { mutableStateOf(false) }
+    var canAssignChannelGroup by remember(*assignmentKeys) { mutableStateOf(false) }
+    var openingGroupPicker by remember(*assignmentKeys) { mutableStateOf(false) }
+    val groupPickerScope = rememberCoroutineScope()
+    LaunchedEffect(*assignmentKeys, assigningGroups == null) {
+        if (!canAct || assigningGroups != null) return@LaunchedEffect
+        val target = model.memberGroupTarget(member) ?: return@LaunchedEffect
+        while (true) {
+            canAssignServerGroups = false
+            canAssignChannelGroup = false
+            canAssignServerGroups = model.memberGroupAssignmentOptions(GroupKind.SERVER, target).isNotEmpty()
+            canAssignChannelGroup = model.memberGroupAssignmentOptions(GroupKind.CHANNEL, target).isNotEmpty()
+            delay(30_000)
+        }
+    }
+    fun openGroupPicker(kind: GroupKind) {
+        if (openingGroupPicker) return
+        val target = model.memberGroupTarget(member) ?: return
+        openingGroupPicker = true
+        groupPickerScope.launch {
+            val allowed = model.memberGroupAssignmentOptions(kind, target).isNotEmpty()
+            if (allowed) {
+                assigningGroups = kind to target
+            } else if (kind == GroupKind.SERVER) {
+                canAssignServerGroups = false
+            } else {
+                canAssignChannelGroup = false
+            }
+            openingGroupPicker = false
+        }
+    }
     ServerDetails(inline, stringResource(R.string.member_details_pane, member.name), onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(
@@ -183,10 +226,7 @@ internal fun MemberPlayback(
                     Text(stringResource(R.string.member_connected), style = MaterialTheme.typography.bodySmall)
                 }
 
-                val room = connection?.rooms?.firstOrNull { room -> room.memberDetails.any {
-                    it.clientId == member.clientId && it.databaseId == member.databaseId
-                } }
-                room?.let { Text(stringResource(R.string.member_in_channel, it.name)) }
+                memberRoom?.let { Text(stringResource(R.string.member_in_channel, it.name)) }
                 if (member.serverGroups.isNotEmpty()) {
                     Text(stringResource(R.string.member_server_groups, member.serverGroups.joinToString { it.name }))
                 }
@@ -243,13 +283,15 @@ internal fun MemberPlayback(
                         if (currentMember() != null) model.toggleBlocked(uid)
                     }) { Text(stringResource(if (uid in model.blockedUids) R.string.unblock else R.string.block)) }
                 }
-                if (!uid.isNullOrBlank() && member.databaseId != 0uL) {
-                    TextButton(enabled = canAct, onClick = {
-                        model.memberGroupTarget(member)?.let { assigningGroups = GroupKind.SERVER to it }
-                    }) { Text(stringResource(R.string.member_assign_server_groups)) }
-                    TextButton(enabled = canAct, onClick = {
-                        model.memberGroupTarget(member)?.let { assigningGroups = GroupKind.CHANNEL to it }
-                    }) { Text(stringResource(R.string.member_assign_channel_group)) }
+                if (canAssignServerGroups) {
+                    TextButton(enabled = !openingGroupPicker, onClick = { openGroupPicker(GroupKind.SERVER) }) {
+                        Text(stringResource(R.string.member_assign_server_groups))
+                    }
+                }
+                if (canAssignChannelGroup) {
+                    TextButton(enabled = !openingGroupPicker, onClick = { openGroupPicker(GroupKind.CHANNEL) }) {
+                        Text(stringResource(R.string.member_assign_channel_group))
+                    }
                 }
                 if (canChangePriority) {
                     TextButton(onClick = {

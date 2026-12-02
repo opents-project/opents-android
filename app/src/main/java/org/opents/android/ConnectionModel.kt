@@ -29,6 +29,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.opents_core.ChatLine
 import uniffi.opents_core.ChatScope
 import uniffi.opents_core.ConnectionQuality
+import uniffi.opents_core.GroupKind
+import uniffi.opents_core.ListedGroup
 import uniffi.opents_core.RoomMember
 import uniffi.opents_core.LoginOptions
 import uniffi.opents_core.OfflineMessageAction
@@ -520,20 +522,47 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         return target.memberIn(target.session.snapshot())
     }
 
-    internal suspend fun canChangePrioritySpeaker(member: RoomMember, channel: ULong, generation: ULong): Boolean {
-        val current = session ?: return false
-        fun targetIsCurrent(): Boolean {
-            val state = snapshot ?: return false
-            return session === current && !state.reconnecting && state.currentChannel == channel &&
-                state.audioGeneration == generation && state.rooms.firstOrNull { it.id == channel }
-                    ?.memberDetails?.any {
-                        it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == member.uid
-                    } == true
-        }
-        return targetIsCurrent() &&
-            current.canChangePrioritySpeaker(member.clientId, member.databaseId, channel, generation) &&
-            targetIsCurrent()
+    private val memberPermissionMutex = Mutex()
+
+    internal suspend fun memberGroupAssignmentOptions(kind: GroupKind, target: MemberGroupTarget): List<ListedGroup> =
+        memberPermissionMutex.withLock { readMemberGroupOptions(kind, target) }
+
+    private suspend fun readMemberGroupOptions(kind: GroupKind, target: MemberGroupTarget): List<ListedGroup> {
+        if (liveGroupMember(target) == null) return emptyList()
+        val options = target.session.memberGroupAssignmentOptions(
+            kind, target.clientId, target.databaseId, target.roomId, target.generation,
+        )
+        return if (liveGroupMember(target) != null) options else emptyList()
     }
+
+    internal suspend fun changeMemberGroup(
+        kind: GroupKind, target: MemberGroupTarget, change: MemberGroupChange,
+    ): MemberGroupResult? = memberPermissionMutex.withLock {
+        val options = readMemberGroupOptions(kind, target)
+        val refreshed = liveGroupMember(target) ?: return@withLock null
+        val issue = when {
+            !change.unchanged(refreshed) -> OperationIssue(R.string.member_group_selection_changed)
+            options.none { it.id == change.group.id } -> OperationIssue(R.string.operation_permission_denied)
+            else -> change.send(target)?.let(::coreOperationIssue)
+        }
+        if (liveGroupMember(target) == null) null else MemberGroupResult(options, issue)
+    }
+
+    internal suspend fun canChangePrioritySpeaker(member: RoomMember, channel: ULong, generation: ULong): Boolean =
+        memberPermissionMutex.withLock {
+            val current = session ?: return@withLock false
+            fun targetIsCurrent(): Boolean {
+                val state = snapshot ?: return false
+                return session === current && !state.reconnecting && state.currentChannel == channel &&
+                    state.audioGeneration == generation && state.rooms.firstOrNull { it.id == channel }
+                        ?.memberDetails?.any {
+                            it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == member.uid
+                        } == true
+            }
+            targetIsCurrent() &&
+                current.canChangePrioritySpeaker(member.clientId, member.databaseId, channel, generation) &&
+                targetIsCurrent()
+        }
 
     fun changeMemberTalkPower(member: RoomMember, priority: Boolean, enabled: Boolean) {
         val uid = member.uid ?: return

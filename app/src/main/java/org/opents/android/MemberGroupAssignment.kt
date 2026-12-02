@@ -53,7 +53,7 @@ internal data class MemberGroupTarget(
             ?.firstOrNull { it.clientId == clientId && it.databaseId == databaseId && it.uid == uid }
 }
 
-private sealed interface MemberGroupChange {
+internal sealed interface MemberGroupChange {
     val group: ListedGroup
     fun applied(member: RoomMember): Boolean
     fun unchanged(member: RoomMember): Boolean
@@ -82,6 +82,8 @@ private sealed interface MemberGroupChange {
     }
 }
 
+internal data class MemberGroupResult(val groups: List<ListedGroup>, val error: OperationIssue?)
+
 @Composable
 internal fun MemberGroupAssignmentDialog(
     model: ConnectionModel,
@@ -107,15 +109,8 @@ internal fun MemberGroupAssignmentDialog(
             close()
             return@LaunchedEffect
         }
-        val response = target.session.listAssignableGroups(kind, target.generation)
-        val loadError = response.error
-        if (model.liveGroupMember(target) == null) {
-            close()
-        } else if (loadError == null) {
-            catalog = response.groups
-        } else {
-            error = OperationIssue.fromCore(loadError, R.string.operation_failed)
-        }
+        val options = model.memberGroupAssignmentOptions(kind, target)
+        if (model.liveGroupMember(target) == null) close() else catalog = options
     }
     LaunchedEffect(awaiting) {
         if (awaiting == null) return@LaunchedEffect
@@ -127,6 +122,7 @@ internal fun MemberGroupAssignmentDialog(
         if (change != null && member != null && change.applied(member)) {
             awaiting = null
             timedOut = false
+            retry++
         }
     }
 
@@ -148,14 +144,19 @@ internal fun MemberGroupAssignmentDialog(
         saving = true
         error = null
         scope.launch {
-            val failure = change.send(target)
-            if (model.liveGroupMember(target) == null) {
+            val result = model.changeMemberGroup(kind, target, change)
+            if (result == null) {
                 close()
-            } else if (failure != null) {
-                error = OperationIssue.fromCore(failure, R.string.operation_failed)
-            } else if (target.memberIn(model.snapshot)?.let(change::applied) != true) {
-                timedOut = false
-                awaiting = change
+            } else {
+                catalog = result.groups
+                if (result.error != null) {
+                    error = result.error
+                } else if (target.memberIn(model.snapshot)?.let(change::applied) != true) {
+                    timedOut = false
+                    awaiting = change
+                } else {
+                    retry++
+                }
             }
             saving = false
         }
@@ -218,9 +219,6 @@ internal fun MemberGroupAssignmentDialog(
         confirmButton = {
             TextButton(onClick = close, enabled = !saving) { Text(stringResource(R.string.close)) }
         },
-        dismissButton = if (catalog == null && error != null) {
-            { TextButton(onClick = { retry++ }) { Text(stringResource(R.string.connection_retry)) } }
-        } else null,
     )
     confirmSelf?.let { change ->
         AlertDialog(

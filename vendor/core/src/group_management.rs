@@ -2,7 +2,7 @@
 //! acknowledgement ends responses that arrive as separate list notifications.
 use super::{GroupKind, ListedGroup, PermissionOverviewResponse, Session};
 use crate::permissions::{
-    DirectPermissionTarget, OverviewRows, PermissionOverview, WireAssignment,
+    DirectPermissionTarget, OverviewRows, PermissionOverview, PermissionSource, WireAssignment,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
@@ -287,6 +287,7 @@ enum Action {
     Overview {
         target: MemberTarget,
         channel: ChannelId,
+        allow_self_outside_channel: bool,
     },
     Read,
     Set(GroupPermission),
@@ -374,6 +375,22 @@ impl MemberTarget {
             .get(&self.client_id)
             .map(|client| (client.database_id, client.channel, client.client_type));
         self.validate(client, Some(channel)).map_err(str::to_owned)
+    }
+
+    fn validate_overview(
+        &self,
+        con: &Connection,
+        channel: ChannelId,
+        allow_self_outside_channel: bool,
+    ) -> Result<(), String> {
+        if !allow_self_outside_channel { return self.validate_online(con, channel); }
+        let book = con.get_state().map_err(|error| error.to_string())?;
+        if self.client_id != book.own_client || !book.channels.contains_key(&channel) {
+            return Err("Invalid permission overview context".into());
+        }
+        let client = book.clients.get(&self.client_id)
+            .map(|client| (client.database_id, client.channel, client.client_type));
+        self.validate(client, None).map_err(str::to_owned)
     }
 
     fn validate(
@@ -815,6 +832,7 @@ impl Session {
         channel: u64,
         generation: u64,
     ) -> bool {
+        let _preflight = self.group_preflight.lock().await;
         self.priority_speaker_permission(client_id, database_id, channel, generation)
             .await
             .is_some()
@@ -831,6 +849,20 @@ impl Session {
     pub async fn list_groups(&self, kind: GroupKind, generation: u64) -> GroupPermissionResponse {
         self.group_request(kind, 0, generation, Action::Groups)
             .await
+    }
+
+    pub async fn member_group_assignment_options(
+        &self,
+        kind: GroupKind,
+        client_id: u16,
+        database_id: u64,
+        channel: u64,
+        generation: u64,
+    ) -> Vec<ListedGroup> {
+        let _preflight = self.group_preflight.lock().await;
+        self.confirmed_group_assignment_options(kind, client_id, database_id, channel, generation)
+            .await
+            .unwrap_or_default()
     }
 
     pub async fn list_assignable_groups(
@@ -983,6 +1015,17 @@ impl Session {
         channel: u64,
         generation: u64,
     ) -> PermissionOverviewResponse {
+        self.read_scoped_permission_overview(client_id, database_id, channel, generation, false).await
+    }
+
+    async fn read_scoped_permission_overview(
+        &self,
+        client_id: u16,
+        database_id: u64,
+        channel: u64,
+        generation: u64,
+        allow_self_outside_channel: bool,
+    ) -> PermissionOverviewResponse {
         let response = self
             .permission_request(
                 GroupKind::Server,
@@ -991,6 +1034,7 @@ impl Session {
                 Action::Overview {
                     target: MemberTarget::new(client_id, database_id),
                     channel: ChannelId(channel),
+                    allow_self_outside_channel,
                 },
             )
             .await;
@@ -1068,6 +1112,85 @@ impl Session {
         .then_some(())
     }
 
+    async fn confirmed_group_assignment_options(
+        &self,
+        kind: GroupKind,
+        client_id: u16,
+        database_id: u64,
+        channel: u64,
+        generation: u64,
+    ) -> Option<Vec<ListedGroup>> {
+        let snapshot = self.snapshot();
+        let context = GroupAssignmentContext::read(&snapshot, client_id, database_id, channel, generation)?;
+        let actor_channel = match kind {
+            GroupKind::Server => context.actor_channel,
+            GroupKind::Channel => channel,
+        };
+        let mut actor = self.read_scoped_permission_overview(
+            context.actor_id, context.actor_database_id, actor_channel, generation, true
+        ).await.overview?;
+        let catalog = self.permission_catalog(generation).await;
+        if catalog.error.is_some() { return None; }
+        let ids = GroupAssignmentPermissionIds::from_catalog(&catalog.definitions)?;
+        actor.resolve(&catalog.definitions);
+        let mut add = PrioritySpeakerPermissionIds::effective(&actor, ids.add)?;
+        let mut remove = PrioritySpeakerPermissionIds::effective(&actor, ids.remove)?;
+        if matches!(kind, GroupKind::Server) {
+            // A room delegation alone is insufficient to advertise virtual-server administration.
+            actor.permissions.retain_mut(|permission| {
+                permission.assignments.retain(|assignment| matches!(
+                    assignment.source, PermissionSource::ServerGroup { .. } | PermissionSource::Client { .. }
+                ));
+                permission.effective_value = None;
+                !permission.assignments.is_empty()
+            });
+            actor.resolve(&catalog.definitions);
+            add = add.min(PrioritySpeakerPermissionIds::effective(&actor, ids.add)?);
+            remove = remove.min(PrioritySpeakerPermissionIds::effective(&actor, ids.remove)?);
+        }
+        if add <= 0 && remove <= 0 { return Some(Vec::new()); }
+        let groups = self.list_assignable_groups(kind.clone(), generation).await;
+        if groups.error.is_some() { return None; }
+        let mut available = Vec::new();
+        if matches!(kind, GroupKind::Channel) {
+            let old = context.channel_group?;
+            let old_powers = self.group_membership_requirements(kind.clone(), old, generation, &ids).await?;
+            if !has_group_membership_power(remove, old_powers.1) || add <= 0 {
+                return Some(available);
+            }
+        }
+        for group in groups.groups {
+            if GroupAssignmentContext::read(&self.snapshot(), client_id, database_id, channel, generation).as_ref() != Some(&context) {
+                return None;
+            }
+            let adding = match kind {
+                GroupKind::Server => !context.server_groups.contains(&group.id),
+                GroupKind::Channel if context.channel_group == Some(group.id) => continue,
+                GroupKind::Channel => true,
+            };
+            let power = if adding { add } else { remove };
+            if power <= 0 { continue; }
+            let Some(requirements) = self.group_membership_requirements(kind.clone(), group.id, generation, &ids).await else { continue };
+            let needed = if adding { requirements.0 } else { requirements.1 };
+            if has_group_membership_power(power, needed) { available.push(group); }
+        }
+        (GroupAssignmentContext::read(&self.snapshot(), client_id, database_id, channel, generation).as_ref() == Some(&context))
+            .then_some(available)
+    }
+
+    async fn group_membership_requirements(
+        &self, kind: GroupKind, group: u64, generation: u64, ids: &GroupAssignmentPermissionIds,
+    ) -> Option<(i32, i32)> {
+        let response = self.list_group_permissions(kind, group, generation).await;
+        if response.error.is_some() { return None; }
+        let value = |id| {
+            let mut rows = response.permissions.iter().filter(|permission| permission.id == id);
+            let value = rows.next().map_or(0, |permission| permission.value);
+            rows.next().is_none().then_some(value)
+        };
+        Some((value(ids.needed_add)?, value(ids.needed_remove)?))
+    }
+
     async fn group_request(
         &self,
         kind: GroupKind,
@@ -1108,6 +1231,80 @@ impl Session {
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct GroupAssignmentContext {
+    actor_id: u16,
+    actor_database_id: u64,
+    actor_channel: u64,
+    actor_server_groups: Vec<u64>,
+    actor_channel_group: Option<u64>,
+    actor_group_inherited_from: Option<u64>,
+    recipient_uid: String,
+    server_groups: Vec<u64>,
+    channel_group: Option<u64>,
+    group_inherited_from: Option<u64>,
+}
+
+impl GroupAssignmentContext {
+    fn read(
+        snapshot: &crate::Snapshot, client_id: u16, database_id: u64, channel: u64, generation: u64,
+    ) -> Option<Self> {
+        if snapshot.reconnecting || snapshot.audio_generation != generation || database_id == 0 {
+            return None;
+        }
+        let actor_channel = snapshot.current_channel?;
+        let actor = snapshot.rooms.iter().find(|room| room.id == actor_channel)?
+            .member_details.iter().find(|member| member.is_self && member.database_id != 0)?;
+        let recipient = snapshot.rooms.iter().find(|room| room.id == channel)?
+            .member_details.iter().find(|member| member.client_id == client_id && member.database_id == database_id)?;
+        let recipient_uid = recipient.uid.clone().filter(|uid| !uid.is_empty())?;
+        let group_ids = |member: &crate::RoomMember| {
+            let mut groups: Vec<_> = member.server_groups.iter().map(|group| group.id).collect();
+            groups.sort_unstable();
+            groups
+        };
+        Some(Self {
+            actor_id: actor.client_id, actor_database_id: actor.database_id, actor_channel,
+            actor_server_groups: group_ids(actor),
+            actor_channel_group: actor.channel_group.as_ref().map(|group| group.id),
+            actor_group_inherited_from: actor.inherited_channel_group_from,
+            recipient_uid, server_groups: group_ids(recipient),
+            channel_group: recipient.channel_group.as_ref().map(|group| group.id),
+            group_inherited_from: recipient.inherited_channel_group_from,
+        })
+    }
+}
+
+struct GroupAssignmentPermissionIds {
+    add: u32,
+    remove: u32,
+    needed_add: u32,
+    needed_remove: u32,
+}
+
+impl GroupAssignmentPermissionIds {
+    fn from_catalog(catalog: &[PermissionDefinition]) -> Option<Self> {
+        Some(Self {
+            add: permission_id(catalog, "i_group_member_add_power")?,
+            remove: permission_id(catalog, "i_group_member_remove_power")?,
+            needed_add: permission_id(catalog, "i_group_needed_member_add_power")?,
+            needed_remove: permission_id(catalog, "i_group_needed_member_remove_power")?,
+        })
+    }
+}
+
+fn permission_id(catalog: &[PermissionDefinition], name: &str) -> Option<u32> {
+    let mut matches = catalog.iter().filter(|permission| permission.name == name);
+    let id = matches.next()?.id;
+    (id != 0 && matches.next().is_none()
+        && catalog.iter().filter(|permission| permission.id == id).count() == 1)
+        .then_some(id)
+}
+
+fn has_group_membership_power(power: i32, needed: i32) -> bool {
+    power > 0 && power >= needed
+}
+
 // TS3 permissiondoc.txt describes priority speaker as a tier 5 assignment. The
 // server checks both the actor's grant and the target member/channel hierarchy.
 struct PrioritySpeakerPermissionIds {
@@ -1122,18 +1319,7 @@ struct PrioritySpeakerPermissionIds {
 
 impl PrioritySpeakerPermissionIds {
     fn from_catalog(catalog: &[PermissionDefinition]) -> Option<Self> {
-        let id = |name: &str| {
-            let mut matches = catalog.iter().filter(|permission| permission.name == name);
-            let id = matches.next()?.id;
-            (id != 0
-                && matches.next().is_none()
-                && catalog
-                    .iter()
-                    .filter(|permission| permission.id == id)
-                    .count()
-                    == 1)
-                .then_some(id)
-        };
+        let id = |name| permission_id(catalog, name);
         Some(Self {
             ignore_grant: id("b_permission_modify_power_ignore")?,
             permission_power: id("i_permission_modify_power")?,
@@ -1373,8 +1559,8 @@ impl Request {
                 .validate(client, expected_channel)
                 .map_err(str::to_owned);
         }
-        if let Action::Overview { target, channel } = &self.action {
-            return target.validate_online(con, *channel);
+        if let Action::Overview { target, channel, allow_self_outside_channel } = &self.action {
+            return target.validate_overview(con, *channel, *allow_self_outside_channel);
         }
         let (target, channel) = match &self.action {
             Action::ServerMembership { target, .. } => (target, None),
@@ -1504,7 +1690,7 @@ impl Request {
             (_, Action::DirectPermission(target, change)) => {
                 direct_permission_command(target, change)
             }
-            (_, Action::Overview { target, channel }) => OutPermOverviewRequestPart {
+            (_, Action::Overview { target, channel, .. }) => OutPermOverviewRequestPart {
                 channel_id: *channel,
                 client_db_id: target.database_id,
                 permission_id: Some(Permission(0)),
@@ -2024,7 +2210,7 @@ impl Pending {
             }
             return;
         }
-        if let Action::Overview { target, channel } = &self.action {
+        if let Action::Overview { target, channel, .. } = &self.action {
             if let InMessage::PermOverview(list) = message {
                 for row in list.iter().filter(|row| {
                     row.client_db_id == target.database_id && row.channel_id == *channel
@@ -2183,7 +2369,7 @@ impl Pending {
         let Some(reply) = self.reply else {
             return;
         };
-        if let Action::Overview { target, channel } = &self.action {
+        if let Action::Overview { target, channel, allow_self_outside_channel } = &self.action {
             let mut response = PermissionOverviewResponse::default();
             let accepted = match result {
                 Ok(()) => true,
@@ -2208,7 +2394,7 @@ impl Pending {
                 }
             };
             if accepted {
-                match target.validate_online(con, *channel) {
+                match target.validate_overview(con, *channel, *allow_self_outside_channel) {
                     Ok(()) => {
                         response.overview =
                             Some(self.overview_rows.finish(target.database_id.0, channel.0))
@@ -2783,6 +2969,7 @@ mod tests {
         let action = || Action::Overview {
             target: MemberTarget::new(7, 902),
             channel: ChannelId(54),
+            allow_self_outside_channel: false,
         };
         assert_eq!(
             wire(request(GroupKind::Server, action())),
