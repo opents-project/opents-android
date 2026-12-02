@@ -445,7 +445,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         channel, state.audioGeneration)
                     if (session !== current || snapshot?.audioGeneration != state.audioGeneration) return@report
                     if (failure != null) {
-                        error = operationMessage(OperationIssue.fromTalkPower(failure))
+                        error = operationMessage(OperationIssue.fromRecordingStatus(failure))
                     } else if (attempt == recordingAttempt && audio === output && visible && output.canRecord) {
                         output.setRecorder(WavRecording(file, viewModelScope) { failureMessage ->
                             viewModelScope.launch reportFailure@{
@@ -480,7 +480,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         recordingVoice = false
         val channel = snapshot?.currentChannel ?: return
         command { current, generation ->
-            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false), channel, generation)?.let(OperationIssue::fromTalkPower)
+            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false), channel, generation)
+                ?.let(OperationIssue::fromRecordingStatus)
         }
     }
 

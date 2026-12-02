@@ -28,6 +28,30 @@ class OperationIssueTest {
     }
 
     @Test
+    fun recordingStatusFailuresIdentifyTheActionAndKeepServerCodes() {
+        assertEquals(
+            OperationIssue(R.string.recording_permission_denied, permission = 129u),
+            OperationIssue.fromRecordingStatus(TalkPowerFailure.PermissionDenied(129u)),
+        )
+        assertEquals(
+            OperationIssue(R.string.recording_permission_denied),
+            OperationIssue.fromRecordingStatus(TalkPowerFailure.PermissionDenied(null)),
+        )
+        assertEquals(
+            OperationIssue(R.string.recording_status_rejected, serverCode = 0xffffu),
+            OperationIssue.fromRecordingStatus(TalkPowerFailure.ServerRejected(0xffffu, "Unknown")),
+        )
+        assertEquals(
+            OperationIssue(R.string.recording_status_unconfirmed),
+            OperationIssue.fromRecordingStatus(TalkPowerFailure.NotConfirmed),
+        )
+        assertEquals(
+            OperationIssue(R.string.recording_status_busy),
+            OperationIssue.fromRecordingStatus(TalkPowerFailure.Busy),
+        )
+    }
+
+    @Test
     fun mapsLegacyChannelErrorsWithoutChangingTheCoreContract() {
         val fallback = R.string.operation_channel_change_failed
         assertEquals(

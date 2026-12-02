@@ -50,6 +50,16 @@ internal data class OperationIssue(
             is TalkPowerFailure.Other -> fromCore(failure.message, R.string.operation_failed)
         }
 
+        fun fromRecordingStatus(failure: TalkPowerFailure): OperationIssue = when (failure) {
+            is TalkPowerFailure.PermissionDenied ->
+                OperationIssue(R.string.recording_permission_denied, permission = failure.permission)
+            is TalkPowerFailure.ServerRejected ->
+                OperationIssue(R.string.recording_status_rejected, serverCode = failure.code)
+            TalkPowerFailure.NotConfirmed -> OperationIssue(R.string.recording_status_unconfirmed)
+            TalkPowerFailure.Busy -> OperationIssue(R.string.recording_status_busy)
+            else -> fromTalkPower(failure)
+        }
+
         fun fromSubscription(failure: SubscriptionFailure): OperationIssue = when (failure) {
             is SubscriptionFailure.PermissionDenied -> denied(failure.permission)
             is SubscriptionFailure.ServerRejected -> rejected(failure.code)

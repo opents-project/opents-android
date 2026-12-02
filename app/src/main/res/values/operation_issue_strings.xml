@@ -5,6 +5,10 @@
     <string name="operation_connection_unavailable">There is no active connection.</string>
     <string name="operation_interrupted">The connection was interrupted. Try again after reconnecting.</string>
     <string name="operation_not_confirmed">The server did not confirm the change. Check its current status before retrying.</string>
+    <string name="recording_permission_denied">The server denied permission to record.</string>
+    <string name="recording_status_unconfirmed">The server did not confirm the recording status.</string>
+    <string name="recording_status_busy">The server is processing another voice request. Try again.</string>
+    <string name="recording_status_rejected">The server rejected the recording status change.</string>
     <string name="operation_channel_not_confirmed">The server did not confirm the change. Check the channel list before retrying.</string>
     <string name="operation_join_not_confirmed">Joining the channel timed out. Check your current channel before retrying.</string>
     <string name="operation_channel_changed">You changed channels before the operation finished.</string>
