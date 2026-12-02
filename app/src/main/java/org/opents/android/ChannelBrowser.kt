@@ -311,8 +311,10 @@ private fun TreeMemberRow(
                     val style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
                     Text(ping, Modifier.fillMaxWidth(), style = style, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
-                    Text(loss ?: "\u00a0", Modifier.fillMaxWidth(), style = style, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                    if (loss != null) {
+                        Text(loss, Modifier.fillMaxWidth(), style = style, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                    }
                 }
             }
         }
