@@ -29,13 +29,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-internal data class BookmarkDragTarget(val position: BookmarkDropDestination, val highlightKey: String)
-
 internal class BookmarkReorderState {
     val handles = mutableMapOf<String, Rect>()
     var coordinates: LayoutCoordinates? = null
     var source by mutableStateOf<String?>(null)
-    var target by mutableStateOf<BookmarkDragTarget?>(null)
+    var target by mutableStateOf<BookmarkDropDestination?>(null)
     var pointerY = 0f
 
     fun reset() {
@@ -119,7 +117,7 @@ internal fun bookmarkReorderGesture(
                         if (change.isConsumed) break
                         change.consume()
                         if (!change.pressed) {
-                            state.target?.takeIf { state.source == key }?.let { commit(key, it.position) }
+                            state.target?.takeIf { state.source == key }?.let { commit(key, it) }
                             break
                         }
                         if (state.source == null &&
@@ -142,7 +140,7 @@ internal fun bookmarkDragTarget(
     source: String,
     hoveredKey: String,
     fraction: Float,
-): BookmarkDragTarget? {
+): BookmarkDropDestination? {
     if (source == hoveredKey) return null
     val root = library.root
     val bookmark = library.bookmarks.firstOrNull { BookmarkRow.Server(it).key == hoveredKey }
@@ -156,18 +154,18 @@ internal fun bookmarkDragTarget(
     val rootIndex = root.indexOfFirst { it.key == rootKey }
     if (rootIndex < 0) return null
 
-    fun rootTarget(after: Boolean): BookmarkDragTarget {
+    fun rootTarget(after: Boolean): BookmarkDropDestination {
         val anchor = root.asSequence().drop(rootIndex + if (after) 1 else 0)
             .firstOrNull { it.key != source }?.key
-        return BookmarkDragTarget(BookmarkDropDestination.RootBefore(anchor), hoveredKey)
+        return BookmarkDropDestination.RootBefore(anchor)
     }
 
     if (groupName == null || sourceIsGroup) return rootTarget(after = fraction >= 0.5f)
     val members = library.members(groupName)
-    fun groupTarget(beforeIndex: Int): BookmarkDragTarget {
+    fun groupTarget(beforeIndex: Int): BookmarkDropDestination {
         val anchor = members.asSequence().drop(beforeIndex)
             .firstOrNull { BookmarkRow.Server(it).key != source }?.id
-        return BookmarkDragTarget(BookmarkDropDestination.GroupBefore(groupName, anchor), hoveredKey)
+        return BookmarkDropDestination.GroupBefore(groupName, anchor)
     }
     if (hoveredKey == groupKey) {
         if (fraction < 0.25f) return rootTarget(after = false)

@@ -1,7 +1,6 @@
 package org.opents.android
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -41,7 +40,7 @@ internal fun BookmarkManagement(
     val source = reorder.source
     val target = reorder.target
     val visibleLibrary = if (source != null && target != null) {
-        library.moveBookmarkRow(source, target.position)
+        library.moveBookmarkRow(source, target)
     } else library
     val root = visibleLibrary.root
     val listState = rememberLazyListState()
@@ -49,7 +48,6 @@ internal fun BookmarkManagement(
         model.updateBookmarks { it.moveBookmarkRow(key, destination) }
     }
     val dragGesture = bookmarkReorderGesture(reorder, listState, visibleLibrary, move)
-    fun highlighted(key: String) = key == source || key == target?.highlightKey
     var moving by remember { mutableStateOf<Bookmark?>(null) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var folderName by rememberSaveable { mutableStateOf("") }
@@ -109,7 +107,7 @@ internal fun BookmarkManagement(
                         when (row) {
                             is BookmarkRow.Server -> item(row.key) {
                                 ManagedBookmark(row.bookmark, Modifier.animateItem(), false, openBookmark, order,
-                                    highlighted = highlighted(row.key),
+                                    highlighted = row.key == source,
                                     duplicate = { model.duplicateBookmark(row.bookmark.id) },
                                     move = if (library.folders.isNotEmpty()) ({ moving = row.bookmark }) else null,
                                     handle = { BookmarkDragHandle(row.key, reorder) },
@@ -117,7 +115,7 @@ internal fun BookmarkManagement(
                             }
                             is BookmarkRow.Folder -> {
                                 item(row.key) {
-                                    BookmarkGroupHeader(row.name, Modifier.animateItem(), highlighted(row.key)) {
+                                    BookmarkGroupHeader(row.name, Modifier.animateItem(), row.key == source) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             BookmarkOptions(
                                                 R.string.bookmark_group_options,
@@ -134,9 +132,7 @@ internal fun BookmarkManagement(
                                 if (members.isEmpty()) {
                                     val emptyKey = "empty:${row.name}"
                                     item(emptyKey) {
-                                        EmptyBookmarkGroup(
-                                            Modifier.animateItem().bookmarkDropHighlight(highlighted(emptyKey)),
-                                        )
+                                        EmptyBookmarkGroup(Modifier.animateItem())
                                     }
                                 }
                                 members.forEachIndexed { memberIndex, member ->
@@ -151,7 +147,7 @@ internal fun BookmarkManagement(
                                             })
                                         }
                                         ManagedBookmark(member, Modifier.animateItem(), true, openBookmark, memberOrder,
-                                            highlighted = highlighted(memberRow.key),
+                                            highlighted = memberRow.key == source,
                                             duplicate = { model.duplicateBookmark(member.id) },
                                             move = { moving = member },
                                             handle = { BookmarkDragHandle(memberRow.key, reorder) },
@@ -330,10 +326,6 @@ private fun ManagedBookmark(
 private fun bookmarkRowColors(highlighted: Boolean): ListItemColors =
     if (highlighted) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     else ListItemDefaults.colors()
-
-@Composable
-private fun Modifier.bookmarkDropHighlight(highlighted: Boolean): Modifier =
-    if (highlighted) background(MaterialTheme.colorScheme.secondaryContainer) else this
 
 private data class BookmarkAction(@StringRes val label: Int, val perform: () -> Unit)
 

@@ -14,23 +14,23 @@ class BookmarkDragTargetTest {
     @Test
     fun rootAndGroupDropZonesStayDistinct() {
         assertEquals(BookmarkDropDestination.RootBefore("folder:Group"),
-            bookmarkDragTarget(library, "server:first", "folder:Group", 0.1f)?.position)
+            bookmarkDragTarget(library, "server:first", "folder:Group", 0.1f))
         assertEquals(BookmarkDropDestination.GroupBefore("Group", "member"),
-            bookmarkDragTarget(library, "server:first", "folder:Group", 0.5f)?.position)
+            bookmarkDragTarget(library, "server:first", "folder:Group", 0.5f))
         assertEquals(BookmarkDropDestination.GroupBefore("Group", null),
-            bookmarkDragTarget(library, "server:first", "server:member", 0.6f)?.position)
+            bookmarkDragTarget(library, "server:first", "server:member", 0.6f))
         assertEquals(BookmarkDropDestination.RootBefore("folder:Empty"),
-            bookmarkDragTarget(library, "server:member", "folder:Empty", 0.1f)?.position)
+            bookmarkDragTarget(library, "server:member", "folder:Empty", 0.1f))
         assertEquals(BookmarkDropDestination.RootBefore("server:last"),
-            bookmarkDragTarget(library, "server:first", "folder:Empty", 0.9f)?.position)
+            bookmarkDragTarget(library, "server:first", "folder:Empty", 0.9f))
     }
 
     @Test
     fun emptyGroupsAcceptBookmarksAndWholeGroupsMoveAsRootRows() {
         assertEquals(BookmarkDropDestination.GroupBefore("Empty", null),
-            bookmarkDragTarget(library, "server:member", "empty:Empty", 0.5f)?.position)
+            bookmarkDragTarget(library, "server:member", "empty:Empty", 0.5f))
         assertEquals(BookmarkDropDestination.RootBefore("server:last"),
-            bookmarkDragTarget(library, "folder:Empty", "server:member", 0.8f)?.position)
+            bookmarkDragTarget(library, "folder:Empty", "server:member", 0.8f))
         assertNull(bookmarkDragTarget(library, "folder:Group", "server:member", 0.2f))
         assertNull(bookmarkDragTarget(library, "server:first", "server:first", 0.5f))
     }
