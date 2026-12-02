@@ -357,9 +357,6 @@ private fun TreeMemberBadges(
         if (locallyMuted) TreeIcon(R.drawable.ic_voice_output_off, stringResource(R.string.tree_local_mute), small = true)
         if (member.isRecording) TreeIcon(R.drawable.ic_voice_record, stringResource(R.string.voice_recording_active),
             tint = MaterialTheme.colorScheme.error, small = true)
-        if (member.prioritySpeaker) {
-            TreeIcon(R.drawable.ic_tree_priority_speaker, stringResource(R.string.tree_priority_speaker), small = true)
-        }
         if (member.talkPowerRequest != null) {
             TreeIcon(R.drawable.ic_tree_request, stringResource(R.string.tree_talk_requested), small = true)
         } else if (member.talkPowerGranted) {
@@ -367,9 +364,22 @@ private fun TreeMemberBadges(
         }
         if (member.iconId != 0u) ServerArtwork(model.artworkKey(member.iconId), 16.dp, null) { model.icon(member.iconId) }
         val groups = member.serverGroups.filter { it.iconId != 0u }
-        if (groups.isNotEmpty()) GroupBadge("S", groups.map { it.name }, MaterialTheme.colorScheme.primary)
-        member.channelGroup?.takeIf { it.iconId != 0u }?.let {
-            GroupBadge("C", listOf(it.name), MaterialTheme.colorScheme.tertiary)
+        val channelGroup = member.channelGroup?.takeIf { it.iconId != 0u }
+        if (groups.isNotEmpty() || channelGroup != null || member.prioritySpeaker) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (groups.isNotEmpty()) {
+                    GroupBadge("S", groups.map { it.name }, MaterialTheme.colorScheme.primary)
+                }
+                if (channelGroup != null) {
+                    GroupBadge("C", listOf(channelGroup.name), MaterialTheme.colorScheme.tertiary)
+                }
+                if (member.prioritySpeaker) {
+                    TreeIcon(R.drawable.ic_tree_priority_speaker, stringResource(R.string.tree_priority_speaker), small = true)
+                }
+            }
         }
     }
 }
