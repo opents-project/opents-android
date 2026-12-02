@@ -292,6 +292,15 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::add, tabs, split,
                     diagnostics = { showClientDiagnostics = true },
+                    suggestedBookmarkName = { address ->
+                        val endpoint = parseServerInvite(address)?.login?.address
+                            ?: address.trim().substringBefore('?').substringBefore('#')
+                        hub.tabs.firstNotNullOfOrNull { tab ->
+                            tab.model.currentConnectionBookmark()?.takeIf {
+                                it.login.address.equals(endpoint, ignoreCase = true)
+                            }?.name
+                        } ?: endpoint
+                    },
                 )
             }
         }
@@ -349,6 +358,7 @@ private fun Connections(
     tabs: @Composable () -> Unit,
     split: ConnectionSplit?,
     diagnostics: () -> Unit,
+    suggestedBookmarkName: (String) -> String,
 ) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -405,28 +415,37 @@ private fun Connections(
         Field(stringResource(R.string.nickname), login.nickname,
             hint = if (login.nickname.hasShortNickname()) stringResource(R.string.connection_nickname_hint) else null,
         ) { model.login = login.copy(nickname = it) }
-        IdentityPicker(model)
+        val identity = login.identityUid
+        val missingIdentity = identity != null && identity != model.defaultIdentityUid && identity !in model.identityUids
         TextButton(onClick = { advanced = !advanced }) {
             Text(stringResource(R.string.connection_options))
+            if (!advanced && !missingIdentity && identity != null && identity != model.defaultIdentityUid) {
+                Text(model.identityAliases[identity] ?: identity, Modifier.weight(1f, fill = false), maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             HomeIcon(R.drawable.ic_home_expand)
         }
-        if (advanced) {
+        if (advanced || missingIdentity) {
             Field(stringResource(R.string.server_password), login.password, secret = true) { model.login = login.copy(password = it) }
             Field(stringResource(R.string.default_channel), login.channel) { model.login = login.copy(channel = it) }
             Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) { model.login = login.copy(channelPassword = it) }
+            IdentityPicker(model)
         }
         Button(onClick = model::connect, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             enabled = login.address.isNotBlank() && (login.nickname.isNotBlank() ||
                 login.address.trim().startsWith("ts3server://", true) || login.address.trim().startsWith("tsserver://", true))) {
             Text(stringResource(R.string.connect))
         }
-        TextButton(onClick = { editingBookmark = true }, enabled = login.address.isNotBlank(),
+        TextButton(onClick = {
+            if (bookmarkId == null) bookmarkName = suggestedBookmarkName(login.address)
+            editingBookmark = true
+        }, enabled = login.address.isNotBlank(),
             modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text(stringResource(if (bookmarkId == null) R.string.save_bookmark else R.string.edit_bookmark))
         }
         if (bookmarkId != null) TextButton(onClick = {
             bookmarkId = null
-            bookmarkName = ""
+            bookmarkName = suggestedBookmarkName(login.address)
             bookmarkFolder = ""
             editingBookmark = true
         }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.save_new_bookmark)) }
