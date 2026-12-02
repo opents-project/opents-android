@@ -385,6 +385,7 @@ private fun Connections(
     ConnectionLanding(model, split, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
         newConnection = ::newConnection, newTab = newTab, tabs = tabs,
         manageBookmarks = { managingBookmarks = true; model.showConnectionForm = false },
+        testMicrophone = { showMicrophone = true },
         editFailedConnection = {
             bookmarkId = null
             bookmarkName = ""
@@ -394,10 +395,9 @@ private fun Connections(
         },
         tools = listOf(
             R.string.my_identities to { showIdentities = true }, R.string.contacts to contacts,
-            R.string.test_microphone to { showMicrophone = true },
+            R.string.client_diagnostics to diagnostics,
             R.string.channel_sounds to { showSounds = true }, R.string.notifications to { showNotifications = true },
             R.string.updates to updates,
-            R.string.client_diagnostics to diagnostics,
         ),
         edit = editBookmark,
     ) {

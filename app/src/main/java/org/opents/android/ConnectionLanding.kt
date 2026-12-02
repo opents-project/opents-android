@@ -1,13 +1,12 @@
 package org.opents.android
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +36,7 @@ internal fun ConnectionLanding(
     editFailedConnection: () -> Unit,
     newTab: () -> Unit,
     manageBookmarks: () -> Unit,
+    testMicrophone: () -> Unit,
     tools: List<Pair<Int, () -> Unit>>,
     edit: (Bookmark) -> Unit,
     form: @Composable ColumnScope.() -> Unit,
@@ -46,18 +46,14 @@ internal fun ConnectionLanding(
     BackHandler(enabled = editing) { model.showConnectionForm = false }
     Box(Modifier.fillMaxSize()) {
         val wide = split != null
+        val hasBookmarks = model.bookmarkLibrary.root.isNotEmpty()
         val colors = MaterialTheme.colorScheme
         Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surfaceContainerLow),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Image(painterResource(R.drawable.opents_mark), null, Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)))
-                        Text(stringResource(R.string.home_connections), style = MaterialTheme.typography.headlineSmall)
-                    }
-                },
+                title = { Text(stringResource(R.string.home_connections)) },
                 actions = {
-                    if (!wide && model.bookmarkLibrary.root.isNotEmpty()) IconButton(onClick = newConnection) {
+                    if (!wide && hasBookmarks) IconButton(onClick = newConnection) {
                         HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                     }
                     Box {
@@ -65,14 +61,14 @@ internal fun ConnectionLanding(
                             HomeIcon(R.drawable.ic_home_more, stringResource(R.string.home_more))
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.home_new_tab)) },
-                                onClick = { menu = false; newTab() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.manage_bookmarks)) },
                                 onClick = { menu = false; manageBookmarks() })
-                            HorizontalDivider()
                             tools.forEach { (label, open) ->
                                 DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; open() })
                             }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text(stringResource(R.string.home_new_tab)) },
+                                onClick = { menu = false; newTab() })
                         }
                     }
                 },
@@ -83,26 +79,42 @@ internal fun ConnectionLanding(
                     Text(error, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            Row(Modifier.fillMaxSize()) {
-                if (wide || model.bookmarkLibrary.root.isNotEmpty()) {
-                    Column(if (split != null) Modifier.width(split.sidebarWidth) else Modifier.fillMaxWidth()) {
-                        if (wide) tabs()
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.bookmarks), Modifier.padding(start = 8.dp),
-                                style = MaterialTheme.typography.titleMedium)
-                            TextButton(onClick = manageBookmarks) { Text(stringResource(R.string.manage_bookmarks)) }
-                        }
-                        if (model.bookmarkLibrary.root.isEmpty()) Text(stringResource(R.string.empty_bookmarks),
-                            Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        BookmarkList(model, edit)
-                    }
-                    if (split != null) ConnectionSplitHandle(split)
+            if (split == null) {
+                HomeList(testMicrophone = testMicrophone) {
+                    if (hasBookmarks) bookmarkRows(model, edit) else item { EmptyConnections(newConnection) }
                 }
-                if (wide || model.bookmarkLibrary.root.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            } else {
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.width(split.sidebarWidth)) {
+                        tabs()
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.home_connections),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            IconButton(onClick = newConnection) {
+                                HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
+                            }
+                        }
+                        HomeList {
+                            if (!hasBookmarks) item {
+                                Text(
+                                    stringResource(R.string.empty_bookmarks),
+                                    Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            if (hasBookmarks) bookmarkRows(model, edit)
+                        }
+                    }
+                    ConnectionSplitHandle(split)
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         val failure = model.connectionFailure
-                        if (wide && failure != null) {
+                        if (failure != null) {
                             Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(24.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(stringResource(failure.title), style = MaterialTheme.typography.headlineSmall)
@@ -111,7 +123,7 @@ internal fun ConnectionLanding(
                                 TextButton(onClick = editFailedConnection) { Text(stringResource(R.string.connection_edit)) }
                                 TextButton(onClick = model::cancelConnectionFailure) { Text(stringResource(R.string.cancel)) }
                             }
-                        } else if (wide && editing) {
+                        } else if (editing) {
                             Column(Modifier.widthIn(max = 500.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -119,25 +131,8 @@ internal fun ConnectionLanding(
                                 form()
                             }
                         } else {
-                            Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer) {
-                                    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-                                        Icon(painterResource(R.drawable.ic_home_server), null, Modifier.size(36.dp))
-                                    }
-                                }
-                                Spacer(Modifier.height(22.dp))
-                                Text(stringResource(if (model.bookmarks.isEmpty()) R.string.home_empty else R.string.connect_to_server),
-                                    textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
-                                Spacer(Modifier.height(8.dp))
-                                Text(stringResource(R.string.home_empty_hint), textAlign = TextAlign.Center,
-                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(24.dp))
-                                Button(onClick = newConnection, modifier = Modifier.heightIn(min = 48.dp)) {
-                                    HomeIcon(R.drawable.ic_home_add)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.new_connection))
-                                }
+                            HomeList(testMicrophone = testMicrophone) {
+                                item { EmptyConnections(newConnection) }
                             }
                         }
                     }
@@ -179,22 +174,77 @@ internal fun ConnectionLanding(
 }
 
 @Composable
-private fun BookmarkList(model: ConnectionModel, edit: (Bookmark) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        model.bookmarkLibrary.root.forEach { row ->
-            when (row) {
-                is BookmarkRow.Server -> item(row.key) { ConnectBookmark(model, row.bookmark, edit) }
-                is BookmarkRow.Folder -> {
-                    val open = row.name !in model.bookmarkLibrary.collapsedFolders
-                    item(row.key) {
-                        BookmarkFolderRow(row.name, open, { model.updateBookmarks { it.toggleFolder(row.name) } })
-                    }
-                    if (open) {
-                        val members = model.bookmarkLibrary.members(row.name)
-                        if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkFolder() }
-                        items(members, key = { it.id }) { ConnectBookmark(model, it, edit, nested = true) }
-                    }
+private fun HomeList(
+    testMicrophone: (() -> Unit)? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        content()
+        if (testMicrophone != null) item {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.microphone_test)) },
+                leadingContent = { HomeIcon(R.drawable.ic_tree_mic) },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                modifier = Modifier.padding(top = 12.dp).clip(MaterialTheme.shapes.large).clickable(onClick = testMicrophone),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyConnections(newConnection: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 420.dp).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_home_server), null, Modifier.size(36.dp))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                stringResource(R.string.home_empty),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.home_empty_hint),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = newConnection, modifier = Modifier.heightIn(min = 48.dp)) {
+                HomeIcon(R.drawable.ic_home_add)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.new_connection))
+            }
+        }
+    }
+}
+
+private fun LazyListScope.bookmarkRows(model: ConnectionModel, edit: (Bookmark) -> Unit) {
+    item { Text(stringResource(R.string.bookmarks), Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+        style = MaterialTheme.typography.titleMedium) }
+    model.bookmarkLibrary.root.forEach { row ->
+        when (row) {
+            is BookmarkRow.Server -> item(row.key) { ConnectBookmark(model, row.bookmark, edit) }
+            is BookmarkRow.Folder -> {
+                val open = row.name !in model.bookmarkLibrary.collapsedFolders
+                item(row.key) {
+                    BookmarkFolderRow(row.name, open, { model.updateBookmarks { it.toggleFolder(row.name) } })
+                }
+                if (open) {
+                    val members = model.bookmarkLibrary.members(row.name)
+                    if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkFolder() }
+                    items(members, key = { it.id }) { ConnectBookmark(model, it, edit, nested = true) }
                 }
             }
         }
