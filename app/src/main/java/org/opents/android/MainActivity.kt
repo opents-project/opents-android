@@ -160,7 +160,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
     val awayTarget = model.awayTarget
-    var awayEditor by remember(awayTarget) { mutableStateOf<AwayTarget?>(null) }
+    var awayEditor by remember(awayTarget) { mutableStateOf(false) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
     var showClientDiagnostics by rememberSaveable { mutableStateOf(false) }
     var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
@@ -240,7 +240,11 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                             }
                             IconButton(enabled = awayTarget != null && !model.updatingAway, onClick = {
                                 awayTarget?.let { target ->
-                                    if (isAway) model.updateAway(target, null) else awayEditor = target
+                                    when {
+                                        isAway -> model.updateAway(target, null)
+                                        model.awayPreferences.promptsForReason -> awayEditor = true
+                                        else -> model.updateAway(target, model.lastAwayReason(target))
+                                    }
                                 }
                             }) {
                                 HomeIcon(
@@ -329,10 +333,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                 saveBookmark = { bookmark -> model.updateBookmarks { it.save(bookmark, null) } })
         }
     }
-    awayEditor?.let { target ->
-        AwayReasonDialog(model.lastAwayReason(target), onCancel = { awayEditor = null }) { reason ->
-            awayEditor = null
-            model.updateAway(target, reason)
+    if (awayTarget != null && awayEditor) {
+        AwayReasonDialog(model.lastAwayReason(awayTarget), onCancel = { awayEditor = false }) { reason, skip ->
+            awayEditor = false
+            model.updateAway(awayTarget, reason, skipFuturePrompt = skip)
         }
     }
     if (manageConnectedBookmarks) {
@@ -345,7 +349,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         }
     }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
-    if (showSettings) SettingsScreen { showSettings = false }
+    if (showSettings) SettingsScreen(model) { showSettings = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
     if (showClientDiagnostics) ClientDiagnosticsScreen(model.clientDiagnostics) { showClientDiagnostics = false }
     if (event != null && event != chatEvent) {

@@ -265,6 +265,10 @@
     <string name="channel_actions">频道操作</string>
     <string name="no_private_chat_recipients">没有可见的在线收件人。</string>
     <string name="away_reason_optional">离开原因（可选）</string>
+    <string name="away_settings">离开</string>
+    <string name="away_skip_future_prompt">以后都不询问</string>
+    <string name="away_default_reason">%1$s 的默认离开原因</string>
+    <string name="away_prompt_on_set">设为离开时询问原因</string>
     <string name="tree_away_with_reason">离开：%1$s</string>
     <string name="tree_output_muted">扬声器已关闭</string>
     <string name="connection_audio_action">%1$s · %2$s</string>

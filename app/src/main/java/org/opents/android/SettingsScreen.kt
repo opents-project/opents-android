@@ -6,20 +6,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -28,7 +38,7 @@ import androidx.compose.ui.window.DialogProperties
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(close: () -> Unit) {
+internal fun SettingsScreen(model: ConnectionModel, close: () -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
             TopAppBar(
@@ -45,6 +55,8 @@ internal fun SettingsScreen(close: () -> Unit) {
                     SettingsSection(R.string.notifications) { NotificationSettings() }
                     HorizontalDivider()
                     SettingsSection(R.string.channel_sounds) { ChannelSoundSettings() }
+                    HorizontalDivider()
+                    SettingsSection(R.string.away_settings) { AwaySettings(model) }
                 }
             }
         }
@@ -58,4 +70,26 @@ private fun SettingsSection(title: Int, content: @Composable () -> Unit) {
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         content()
     }
+}
+
+
+@Composable
+private fun AwaySettings(model: ConnectionModel) {
+    val preferences = model.awayPreferences
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+        value = preferences.promptsForReason, role = Role.Switch, onValueChange = preferences::setPrompt,
+    ), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.away_prompt_on_set), Modifier.weight(1f))
+        Switch(checked = preferences.promptsForReason, onCheckedChange = null)
+    }
+
+    val target = model.awayTarget ?: return
+    val server = model.snapshot?.server?.takeIf(String::isNotBlank) ?: model.connectingAddress
+    var savedReason by remember(target) { mutableStateOf(model.lastAwayReason(target)) }
+    var reason by remember(target) { mutableStateOf(savedReason) }
+    Field(stringResource(R.string.away_default_reason, server), reason) { reason = it }
+    TextButton(
+        enabled = reason != savedReason && !model.updatingAway,
+        onClick = { if (model.saveAwayDefaultReason(target, reason)) savedReason = reason },
+    ) { Text(stringResource(R.string.save)) }
 }

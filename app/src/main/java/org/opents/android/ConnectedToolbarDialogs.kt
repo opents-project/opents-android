@@ -1,10 +1,15 @@
 package org.opents.android
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -12,21 +17,34 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import uniffi.opents_core.RoomMember
 import uniffi.opents_core.Snapshot
 
 @Composable
-internal fun AwayReasonDialog(previousReason: String, onCancel: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun AwayReasonDialog(previousReason: String, onCancel: () -> Unit, onConfirm: (String, Boolean) -> Unit) {
     var reason by rememberSaveable { mutableStateOf(previousReason) }
+    var skipPrompt by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.set_away)) },
-        text = { Field(stringResource(R.string.away_reason_optional), reason) { reason = it } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(stringResource(R.string.away_reason_optional), reason) { reason = it }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                    value = skipPrompt, role = Role.Checkbox, onValueChange = { skipPrompt = it },
+                ), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = skipPrompt, onCheckedChange = null)
+                    Text(stringResource(R.string.away_skip_future_prompt))
+                }
+            }
+        },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
-        confirmButton = { TextButton(onClick = { onConfirm(reason) }) { Text(stringResource(R.string.set_away)) } },
+        confirmButton = { TextButton(onClick = { onConfirm(reason, skipPrompt) }) { Text(stringResource(R.string.set_away)) } },
     )
 }
 

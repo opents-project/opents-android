@@ -48,7 +48,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal val clientDiagnostics by lazy { (application as OpenTsApplication).clientDiagnostics }
     private val audioDevice = (application as OpenTsApplication).audioDevice
     private val capturePreferences = CapturePreferences(application)
-    private val awayReasons = application.getSharedPreferences("away_reasons", android.content.Context.MODE_PRIVATE)
+    internal val awayPreferences by lazy { (application as OpenTsApplication).awayPreferences }
     private var pendingAway by mutableStateOf<AwayTarget?>(null)
     internal val awayTarget: AwayTarget?
         get() {
@@ -533,13 +533,20 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         command { session, generation -> session.changeNickname(nickname, generation)?.let(::coreOperationIssue) }
     }
 
-    internal fun lastAwayReason(target: AwayTarget): String = awayReasons.getString(target.server, "").orEmpty()
+    internal fun lastAwayReason(target: AwayTarget): String = awayPreferences.reason(target.server)
 
-    internal fun updateAway(target: AwayTarget, reason: String?) {
+    internal fun saveAwayDefaultReason(target: AwayTarget, reason: String): Boolean {
+        if (target != awayTarget || updatingAway) return false
+        awayPreferences.setReason(target.server, reason)
+        return true
+    }
+
+    internal fun updateAway(target: AwayTarget, reason: String?, skipFuturePrompt: Boolean = false) {
         val current = session ?: return
         if (target != awayTarget || updatingAway) return
         val isAway = snapshot?.selfMember()?.awayMessage != null
         if ((reason != null) == isAway) return
+        val skipPromptRevision = awayPreferences.promptRevision.takeIf { skipFuturePrompt }
         pendingAway = target
         viewModelScope.launch {
             try {
@@ -548,7 +555,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     if (failure != null) {
                         if (target == awayTarget) error = operationMessage(coreOperationIssue(failure))
                     } else {
-                        if (reason != null) awayReasons.edit().putString(target.server, reason).apply()
+                        if (reason != null) awayPreferences.recordConfirmedAway(target.server, reason, skipPromptRevision)
                         // The confirmed snapshot can arrive in the poll after the command reply.
                         withTimeoutOrNull(2_000) {
                             snapshotFlow { awayTarget != target || (snapshot?.selfMember()?.awayMessage != null) != isAway }
