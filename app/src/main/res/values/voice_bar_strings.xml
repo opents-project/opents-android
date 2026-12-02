@@ -3,7 +3,6 @@
     <string name="voice_no_channel">No current channel</string>
     <string name="voice_calibrating">Calibrating microphone</string>
     <string name="voice_start_continuous">Start continuous transmission</string>
-    <string name="voice_listening">Listening for speech</string>
     <string name="voice_input_idle">Microphone idle</string>
     <string name="voice_allow_microphone">Allow microphone access</string>
     <string name="voice_whisper_paused">Whisper paused</string>

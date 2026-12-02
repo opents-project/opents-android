@@ -261,7 +261,7 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
             model.transmittingWhisper -> R.string.voice_whispering
             model.whisperHeld -> R.string.voice_whisper_paused
             model.locallySpeaking -> R.string.talking
-            model.sharingMicrophone -> R.string.voice_listening
+            model.sharingMicrophone -> R.string.voice_activation
             else -> R.string.voice_input_idle
         }
         val status = stringResource(label)
