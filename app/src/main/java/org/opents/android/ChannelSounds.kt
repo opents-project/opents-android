@@ -3,15 +3,12 @@ package org.opents.android
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,30 +96,21 @@ internal class ChannelSounds(context: Context) {
 }
 
 @Composable
-internal fun ChannelSoundSettings(close: () -> Unit) {
+internal fun ChannelSoundSettings() {
     val sounds = ChannelSounds.get(LocalContext.current)
     val enabled = remember {
         mutableStateMapOf(*ChannelCue.entries.map { it to sounds.enabled(it) }.toTypedArray())
     }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(stringResource(R.string.channel_sounds)) },
-        text = {
-            Column {
-                ChannelCue.entries.forEach { cue ->
-                    val checked = enabled[cue] == true
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                        value = checked, role = Role.Switch, onValueChange = {
-                            sounds.setEnabled(cue, it)
-                            enabled[cue] = it
-                        },
-                    ), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(cue.label), Modifier.weight(1f))
-                        Switch(checked = checked, onCheckedChange = null)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
-    )
+    ChannelCue.entries.forEach { cue ->
+        val checked = enabled[cue] == true
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+            value = checked, role = Role.Switch, onValueChange = {
+                sounds.setEnabled(cue, it)
+                enabled[cue] = it
+            },
+        ), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(cue.label), Modifier.weight(1f))
+            Switch(checked = checked, onCheckedChange = null)
+        }
+    }
 }

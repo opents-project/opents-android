@@ -157,6 +157,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         }
     }
     var showUpdates by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
     val awayTarget = model.awayTarget
     var awayEditor by remember(awayTarget) { mutableStateOf<AwayTarget?>(null) }
@@ -292,6 +293,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                     onClick = { open = false; manageConnectedBookmarks = true })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.client_diagnostics)) },
                                     onClick = { open = false; showClientDiagnostics = true })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.app_settings)) },
+                                    onClick = { open = false; showSettings = true })
                                 if (wide) DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
                                     onClick = { open = false; closeTab(selected.id) })
                             }
@@ -312,6 +315,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                     multipleConnections = hub.tabs.size > 1,
                     compactTitle = serverMenu.takeIf { !wide && hub.tabs.size > 1 },
                     diagnostics = { showClientDiagnostics = true },
+                    settings = { showSettings = true },
                     connectBookmark = hub::connectBookmark,
                     connectLogin = hub::connectLogin,
                     suggestedBookmarkName = suggestedBookmarkName,
@@ -341,6 +345,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         }
     }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
+    if (showSettings) SettingsScreen { showSettings = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
     if (showClientDiagnostics) ClientDiagnosticsScreen(model.clientDiagnostics) { showClientDiagnostics = false }
     if (event != null && event != chatEvent) {
@@ -481,6 +486,7 @@ private fun Connections(
     multipleConnections: Boolean,
     compactTitle: (@Composable () -> Unit)?,
     diagnostics: () -> Unit,
+    settings: () -> Unit,
     connectBookmark: (Bookmark) -> Unit,
     connectLogin: (Login) -> Unit,
     suggestedBookmarkName: (String) -> String,
@@ -494,8 +500,6 @@ private fun Connections(
     var editingBookmark by rememberSaveable { mutableStateOf(false) }
     var showIdentities by rememberSaveable { mutableStateOf(false) }
     var showMicrophone by rememberSaveable { mutableStateOf(false) }
-    var showNotifications by rememberSaveable { mutableStateOf(false) }
-    var showSounds by rememberSaveable { mutableStateOf(false) }
     val importIdentity = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(model::importIdentity)
     }
@@ -532,7 +536,7 @@ private fun Connections(
         tools = listOf(
             R.string.my_identities to { showIdentities = true }, R.string.contacts to contacts,
             R.string.client_diagnostics to diagnostics,
-            R.string.channel_sounds to { showSounds = true }, R.string.notifications to { showNotifications = true },
+            R.string.app_settings to settings,
             R.string.updates to updates,
         ),
         connectBookmark = connectBookmark,
@@ -553,8 +557,6 @@ private fun Connections(
             editingBookmark = true
         }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.save_new_bookmark)) }
     }
-    if (showNotifications) NotificationSettings { showNotifications = false }
-    if (showSounds) ChannelSoundSettings { showSounds = false }
     if (showMicrophone) MicrophoneTestScreen(model) { showMicrophone = false }
     if (showIdentities) {
         AlertDialog(
@@ -871,7 +873,6 @@ private fun Connected(
         if (room == null) selected = null
     }
     val context = LocalContext.current
-    var showNotificationSettings by rememberSaveable { mutableStateOf(false) }
     var confirmClearWhispers by remember { mutableStateOf(false) }
     var showTemporaryPasswords by remember { mutableStateOf(false) }
     var showTalkRequest by remember { mutableStateOf(false) }
@@ -883,7 +884,6 @@ private fun Connected(
     var showRecordings by rememberSaveable { mutableStateOf(false) }
     var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showThreshold by rememberSaveable { mutableStateOf(false) }
-    var showChannelSounds by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showPrivateChat by remember(state.serverKey, state.audioGeneration, state.reconnecting) { mutableStateOf(false) }
     LaunchedEffect(panel) {
@@ -1110,7 +1110,6 @@ private fun Connected(
             },
         )
     }
-    if (showNotificationSettings) NotificationSettings { showNotificationSettings = false }
     offlineRecipient?.let { recipient ->
         OfflineMessages(model, directRecipient = recipient) { offlineRecipient = null }
     }
@@ -1120,7 +1119,6 @@ private fun Connected(
     if (showRecordings) RecordingControls(model) { showRecordings = false }
     if (showAudioDiagnostics) AudioDiagnostics(model) { showAudioDiagnostics = false }
     if (showThreshold && model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) ActivationThresholdSheet(model) { showThreshold = false }
-    if (showChannelSounds) ChannelSoundSettings { showChannelSounds = false }
     if (showPrivilegeKey) {
         var key by remember(model.privilegeKey) { mutableStateOf(model.privilegeKey) }
         AlertDialog(
@@ -1166,12 +1164,6 @@ private fun Connected(
                     }
                     TextButton(onClick = { showProfile = false; showAudioDiagnostics = true }) {
                         Text(stringResource(R.string.voice_diagnostics))
-                    }
-                    TextButton(onClick = { showProfile = false; showChannelSounds = true }) {
-                        Text(stringResource(R.string.channel_sounds))
-                    }
-                    TextButton(onClick = { showProfile = false; showNotificationSettings = true }) {
-                        Text(stringResource(R.string.notifications))
                     }
                     TextButton(onClick = { showProfile = false; showTemporaryPasswords = true }) {
                         Text(stringResource(R.string.temporary_passwords))

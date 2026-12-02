@@ -12,11 +12,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -144,7 +141,7 @@ class ClientNotifications(private val app: Context) {
 }
 
 @Composable
-fun NotificationSettings(close: () -> Unit) {
+internal fun NotificationSettings() {
     val context = LocalContext.current
     val app = context.applicationContext
     val notifications = remember(app) { ClientNotifications(app) }
@@ -164,42 +161,31 @@ fun NotificationSettings(close: () -> Unit) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         systemAllowed = notifications.systemAllowsNotifications()
     }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(stringResource(R.string.notifications)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = allowed, onCheckedChange = { enable ->
-                        notifications.enabled = enable
-                        allowed = enable
-                        if (enable && Build.VERSION.SDK_INT >= 33 &&
-                            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    })
-                    Text(stringResource(R.string.background_notifications), Modifier.padding(start = 12.dp))
-                }
-                if (allowed && !systemAllowed) {
-                    Text(stringResource(R.string.notifications_blocked_by_system))
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
-                    }) { Text(stringResource(R.string.open_system_notification_settings)) }
-                }
-                NotificationKind.entries.forEach { kind ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = kinds[kind] == true, enabled = allowed, onCheckedChange = {
-                            kinds[kind] = it
-                            notifications.setEnabled(kind, it)
-                        })
-                        Text(stringResource(kind.title), Modifier.padding(start = 12.dp))
-                    }
-                }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(checked = allowed, onCheckedChange = { enable ->
+            notifications.enabled = enable
+            allowed = enable
+            if (enable && Build.VERSION.SDK_INT >= 33 &&
+                app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-        },
-        confirmButton = {
-            TextButton(onClick = close) { Text(stringResource(R.string.close)) }
-        },
-    )
+        })
+        Text(stringResource(R.string.background_notifications), Modifier.padding(start = 12.dp))
+    }
+    if (allowed && !systemAllowed) {
+        Text(stringResource(R.string.notifications_blocked_by_system))
+        TextButton(onClick = {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+        }) { Text(stringResource(R.string.open_system_notification_settings)) }
+    }
+    NotificationKind.entries.forEach { kind ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = kinds[kind] == true, enabled = allowed, onCheckedChange = {
+                kinds[kind] = it
+                notifications.setEnabled(kind, it)
+            })
+            Text(stringResource(kind.title), Modifier.padding(start = 12.dp))
+        }
+    }
 }
