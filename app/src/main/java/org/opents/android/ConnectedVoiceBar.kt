@@ -24,8 +24,10 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import uniffi.opents_core.Snapshot
 
@@ -116,7 +118,8 @@ internal fun ConnectedVoiceBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(onClick = { showWhisperTargets = true }) {
-                        Text(stringResource(R.string.manage_whisper_targets))
+                        Text(stringResource(R.string.manage_whisper_targets),
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -174,7 +177,7 @@ internal fun ConnectedVoiceBar(
                 } else if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
                     VoiceActivationStatus(model, unavailable, action)
                 } else {
-                    ToggleMicrophone(model, unavailable, action)
+                    ContinuousTransmission(model, unavailable, action)
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -220,9 +223,11 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.fromParts("package", context.packageName, null)))
             } else permission.launch(Manifest.permission.RECORD_AUDIO)
-        }) { Text(stringResource(R.string.voice_allow_microphone)) }
+        }) { VoiceBarLabel(stringResource(R.string.voice_allow_microphone)) }
     } else if (unavailable == null && model.captureFailed && !model.whisperHeld) {
-        TextButton(modifier = modifier, onClick = model::retryVoiceActivation) { Text(stringResource(R.string.voice_retry_capture)) }
+        TextButton(modifier = modifier, onClick = model::retryVoiceActivation) {
+            VoiceBarLabel(stringResource(R.string.voice_retry_capture))
+        }
     } else {
         val label = when {
             unavailable != null -> unavailable
@@ -232,22 +237,32 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
             model.sharingMicrophone -> R.string.voice_listening
             else -> R.string.voice_input_idle
         }
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Text(stringResource(label), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        val status = stringResource(label)
+        Box(modifier.semantics { contentDescription = status }, contentAlignment = Alignment.Center) {
+            VoiceBarLabel(
+                stringResource(if (unavailable == null) label else R.string.voice_activation),
+                unavailable, status, hideTextFromSemantics = true,
+            )
         }
     }
 }
 
 @Composable
-private fun ToggleMicrophone(model: ConnectionModel, unavailable: Int?, modifier: Modifier) {
+private fun ContinuousTransmission(model: ConnectionModel, unavailable: Int?, modifier: Modifier) {
     val context = LocalContext.current
     val active = model.sharingMicrophone && !model.transmittingWhisper
     val available by rememberUpdatedState(unavailable == null && !(model.sharingMicrophone && model.transmittingWhisper))
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it && available) model.beginTalk()
     }
+    val action = stringResource(if (active) R.string.voice_stop_talk else R.string.voice_start_continuous)
+    val reason = if (active) null else unavailable
+    val status = reason?.let { stringResource(it) }
     Button(
-        modifier = modifier,
+        modifier = modifier.semantics {
+            contentDescription = action
+            if (status != null) stateDescription = status
+        },
         enabled = available || active,
         colors = if (active) {
             ButtonDefaults.buttonColors(
@@ -265,12 +280,7 @@ private fun ToggleMicrophone(model: ConnectionModel, unavailable: Int?, modifier
             }
         },
     ) {
-        val label = when {
-            active -> R.string.mute_microphone
-            unavailable != null -> unavailable
-            else -> R.string.voice_start_continuous
-        }
-        Text(stringResource(label), textAlign = TextAlign.Center)
+        VoiceBarLabel(action, reason, status, hideTextFromSemantics = true)
     }
 }
 
@@ -290,12 +300,14 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
     }
     val hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val colors = MaterialTheme.colorScheme
+    val speaking = active && !whisper && model.locallySpeaking
     val label = when {
         unavailable != null -> unavailable
         active && whisper && model.transmittingWhisper -> R.string.voice_whispering
         active && whisper -> R.string.voice_whisper_paused
         whisper -> R.string.hold_to_whisper
-        active -> R.string.talking
+        speaking -> R.string.talking
+        active -> R.string.voice_ready_to_talk
         else -> R.string.hold_to_talk
     }
     val controlName = stringResource(if (whisper) R.string.voice_whisper_control else R.string.voice_talk_control)
@@ -306,12 +318,14 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
         shape = MaterialTheme.shapes.extraLarge,
         color = when {
             !allowed -> colors.surfaceContainerHighest
-            active -> colors.errorContainer
+            speaking || (active && whisper) -> colors.errorContainer
+            active -> colors.secondaryContainer
             else -> colors.primary
         },
         contentColor = when {
             !allowed -> colors.onSurfaceVariant
-            active -> colors.onErrorContainer
+            speaking || (active && whisper) -> colors.onErrorContainer
+            active -> colors.onSecondaryContainer
             else -> colors.onPrimary
         },
         modifier = modifier.pointerInput(model, whisper) {
@@ -344,9 +358,45 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
     ) {
         Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             if (whisper) Icon(painterResource(R.drawable.ic_voice_ear), null)
-            else Text(status, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center)
+            else VoiceBarLabel(
+                if (unavailable == null) status else stringResource(R.string.hold_to_talk),
+                unavailable, status, hideTextFromSemantics = true,
+            )
         }
+    }
+}
+
+@Composable
+private fun VoiceBarLabel(
+    fallback: String,
+    reason: Int? = null,
+    fullReason: String? = null,
+    hideTextFromSemantics: Boolean = false,
+) {
+    val style = MaterialTheme.typography.labelLarge
+    val labelModifier = if (hideTextFromSemantics) Modifier.clearAndSetSemantics {} else Modifier
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        val label = if (reason != null && fullReason != null) {
+            val compact = when (reason) {
+                R.string.voice_output_paused -> stringResource(R.string.voice_output_muted_short)
+                R.string.voice_output_unavailable -> stringResource(R.string.voice_output_unavailable_short)
+                R.string.tree_talk_power_required -> stringResource(R.string.voice_talk_power_short)
+                R.string.voice_calibrating -> stringResource(R.string.voice_calibrating_short)
+                else -> fullReason
+            }
+            val measurer = rememberTextMeasurer()
+            val width = Constraints(maxWidth = constraints.maxWidth)
+            fun fits(text: String) = !measurer.measure(
+                text, style = style, softWrap = false, maxLines = 1, constraints = width,
+            ).didOverflowWidth
+            when {
+                fits(fullReason) -> fullReason
+                compact != fullReason && fits(compact) -> compact
+                else -> fallback
+            }
+        } else fallback
+        Text(label, labelModifier, style = style, textAlign = TextAlign.Center,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 

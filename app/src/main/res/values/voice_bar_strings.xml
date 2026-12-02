@@ -2,7 +2,7 @@
     <string name="voice_controls">Voice controls</string>
     <string name="voice_no_channel">No current channel</string>
     <string name="voice_calibrating">Calibrating microphone</string>
-    <string name="voice_start_continuous">Start transmitting</string>
+    <string name="voice_start_continuous">Start continuous transmission</string>
     <string name="voice_listening">Listening for speech</string>
     <string name="voice_input_idle">Microphone idle</string>
     <string name="voice_allow_microphone">Allow microphone access</string>
@@ -10,7 +10,7 @@
     <string name="voice_whispering">Whispering</string>
     <string name="voice_start_whisper">Start whispering</string>
     <string name="voice_start_talk">Start talking</string>
-    <string name="voice_stop_talk">Stop transmitting</string>
+    <string name="voice_stop_talk">Stop talking</string>
     <string name="voice_microphone_interrupted">Microphone input was interrupted</string>
     <string name="voice_retry_capture">Microphone interrupted · Retry</string>
     <string name="route_input">Input route: %1$s</string>
@@ -31,4 +31,9 @@
     <string name="voice_talk_control">Push to talk</string>
     <string name="voice_stop_whisper">Stop whispering</string>
     <string name="whisper_remove_named_target">Remove whisper target %1$s</string>
+    <string name="voice_ready_to_talk">Ready to talk</string>
+    <string name="voice_output_muted_short">Output muted</string>
+    <string name="voice_output_unavailable_short">No audio output</string>
+    <string name="voice_talk_power_short">No talk power</string>
+    <string name="voice_calibrating_short">Calibrating</string>
 </resources>

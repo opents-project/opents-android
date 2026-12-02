@@ -50,6 +50,7 @@ class AndroidVoice(
     private var inputMuted = false
     private var muted = false
     private var recording = false
+    private var sentBeforeCapture: ULong? = null
     private var activationGate: VoiceActivity? = null
     @Volatile private var wavRecording: WavRecording? = null
     private var previousMode: Int? = null
@@ -85,7 +86,14 @@ class AndroidVoice(
     var errorLabel by mutableStateOf<Int?>(null)
         private set
     val captureFailed get() = errorLabel == R.string.voice_microphone_interrupted
-    val locallySpeaking get() = voice.isLocallySpeaking()
+    val locallySpeaking: Boolean
+        get() {
+            if (!recording || !voice.isLocallySpeaking()) return false
+            val previousSent = sentBeforeCapture
+            if (previousSent != null && voice.diagnostics().txSent == previousSent) return false
+            sentBeforeCapture = null
+            return true
+        }
     internal val captureIdle get() = !recording && captureJob?.isCompleted != false
     internal val canRecord get() = outputEnabled && !muted && playbackJob?.isActive == true
 
@@ -185,6 +193,9 @@ class AndroidVoice(
         if (!canRecord) return false
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
+        // The core keeps a short speaking hold after the last packet. Require a fresh
+        // packet after this capture starts so a quick re-press or route change starts ready.
+        sentBeforeCapture = voice.diagnostics().txSent
         recording = true
         errorLabel = null
         updateDevices()
