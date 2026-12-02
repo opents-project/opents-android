@@ -13,4 +13,7 @@
     <string name="save_current_connection_bookmark">Save current connection as bookmark</string>
     <string name="bookmark_copy">Duplicate bookmark</string>
     <string name="bookmark_copy_name">%1$s copy</string>
+    <string name="bookmark_drag_to_reorder">Drag to reorder</string>
+    <string name="bookmark_move_to_group">Move to group</string>
+    <string name="bookmark_ungrouped">Ungrouped</string>
 </resources>

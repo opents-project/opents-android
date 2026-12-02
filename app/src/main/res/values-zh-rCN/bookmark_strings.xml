@@ -13,4 +13,7 @@
     <string name="save_current_connection_bookmark">将当前连接保存为书签</string>
     <string name="bookmark_copy">复制书签</string>
     <string name="bookmark_copy_name">%1$s 副本</string>
+    <string name="bookmark_drag_to_reorder">拖动排序</string>
+    <string name="bookmark_move_to_group">移至分组</string>
+    <string name="bookmark_ungrouped">未分组</string>
 </resources>

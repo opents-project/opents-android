@@ -12,6 +12,11 @@ internal sealed interface BookmarkRow {
     }
 }
 
+internal sealed interface BookmarkDropDestination {
+    data class RootBefore(val key: String?) : BookmarkDropDestination
+    data class GroupBefore(val groupName: String, val bookmarkId: String?) : BookmarkDropDestination
+}
+
 internal data class BookmarkLibrary(
     val bookmarks: List<Bookmark> = emptyList(),
     val folders: List<String> = emptyList(),
@@ -104,6 +109,57 @@ internal data class BookmarkLibrary(
     }
 
     fun moveRoot(key: String, step: Int) = copy(rootOrder = root.map { it.key }.move(key, step))
+
+    fun moveBookmarkRow(sourceKey: String, destination: BookmarkDropDestination): BookmarkLibrary {
+        val rootKeys = root.map { it.key }
+        val source = bookmarks.firstOrNull { BookmarkRow.Server(it).key == sourceKey }
+        if (source == null && sourceKey !in rootKeys) return this
+
+        return when (destination) {
+            is BookmarkDropDestination.RootBefore -> {
+                val order = rootKeys.insertBefore(sourceKey, destination.key) ?: return this
+                if (order == rootKeys) return this
+                copy(
+                    bookmarks = if (source == null || source.folder.isBlank()) bookmarks else {
+                        bookmarks.map { if (it.id == source.id) it.copy(folder = "") else it }
+                    },
+                    rootOrder = order,
+                )
+            }
+            is BookmarkDropDestination.GroupBefore -> {
+                if (source == null || destination.groupName !in folders) return this
+                val group = members(destination.groupName)
+                val currentIds = group.map { it.id }
+                val orderedIds = currentIds.insertBefore(source.id, destination.bookmarkId) ?: return this
+                if (orderedIds == currentIds) return this
+
+                val updated = if (source.folder == destination.groupName) {
+                    val byId = group.associateBy { it.id }
+                    val ordered = orderedIds.map(byId::getValue).iterator()
+                    bookmarks.map { if (it.folder == destination.groupName) ordered.next() else it }
+                } else {
+                    val remaining = bookmarks.filterNot { it.id == source.id }.toMutableList()
+                    val index = if (destination.bookmarkId != null) {
+                        remaining.indexOfFirst { it.id == destination.bookmarkId }
+                    } else {
+                        val lastMember = remaining.indexOfLast { it.folder == destination.groupName }
+                        if (lastMember == -1) remaining.size else lastMember + 1
+                    }
+                    remaining.apply { add(index, source.copy(folder = destination.groupName)) }
+                }
+                copy(bookmarks = updated, rootOrder = rootKeys - sourceKey)
+            }
+        }
+    }
+
+    private fun List<String>.insertBefore(value: String, anchor: String?): List<String>? {
+        if (anchor == value) return if (value in this) this else null
+        val order = (this - value).toMutableList()
+        val index = if (anchor == null) order.size else order.indexOf(anchor)
+        if (index < 0) return null
+        order.add(index, value)
+        return order
+    }
 
     fun moveMember(folder: String, id: String, step: Int): BookmarkLibrary {
         val ordered = members(folder).move(bookmarks.firstOrNull { it.id == id }, step).iterator()

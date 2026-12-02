@@ -1,19 +1,24 @@
 package org.opents.android
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -32,7 +37,20 @@ internal fun BookmarkManagement(
     edit: ((Bookmark) -> Unit)? = null,
 ) {
     val library = model.bookmarkLibrary
-    val root = library.root
+    val reorder = rememberBookmarkReorderState()
+    val source = reorder.source
+    val target = reorder.target
+    val visibleLibrary = if (source != null && target != null) {
+        library.moveBookmarkRow(source, target.position)
+    } else library
+    val root = visibleLibrary.root
+    val listState = rememberLazyListState()
+    val move: (String, BookmarkDropDestination) -> Unit = { key, destination ->
+        model.updateBookmarks { it.moveBookmarkRow(key, destination) }
+    }
+    val dragGesture = bookmarkReorderGesture(reorder, listState, visibleLibrary, move)
+    fun highlighted(key: String) = key == source || key == target?.highlightKey
+    var moving by remember { mutableStateOf<Bookmark?>(null) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var folderName by rememberSaveable { mutableStateOf("") }
     var editingFolder by rememberSaveable { mutableStateOf(false) }
@@ -73,7 +91,8 @@ internal fun BookmarkManagement(
                     TextButton(onClick = { folderEditor(null) }) { Text(stringResource(R.string.bookmark_new_group)) }
                 }
                 model.error?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
-                LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                LazyColumn(state = listState, modifier = dragGesture,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     if (root.isEmpty()) item {
                         Text(stringResource(R.string.empty_bookmarks), Modifier.padding(12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -89,26 +108,40 @@ internal fun BookmarkManagement(
                         }
                         when (row) {
                             is BookmarkRow.Server -> item(row.key) {
-                                ManagedBookmark(row.bookmark, false, openBookmark, order, duplicate = {
-                                    model.duplicateBookmark(row.bookmark.id)
-                                }) { removing = row }
+                                ManagedBookmark(row.bookmark, Modifier.animateItem(), false, openBookmark, order,
+                                    highlighted = highlighted(row.key),
+                                    duplicate = { model.duplicateBookmark(row.bookmark.id) },
+                                    move = if (library.folders.isNotEmpty()) ({ moving = row.bookmark }) else null,
+                                    handle = { BookmarkDragHandle(row.key, reorder) },
+                                ) { removing = row }
                             }
                             is BookmarkRow.Folder -> {
                                 item(row.key) {
-                                    BookmarkGroupHeader(row.name) {
-                                        BookmarkOptions(
-                                            R.string.bookmark_group_options,
-                                            order + listOf(
-                                                BookmarkAction(R.string.bookmark_rename_group) { folderEditor(row.name) },
-                                                BookmarkAction(R.string.remove) { removing = row },
-                                            ),
+                                    BookmarkGroupHeader(row.name, Modifier.animateItem(), highlighted(row.key)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            BookmarkOptions(
+                                                R.string.bookmark_group_options,
+                                                order + listOf(
+                                                    BookmarkAction(R.string.bookmark_rename_group) { folderEditor(row.name) },
+                                                    BookmarkAction(R.string.remove) { removing = row },
+                                                ),
+                                            )
+                                            BookmarkDragHandle(row.key, reorder)
+                                        }
+                                    }
+                                }
+                                val members = visibleLibrary.members(row.name)
+                                if (members.isEmpty()) {
+                                    val emptyKey = "empty:${row.name}"
+                                    item(emptyKey) {
+                                        EmptyBookmarkGroup(
+                                            Modifier.animateItem().bookmarkDropHighlight(highlighted(emptyKey)),
                                         )
                                     }
                                 }
-                                val members = library.members(row.name)
-                                if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkGroup() }
                                 members.forEachIndexed { memberIndex, member ->
-                                    item(member.id) {
+                                    val memberRow = BookmarkRow.Server(member)
+                                    item(memberRow.key) {
                                         val memberOrder = buildList {
                                             if (memberIndex > 0) add(BookmarkAction(R.string.bookmark_move_up) {
                                                 model.updateBookmarks { it.moveMember(row.name, member.id, -1) }
@@ -117,9 +150,12 @@ internal fun BookmarkManagement(
                                                 model.updateBookmarks { it.moveMember(row.name, member.id, 1) }
                                             })
                                         }
-                                        ManagedBookmark(member, true, openBookmark, memberOrder, duplicate = {
-                                            model.duplicateBookmark(member.id)
-                                        }) { removing = BookmarkRow.Server(member) }
+                                        ManagedBookmark(member, Modifier.animateItem(), true, openBookmark, memberOrder,
+                                            highlighted = highlighted(memberRow.key),
+                                            duplicate = { model.duplicateBookmark(member.id) },
+                                            move = { moving = member },
+                                            handle = { BookmarkDragHandle(memberRow.key, reorder) },
+                                        ) { removing = memberRow }
                                     }
                                 }
                             }
@@ -166,6 +202,35 @@ internal fun BookmarkManagement(
             )
         }
 
+        moving?.let { bookmark ->
+            AlertDialog(
+                onDismissRequest = { moving = null },
+                title = { Text(stringResource(R.string.bookmark_move_to_group)) },
+                text = {
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        val key = BookmarkRow.Server(bookmark).key
+                        if (bookmark.folder.isNotBlank()) item {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.bookmark_ungrouped)) }, onClick = {
+                                move(key, BookmarkDropDestination.RootBefore(null))
+                                moving = null
+                            })
+                        }
+                        library.root.filterIsInstance<BookmarkRow.Folder>().forEach { group ->
+                            if (group.name != bookmark.folder) item(group.key) {
+                                DropdownMenuItem(text = { Text(group.name) }, onClick = {
+                                    move(key, BookmarkDropDestination.GroupBefore(group.name, null))
+                                    moving = null
+                                })
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { moving = null }) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
+
         removing?.let { row ->
             val isFolder = row is BookmarkRow.Folder
             val title = if (isFolder) R.string.bookmark_remove_group else R.string.home_remove_bookmark
@@ -199,8 +264,15 @@ internal fun BookmarkManagement(
 }
 
 @Composable
-internal fun BookmarkGroupHeader(name: String, options: (@Composable () -> Unit)? = null) {
+internal fun BookmarkGroupHeader(
+    name: String,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    options: (@Composable () -> Unit)? = null,
+) {
     ListItem(
+        modifier = modifier,
+        colors = bookmarkRowColors(highlighted),
         headlineContent = {
             Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -210,35 +282,58 @@ internal fun BookmarkGroupHeader(name: String, options: (@Composable () -> Unit)
 }
 
 @Composable
-internal fun EmptyBookmarkGroup() {
-    Text(stringResource(R.string.bookmark_empty_group), Modifier.padding(start = 36.dp, top = 8.dp, bottom = 8.dp),
+internal fun EmptyBookmarkGroup(modifier: Modifier = Modifier) {
+    Text(stringResource(R.string.bookmark_empty_group), modifier.fillMaxWidth()
+        .padding(start = 36.dp, top = 8.dp, bottom = 8.dp),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 private fun ManagedBookmark(
     bookmark: Bookmark,
+    modifier: Modifier,
     nested: Boolean,
     edit: (Bookmark) -> Unit,
     order: List<BookmarkAction>,
+    highlighted: Boolean,
     duplicate: () -> Unit,
+    move: (() -> Unit)?,
+    handle: @Composable () -> Unit,
     remove: () -> Unit,
 ) {
     val open = { edit(bookmark) }
     ListItem(
-        modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clickable(onClick = open),
+        modifier = modifier.clickable(onClick = open),
+        colors = bookmarkRowColors(highlighted),
         headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = { HomeIcon(R.drawable.ic_home_server) },
+        leadingContent = {
+            androidx.compose.foundation.layout.Box(Modifier.padding(start = if (nested) 20.dp else 0.dp)) {
+                HomeIcon(R.drawable.ic_home_server)
+            }
+        },
         trailingContent = {
-            BookmarkOptions(R.string.home_bookmark_options, order + listOf(
-                BookmarkAction(R.string.edit_bookmark, open),
-                BookmarkAction(R.string.bookmark_copy, duplicate),
-                BookmarkAction(R.string.remove, remove),
-            ))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BookmarkOptions(R.string.home_bookmark_options, order + buildList {
+                    add(BookmarkAction(R.string.edit_bookmark, open))
+                    add(BookmarkAction(R.string.bookmark_copy, duplicate))
+                    if (move != null) add(BookmarkAction(R.string.bookmark_move_to_group, move))
+                    add(BookmarkAction(R.string.remove, remove))
+                })
+                handle()
+            }
         },
     )
 }
+
+@Composable
+private fun bookmarkRowColors(highlighted: Boolean): ListItemColors =
+    if (highlighted) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    else ListItemDefaults.colors()
+
+@Composable
+private fun Modifier.bookmarkDropHighlight(highlighted: Boolean): Modifier =
+    if (highlighted) background(MaterialTheme.colorScheme.secondaryContainer) else this
 
 private data class BookmarkAction(@StringRes val label: Int, val perform: () -> Unit)
 

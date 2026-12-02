@@ -23,6 +23,49 @@ class BookmarkLibraryTest {
     }
 
     @Test
+    fun dropReordersRootAndMovesBookmarkAcrossGroupsWithoutLosingIdentityOrLogin() {
+        val member = second.copy(folder = "Testing")
+        val initial = BookmarkLibrary(listOf(first, member), listOf("Testing", "Empty"))
+        val reordered = initial.moveBookmarkRow("folder:Testing", BookmarkDropDestination.RootBefore(null))
+        val ungrouped = reordered.moveBookmarkRow("server:second", BookmarkDropDestination.RootBefore("server:first"))
+        assertEquals(listOf("folder:Empty", "server:second", "server:first", "folder:Testing"), ungrouped.rootOrder)
+        assertEquals(second, ungrouped.bookmarks.single { it.id == second.id })
+        assertTrue(ungrouped.members("Testing").isEmpty())
+
+        val grouped = ungrouped.moveBookmarkRow("server:second", BookmarkDropDestination.GroupBefore("Empty", null))
+            .moveBookmarkRow("server:first", BookmarkDropDestination.GroupBefore("Empty", "second"))
+            .moveBookmarkRow("server:second", BookmarkDropDestination.GroupBefore("Testing", null))
+        assertEquals(listOf(first.copy(folder = "Empty")), grouped.members("Empty"))
+        assertEquals(listOf(member), grouped.members("Testing"))
+        val reloaded = BookmarkLibrary(grouped.bookmarks, grouped.folders, grouped.rootOrder)
+        assertEquals(listOf("folder:Empty", "folder:Testing"), reloaded.root.map { it.key })
+        assertEquals(grouped.members("Testing"), reloaded.members("Testing"))
+    }
+
+    @Test
+    fun dropReordersMembersAndIgnoresUnavailableAnchorsOrFolderNesting() {
+        val one = first.copy(folder = "Testing")
+        val two = second.copy(folder = "Testing")
+        val unrelated = first.copy(folder = "Other", id = "other")
+        val initial = BookmarkLibrary(listOf(one, unrelated, two), listOf("Testing", "Other"))
+        val reordered = initial.moveBookmarkRow("server:first", BookmarkDropDestination.GroupBefore("Testing", null))
+        assertEquals(listOf(two, unrelated, one), reordered.bookmarks)
+        assertEquals(initial.root, reordered.root)
+
+        val invalidMoves = listOf(
+            "server:missing" to BookmarkDropDestination.RootBefore(null),
+            "server:first" to BookmarkDropDestination.RootBefore("server:second"),
+            "server:first" to BookmarkDropDestination.GroupBefore("Testing", "other"),
+            "server:first" to BookmarkDropDestination.GroupBefore("Missing", null),
+            "folder:Other" to BookmarkDropDestination.GroupBefore("Testing", null),
+            "server:first" to BookmarkDropDestination.GroupBefore("Testing", "first"),
+        )
+        invalidMoves.forEach { (key, destination) ->
+            assertEquals(reordered, reordered.moveBookmarkRow(key, destination))
+        }
+    }
+
+    @Test
     fun memberMovesOnlyAffectTheirFolderAndRetainLogin() {
         val one = first.copy(folder = "Testing")
         val two = second.copy(folder = "Testing")
