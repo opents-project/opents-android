@@ -49,7 +49,6 @@ internal fun BookmarkManagement(
         model.updateBookmarks { it.moveBookmarkRow(key, destination) }
     }
     val dragGesture = bookmarkReorderGesture(reorder, listState, visibleLibrary, move)
-    var moving by remember { mutableStateOf<Bookmark?>(null) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var folderName by rememberSaveable { mutableStateOf("") }
     var editingFolder by rememberSaveable { mutableStateOf(false) }
@@ -105,7 +104,6 @@ internal fun BookmarkManagement(
                                 ManagedBookmark(row.bookmark, Modifier.animateItem(), false, openBookmark,
                                     highlighted = row.key == source,
                                     duplicate = { model.duplicateBookmark(row.bookmark.id) },
-                                    move = if (library.folders.isNotEmpty()) ({ moving = row.bookmark }) else null,
                                     handle = {
                                         val actions = bookmarkOrderActions(index, root.lastIndex, reorder, reorderRoot)
                                         BookmarkDragHandle(row.key, reorder, actions)
@@ -141,7 +139,6 @@ internal fun BookmarkManagement(
                                         ManagedBookmark(member, Modifier.animateItem(), true, openBookmark,
                                             highlighted = memberRow.key == source,
                                             duplicate = { model.duplicateBookmark(member.id) },
-                                            move = { moving = member },
                                             handle = {
                                                 val actions = bookmarkOrderActions(memberIndex, members.lastIndex, reorder) { step ->
                                                     model.updateBookmarks { it.moveMember(row.name, member.id, step) }
@@ -191,35 +188,6 @@ internal fun BookmarkManagement(
                 },
                 dismissButton = {
                     TextButton(onClick = { editingFolder = false }) { Text(stringResource(R.string.cancel)) }
-                },
-            )
-        }
-
-        moving?.let { bookmark ->
-            AlertDialog(
-                onDismissRequest = { moving = null },
-                title = { Text(stringResource(R.string.bookmark_move_to_group)) },
-                text = {
-                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        val key = BookmarkRow.Server(bookmark).key
-                        if (bookmark.folder.isNotBlank()) item {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.bookmark_ungrouped)) }, onClick = {
-                                move(key, BookmarkDropDestination.RootBefore(null))
-                                moving = null
-                            })
-                        }
-                        library.root.filterIsInstance<BookmarkRow.Folder>().forEach { group ->
-                            if (group.name != bookmark.folder) item(group.key) {
-                                DropdownMenuItem(text = { Text(group.name) }, onClick = {
-                                    move(key, BookmarkDropDestination.GroupBefore(group.name, null))
-                                    moving = null
-                                })
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { moving = null }) { Text(stringResource(R.string.cancel)) }
                 },
             )
         }
@@ -289,7 +257,6 @@ private fun ManagedBookmark(
     edit: (Bookmark) -> Unit,
     highlighted: Boolean,
     duplicate: () -> Unit,
-    move: (() -> Unit)?,
     handle: @Composable () -> Unit,
     remove: () -> Unit,
 ) {
@@ -309,7 +276,6 @@ private fun ManagedBookmark(
                 BookmarkOptions(R.string.home_bookmark_options, buildList {
                     add(BookmarkAction(R.string.edit_bookmark, open))
                     add(BookmarkAction(R.string.bookmark_copy, duplicate))
-                    if (move != null) add(BookmarkAction(R.string.bookmark_move_to_group, move))
                     add(BookmarkAction(R.string.remove, remove))
                 })
                 handle()
