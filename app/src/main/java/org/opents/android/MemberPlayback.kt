@@ -111,43 +111,29 @@ internal fun MemberPlayback(
     val memberRoom = connection?.rooms?.firstOrNull { room ->
         room.memberDetails.any { it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == uid }
     }
-    val currentActor = connection?.rooms?.firstOrNull { it.id == connection.currentChannel }
-        ?.memberDetails?.firstOrNull { it.isSelf }
-    val assignmentKeys = arrayOf(
-        model, canAct, generation, connection?.identityUid, connection?.currentChannel, memberRoom?.id,
-        member.clientId, member.databaseId, uid, member.serverGroups, member.channelGroup,
-        member.inheritedChannelGroupFrom, currentActor?.serverGroups, currentActor?.channelGroup,
-        currentActor?.inheritedChannelGroupFrom, connection?.channelGroups,
-    )
-    var canAssignServerGroups by remember(*assignmentKeys) { mutableStateOf(false) }
-    var canAssignChannelGroup by remember(*assignmentKeys) { mutableStateOf(false) }
-    var openingGroupPicker by remember(*assignmentKeys) { mutableStateOf(false) }
+    val assignmentContext = model.memberGroupContext(member).takeIf { canAct }
+    val groupAccess = model.knownMemberGroupAccess(assignmentContext)
+    var openingGroupPicker by remember(assignmentContext) { mutableStateOf(false) }
     val groupPickerScope = rememberCoroutineScope()
-    LaunchedEffect(*assignmentKeys, assigningGroups == null) {
-        if (!canAct || assigningGroups != null) return@LaunchedEffect
-        val target = model.memberGroupTarget(member) ?: return@LaunchedEffect
+    LaunchedEffect(assignmentContext, assigningGroups == null) {
+        if (assignmentContext == null || assigningGroups != null) return@LaunchedEffect
         while (true) {
-            canAssignServerGroups = false
-            canAssignChannelGroup = false
-            canAssignServerGroups = model.memberGroupAssignmentOptions(GroupKind.SERVER, target).isNotEmpty()
-            canAssignChannelGroup = model.memberGroupAssignmentOptions(GroupKind.CHANNEL, target).isNotEmpty()
+            model.refreshMemberGroupAccess(assignmentContext)
             delay(30_000)
         }
     }
     fun openGroupPicker(kind: GroupKind) {
         if (openingGroupPicker) return
-        val target = model.memberGroupTarget(member) ?: return
+        val target = assignmentContext?.target ?: return
         openingGroupPicker = true
         groupPickerScope.launch {
-            val allowed = model.memberGroupAssignmentOptions(kind, target).isNotEmpty()
-            if (allowed) {
-                assigningGroups = kind to target
-            } else if (kind == GroupKind.SERVER) {
-                canAssignServerGroups = false
-            } else {
-                canAssignChannelGroup = false
+            try {
+                if (model.memberGroupAssignmentOptions(kind, target).isNotEmpty()) {
+                    assigningGroups = kind to target
+                }
+            } finally {
+                openingGroupPicker = false
             }
-            openingGroupPicker = false
         }
     }
     ServerDetails(inline, stringResource(R.string.member_details_pane, member.name), onClose) {
@@ -283,12 +269,12 @@ internal fun MemberPlayback(
                         if (currentMember() != null) model.toggleBlocked(uid)
                     }) { Text(stringResource(if (uid in model.blockedUids) R.string.unblock else R.string.block)) }
                 }
-                if (canAssignServerGroups) {
+                if (groupAccess?.server == true) {
                     TextButton(enabled = !openingGroupPicker, onClick = { openGroupPicker(GroupKind.SERVER) }) {
                         Text(stringResource(R.string.member_assign_server_groups))
                     }
                 }
-                if (canAssignChannelGroup) {
+                if (groupAccess?.channel == true) {
                     TextButton(enabled = !openingGroupPicker, onClick = { openGroupPicker(GroupKind.CHANNEL) }) {
                         Text(stringResource(R.string.member_assign_channel_group))
                     }

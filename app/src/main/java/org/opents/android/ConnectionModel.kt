@@ -505,7 +505,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    internal fun memberGroupTarget(member: RoomMember): MemberGroupTarget? {
+    internal fun memberGroupTarget(member: RoomMember, verifyLive: Boolean = true): MemberGroupTarget? {
         val current = session ?: return null
         val state = snapshot ?: return null
         val uid = member.uid?.takeUnless(String::isBlank) ?: return null
@@ -514,12 +514,56 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == uid
         } } ?: return null
         return MemberGroupTarget(current, state.audioGeneration, state.identityUid, room.id, member.clientId,
-            member.databaseId, uid).takeIf { liveGroupMember(it) != null }
+            member.databaseId, uid).takeIf { !verifyLive || liveGroupMember(it) != null }
     }
 
     internal fun liveGroupMember(target: MemberGroupTarget): RoomMember? {
         if (!visible || session !== target.session || target.memberIn(snapshot) == null) return null
         return target.memberIn(target.session.snapshot())
+    }
+
+    internal data class MemberGroupContext(
+        val target: MemberGroupTarget,
+        val actorRoom: ULong,
+        val actorGroups: List<ULong>,
+        val targetGroups: List<ULong>,
+        val channelCatalog: List<ULong>,
+    )
+
+    private val memberGroupAccess = MemberGroupAccessCache<MemberGroupContext>(
+        viewModelScope, SystemClock::elapsedRealtime,
+    )
+
+    internal fun memberGroupContext(member: RoomMember): MemberGroupContext? =
+        memberGroupTarget(member, verifyLive = false)?.let { memberGroupContext(it, snapshot) }
+
+    private fun memberGroupContext(target: MemberGroupTarget, state: Snapshot?): MemberGroupContext? {
+        if (session !== target.session) return null
+        val current = state ?: return null
+        val member = target.memberIn(current) ?: return null
+        val actorRoom = current.currentChannel ?: return null
+        val actor = current.rooms.firstOrNull { it.id == actorRoom }?.memberDetails?.firstOrNull { it.isSelf } ?: return null
+        fun groups(client: RoomMember): List<ULong> =
+            listOf(client.clientId.toULong(), client.databaseId, client.channelGroup?.id ?: 0uL,
+                client.inheritedChannelGroupFrom ?: 0uL) + client.serverGroups.map { it.id }.sorted()
+        return MemberGroupContext(target, actorRoom, groups(actor), groups(member), current.channelGroups.map { it.id }.sorted())
+    }
+
+    internal fun knownMemberGroupAccess(context: MemberGroupContext?): MemberGroupAccess? =
+        context?.let(memberGroupAccess::access)
+
+    internal suspend fun refreshMemberGroupAccess(context: MemberGroupContext) {
+        memberGroupAccess.refresh(context) {
+            memberPermissionMutex.withLock {
+                fun isCurrent() = session === context.target.session &&
+                    memberGroupContext(context.target, context.target.session.snapshot()) == context &&
+                    liveGroupMember(context.target) != null
+                if (!isCurrent()) return@withLock null
+                val server = readMemberGroupOptions(GroupKind.SERVER, context.target).isNotEmpty()
+                val channel = readMemberGroupOptions(GroupKind.CHANNEL, context.target).isNotEmpty()
+                if (isCurrent()) MemberGroupAccess(server, channel) else null
+            }
+        }
     }
 
     private val memberPermissionMutex = Mutex()
@@ -877,6 +921,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 while (true) {
                     val state = connected.snapshot()
                     snapshot = visibleSnapshot(lastReady, state)
+                    memberGroupAccess.retain { memberGroupContext(it.target, state) == it }
                     if (!state.reconnecting && state.currentChannel != null) {
                         val account = state.connectedChatAccount()
                         if (account != chatAccount) {
@@ -1016,6 +1061,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         releaseAudio()
         val current = session
         session = null
+        memberGroupAccess.retain { false }
         current?.let {
             try {
                 receiveChat(current.takeChat())
