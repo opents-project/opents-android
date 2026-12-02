@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class ServerPanel(val channelAction: ChannelEditorAction? = null) {
-    PROFILE, INBOX, CHANNEL_CHAT, PRIVATE_CHAT,
+    PROFILE, INBOX, PRIVATE_CHAT,
     EDIT_CHANNEL(ChannelEditorAction.EDIT),
     CREATE_SUBCHANNEL(ChannelEditorAction.CREATE),
     MOVE_CHANNEL(ChannelEditorAction.MOVE),
@@ -217,9 +217,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                         val ready = state != null && state.currentChannel != null && !state.reconnecting
                         val isAway = state?.selfMember()?.awayMessage != null
                         if (state?.currentChannel != null) {
-                            IconButton(enabled = ready, onClick = { requestedPanel = ServerPanel.CHANNEL_CHAT }) {
-                                HomeIcon(R.drawable.ic_channel_chat, stringResource(R.string.chat_current))
-                            }
                             IconButton(enabled = ready, onClick = { requestedPanel = ServerPanel.PRIVATE_CHAT }) {
                                 HomeIcon(R.drawable.ic_private_chat, stringResource(R.string.chat_directs))
                             }
@@ -665,11 +662,6 @@ private fun Connected(
         when (panel) {
             ServerPanel.PROFILE -> showProfile = true
             ServerPanel.INBOX -> showOfflineMessages = true
-            ServerPanel.CHANNEL_CHAT -> {
-                chatSelection = null
-                privateChatOrigin = null
-                tab = 1
-            }
             ServerPanel.PRIVATE_CHAT -> showPrivateChat = true
             null -> return@LaunchedEffect
             else -> if (!state.reconnecting) {
