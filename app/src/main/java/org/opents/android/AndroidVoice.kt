@@ -18,8 +18,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.opents_core.Voice
 import uniffi.opents_core.WhisperTargets
@@ -32,8 +35,82 @@ enum class EchoCancellation(val label: Int) {
 internal const val SAMPLE_RATE = 48000
 internal const val CAPTURE_FRAME = 960
 
-class AndroidVoice(
-    private val manager: AudioManager,
+// Controlling coroutines enter and leave on their main-thread scopes.
+internal class CommunicationAudioUse(
+    private val firstUser: () -> Unit,
+    private val lastUser: () -> Unit,
+) {
+    private val captureLock = Mutex()
+    private var users = 0
+    val active get() = users != 0
+
+    fun attach() {
+        if (!active) firstUser()
+        users++
+    }
+
+    fun detach() {
+        check(active)
+        users--
+        if (!active) lastUser()
+    }
+
+    suspend fun <T> playback(operation: suspend () -> T): T {
+        attach()
+        try {
+            return operation()
+        } finally {
+            detach()
+        }
+    }
+
+    suspend fun <T> capture(operation: suspend () -> T): T =
+        captureLock.withLock { playback(operation) }
+}
+
+internal class AndroidAudioDevice(private val manager: AudioManager) {
+    private var previousMode = AudioManager.MODE_NORMAL
+    val communication = CommunicationAudioUse(
+        firstUser = {
+            previousMode = manager.mode
+            manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        },
+        lastUser = {
+            requestSpeaker(false)
+            if (manager.mode == AudioManager.MODE_IN_COMMUNICATION) manager.mode = previousMode
+        },
+    )
+
+    var speakerRequested by mutableStateOf(false)
+        private set
+    private var legacySpeakerRoute = false
+
+    @Suppress("DEPRECATION")
+    fun requestSpeaker(enabled: Boolean): Boolean {
+        if (speakerRequested == enabled) return true
+        if (!communication.active && enabled) return false
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (enabled) {
+                    val speaker = manager.availableCommunicationDevices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    } ?: return false
+                    if (!manager.setCommunicationDevice(speaker)) return false
+                } else manager.clearCommunicationDevice()
+            } else {
+                if (enabled) legacySpeakerRoute = manager.isSpeakerphoneOn
+                manager.isSpeakerphoneOn = if (enabled) true else legacySpeakerRoute
+            }
+        } catch (_: RuntimeException) {
+            return false
+        }
+        speakerRequested = enabled
+        return true
+    }
+}
+
+internal class AndroidVoice(
+    private val device: AndroidAudioDevice,
     private val voice: Voice,
     private val scope: CoroutineScope,
     private val reportEcho: (EchoCancellation) -> Unit,
@@ -53,34 +130,6 @@ class AndroidVoice(
     private var sentBeforeCapture: ULong? = null
     private var activationGate: VoiceActivity? = null
     @Volatile private var wavRecording: WavRecording? = null
-    private var previousMode: Int? = null
-
-    var speakerRequested by mutableStateOf(false)
-        private set
-    private var legacySpeakerRoute = false
-
-    @Suppress("DEPRECATION")
-    fun requestSpeaker(enabled: Boolean): Boolean {
-        if (speakerRequested == enabled) return true
-        if (!outputEnabled && enabled) return false
-        try {
-            if (Build.VERSION.SDK_INT >= 31) {
-                if (enabled) {
-                    val speaker = manager.availableCommunicationDevices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    } ?: return false
-                    if (!manager.setCommunicationDevice(speaker)) return false
-                } else manager.clearCommunicationDevice()
-            } else {
-                if (enabled) legacySpeakerRoute = manager.isSpeakerphoneOn
-                manager.isSpeakerphoneOn = if (enabled) true else legacySpeakerRoute
-            }
-        } catch (_: RuntimeException) {
-            return false
-        }
-        speakerRequested = enabled
-        return true
-    }
 
     val isRecording get() = recording
     var errorLabel by mutableStateOf<Int?>(null)
@@ -123,15 +172,10 @@ class AndroidVoice(
         else voice.memberIsSpeaking(member.clientId, member.databaseId)
 
     fun playback(enabled: Boolean, outputMuted: Boolean) {
-        if (outputEnabled == enabled && muted == outputMuted && (enabled || previousMode == null)) return
-        if (enabled && previousMode == null) {
-            previousMode = manager.mode
-            manager.mode = AudioManager.MODE_IN_COMMUNICATION
-        }
-        if (!enabled) {
-            if (speakerRequested) requestSpeaker(false)
-            previousMode?.let { manager.mode = it }
-            previousMode = null
+        if (outputEnabled == enabled && muted == outputMuted) return
+        // Keep route controls available until the session closes, including while muted.
+        if (outputEnabled != enabled) {
+            if (enabled) device.communication.attach() else device.communication.detach()
         }
         outputEnabled = enabled
         muted = outputMuted
@@ -140,10 +184,11 @@ class AndroidVoice(
                 if (errorLabel == R.string.voice_output_unavailable) errorLabel = null
                 playbackJob = scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { play() }
+                        device.communication.playback { withContext(Dispatchers.IO) { play() } }
                     } catch (failure: CancellationException) {
                         throw failure
                     } catch (failure: Exception) {
+                        ensureActive()
                         stopTalking()
                         playback(false, muted)
                         stopSessionRecording()
@@ -208,16 +253,18 @@ class AndroidVoice(
         val epoch = voice.captureEpoch()
         captureJob = scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    var levelFrame = 0
-                    captureCommunicationAudio(reportEcho, inputRoute) {
-                        if (gate != null && ++levelFrame % 4 == 0) {
-                            val level = levelDbfs(rms(it))
-                            scope.launch { if (recording && voice.captureEpoch() == epoch) reportLevel(level) }
-                        }
-                        if (gate?.shouldSend(it) != false) {
-                            wavRecording?.capture(it)
-                            voice.submitPcm(epoch, it.map { sample -> sample / 32768f })
+                device.communication.capture {
+                    withContext(Dispatchers.IO) {
+                        var levelFrame = 0
+                        captureCommunicationAudio(reportEcho, inputRoute) {
+                            if (gate != null && ++levelFrame % 4 == 0) {
+                                val level = levelDbfs(rms(it))
+                                scope.launch { if (recording && voice.captureEpoch() == epoch) reportLevel(level) }
+                            }
+                            if (gate?.shouldSend(it) != false) {
+                                wavRecording?.capture(it)
+                                voice.submitPcm(epoch, it.map { sample -> sample / 32768f })
+                            }
                         }
                     }
                 }

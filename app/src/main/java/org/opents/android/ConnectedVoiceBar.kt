@@ -33,6 +33,24 @@ import androidx.compose.ui.unit.dp
 import uniffi.opents_core.Snapshot
 
 @Composable
+internal fun ConnectionAudioButtons(model: ConnectionModel, enabled: Boolean, server: String? = null) {
+    val description: @Composable (Int) -> String = { action ->
+        if (server == null) stringResource(action)
+        else stringResource(R.string.connection_audio_action, server, stringResource(action))
+    }
+    IconButton(onClick = model::toggleMicrophoneMute, enabled = enabled) {
+        val label = if (model.microphoneMuted) R.string.tree_enable_mic else R.string.mute_microphone
+        Icon(painterResource(if (model.microphoneMuted) R.drawable.ic_tree_mic_off else R.drawable.ic_tree_mic),
+            description(label), tint = if (model.microphoneMuted) MaterialTheme.colorScheme.error else LocalContentColor.current)
+    }
+    IconButton(onClick = model::toggleOutput, enabled = enabled) {
+        val icon = if (model.outputMuted) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output
+        val label = if (model.outputMuted) R.string.unmute_output else R.string.mute_output
+        Icon(painterResource(icon), description(label))
+    }
+}
+
+@Composable
 internal fun ConnectedVoiceBar(
     model: ConnectionModel,
     snapshot: Snapshot,
@@ -128,16 +146,7 @@ internal fun ConnectedVoiceBar(
                 IconButton(onClick = locateChannel, enabled = room != null) {
                     Icon(painterResource(R.drawable.ic_tree_locate), stringResource(R.string.tree_locate))
                 }
-                IconButton(onClick = model::toggleMicrophoneMute, enabled = !snapshot.reconnecting) {
-                    val label = if (model.microphoneMuted) R.string.tree_enable_mic else R.string.mute_microphone
-                    Icon(painterResource(if (model.microphoneMuted) R.drawable.ic_tree_mic_off else R.drawable.ic_tree_mic),
-                        stringResource(label), tint = if (model.microphoneMuted) MaterialTheme.colorScheme.error else LocalContentColor.current)
-                }
-                IconButton(onClick = model::toggleOutput) {
-                    val icon = if (model.outputMuted) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output
-                    val label = if (model.outputMuted) R.string.unmute_output else R.string.mute_output
-                    Icon(painterResource(icon), stringResource(label))
-                }
+                ConnectionAudioButtons(model, enabled = !snapshot.reconnecting)
                 Box {
                     IconButton(onClick = { showAudioMenu = true }) {
                         Icon(

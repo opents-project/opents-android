@@ -53,22 +53,23 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         selected.model.setVisible(false)
         selectedId = tab.id
         tab.model.refreshLocalData()
-        tab.model.setVisible(visible, keepPlayback = true)
+        tab.model.setVisible(visible, selected = true)
     }
 
-    fun closeSelected() {
+    fun close(id: Long) {
         if (tabs.size == 1) return
-        val closing = selected
-        val index = tabs.indexOf(closing)
-        val next = tabs[if (index > 0) index - 1 else 1]
-        select(next.id)
+        val closing = tabs.firstOrNull { it.id == id } ?: return
+        if (selectedId == id) {
+            val index = tabs.indexOf(closing)
+            select(tabs[if (index > 0) index - 1 else 1].id)
+        }
         tabs = tabs - closing
         closing.store.clear()
     }
 
     fun setVisible(isVisible: Boolean) {
         visible = isVisible
-        selected.model.setVisible(visible, keepPlayback = true)
+        selected.model.setVisible(visible, selected = true)
     }
 
     fun receiveInvite(link: String) {

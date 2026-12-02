@@ -2,7 +2,6 @@ package org.opents.android
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal class MicrophoneTest(
     private val scope: CoroutineScope,
-    private val audioManager: AudioManager,
+    private val audioDevice: AndroidAudioDevice,
     private val canStart: () -> Boolean,
 ) {
     enum class State { IDLE, REQUESTING, STARTING, WAITING_FOR_INPUT, RUNNING, PLAYING, STOPPING, FAILED }
@@ -89,10 +88,8 @@ internal class MicrophoneTest(
         frames: MicrophoneSample,
         play: CompletableDeferred<Unit>,
     ): ShortArray {
-        val previousMode = audioManager.mode
-        try {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            return coroutineScope {
+        return audioDevice.communication.capture {
+            coroutineScope {
                 val route = StreamRoute()
                 val firstFrame = CompletableDeferred<Unit>()
                 val capture = launch(Dispatchers.IO) {
@@ -122,8 +119,6 @@ internal class MicrophoneTest(
                 meter.cancelAndJoin()
                 frames.pcm()
             }
-        } finally {
-            if (audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) audioManager.mode = previousMode
         }
     }
 

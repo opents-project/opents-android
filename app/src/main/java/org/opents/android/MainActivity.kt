@@ -17,6 +17,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
@@ -181,20 +184,21 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     val tabs: @Composable () -> Unit = {
         if (hub.tabs.size > 1) {
             val insets = if (!wide && !model.active) Modifier.statusBarsPadding() else Modifier
-            Row(insets.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                hub.tabs.forEach { tab ->
-                    val label = tab.model.snapshot?.server?.takeIf { it.isNotBlank() }
-                        ?: tab.model.login.address.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.connection_tab, hub.tabs.indexOf(tab) + 1)
-                    FilterChip(selected = tab.id == selected.id, onClick = { hub.select(tab.id) }, label = {
-                        Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }, modifier = Modifier.widthIn(max = 188.dp))
+            val entries: @Composable () -> Unit = {
+                hub.tabs.forEachIndexed { index, tab ->
+                    key(tab.id) {
+                        ConnectionTabRow(tab, index, selected.id == tab.id, wide,
+                            select = { hub.select(tab.id) },
+                            close = { hub.close(tab.id); tabState.removeState(tab.id) })
+                    }
                 }
-                TextButton(onClick = {
-                    hub.closeSelected()
-                    tabState.removeState(selected.id)
-                }) { Text(stringResource(R.string.close_tab)) }
+            }
+            if (wide) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+                    content = { entries() })
+            } else {
+                Row(insets.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), content = { entries() })
             }
         }
     }
@@ -346,6 +350,44 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
             text = { Text(poke.message.ifBlank { stringResource(R.string.poked_you) }) },
             confirmButton = { TextButton(onClick = model::dismissPoke) { Text(stringResource(R.string.close)) } },
         )
+    }
+}
+
+@Composable
+private fun ConnectionTabRow(
+    tab: ConnectionTab, index: Int, selected: Boolean, wide: Boolean,
+    select: () -> Unit, close: () -> Unit,
+) {
+    val connection = tab.model
+    val state = connection.snapshot
+    val label = state?.server?.takeIf(String::isNotBlank)
+        ?: connection.connectingAddress.takeIf(String::isNotBlank)
+        ?: stringResource(R.string.connection_tab, index + 1)
+    var menu by remember { mutableStateOf(false) }
+    val position = remember { BringIntoViewRequester() }
+    LaunchedEffect(selected) { if (selected) position.bringIntoView() }
+    Surface(modifier = Modifier.bringIntoViewRequester(position), shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surface) {
+        Row(if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 304.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f, fill = wide)
+                .selectable(selected, role = Role.Tab, onClick = select)
+                .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (connection.active) {
+                ConnectionAudioButtons(connection, enabled = state?.currentChannel != null && !state.reconnecting, server = label)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    HomeIcon(R.drawable.ic_home_more, stringResource(R.string.connection_audio_action, label,
+                        stringResource(R.string.home_more)))
+                }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.close_tab)) },
+                        onClick = { menu = false; close() })
+                }
+            }
+        }
     }
 }
 

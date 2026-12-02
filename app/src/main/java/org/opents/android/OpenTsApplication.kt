@@ -2,8 +2,11 @@ package org.opents.android
 
 import android.app.Application
 import android.content.Context
+import android.media.AudioManager
 
 class OpenTsApplication : Application() {
+    internal val audioDevice by lazy { AndroidAudioDevice(getSystemService(AudioManager::class.java)) }
+
     internal val clientDiagnostics by lazy {
         val preferences = getSharedPreferences("client_diagnostics", MODE_PRIVATE)
         val key = "events_v1"
