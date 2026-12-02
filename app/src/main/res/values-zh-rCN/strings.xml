@@ -7,6 +7,7 @@
     <string name="default_channel">默认频道</string>
     <string name="channel_password">频道密码</string>
     <string name="connect">连接</string>
+    <string name="disconnect_current_connection">断开当前连接</string>
     <string name="disconnect">断开连接</string>
     <string name="save_bookmark">保存书签</string>
     <string name="edit_bookmark">编辑书签</string>

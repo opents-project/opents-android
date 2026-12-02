@@ -381,6 +381,7 @@ private fun CompactConnectionMenu(
     disconnect: () -> Unit,
 ) {
     var open by remember(current.id) { mutableStateOf(false) }
+    val showsSwitcher = tabs.size > 1
     val labels = tabs.mapIndexed { index, tab -> connectionTabLabel(tab, index) }
     Box {
         TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
@@ -389,44 +390,46 @@ private fun CompactConnectionMenu(
             HomeIcon(R.drawable.ic_home_expand)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.width(320.dp)) {
-            tabs.forEachIndexed { index, tab ->
-                val model = tab.model
-                val state = model.snapshot
-                val selected = tab.id == current.id
-                val label = labels[index]
-                val displayLabel = if (labels.count { it == label } > 1) {
-                    stringResource(R.string.connection_duplicate_label, index + 1, label)
-                } else label
-                val status = when {
-                    state?.reconnecting == true -> stringResource(R.string.reconnecting)
-                    state?.currentChannel != null -> stringResource(R.string.connection_status_connected)
-                    model.active -> stringResource(R.string.connecting)
-                    model.connectionFailure != null -> stringResource(R.string.diagnostics_connection_failed)
-                    else -> null
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    DropdownMenuItem(
-                        modifier = Modifier.weight(1f).semantics { this.selected = selected },
-                        text = {
-                            Column {
-                                Text(displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                                status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                            }
-                        },
-                        onClick = { open = false; select(tab.id) },
-                    )
-                    if (model.active) {
-                        ConnectionAudioButtons(model, enabled = state?.currentChannel != null && !state.reconnecting,
-                            server = displayLabel)
+            if (showsSwitcher) {
+                tabs.forEachIndexed { index, tab ->
+                    val model = tab.model
+                    val state = model.snapshot
+                    val selected = tab.id == current.id
+                    val label = labels[index]
+                    val displayLabel = if (labels.count { it == label } > 1) {
+                        stringResource(R.string.connection_duplicate_label, index + 1, label)
+                    } else label
+                    val status = when {
+                        state?.reconnecting == true -> stringResource(R.string.reconnecting)
+                        state?.currentChannel != null -> stringResource(R.string.connection_status_connected)
+                        model.active -> stringResource(R.string.connecting)
+                        model.connectionFailure != null -> stringResource(R.string.diagnostics_connection_failed)
+                        else -> null
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        DropdownMenuItem(
+                            modifier = Modifier.weight(1f).semantics { this.selected = selected },
+                            text = {
+                                Column {
+                                    Text(displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                                    status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                }
+                            },
+                            onClick = { open = false; select(tab.id) },
+                        )
+                        if (model.active) {
+                            ConnectionAudioButtons(model, enabled = state?.currentChannel != null && !state.reconnecting,
+                                server = displayLabel)
+                        }
                     }
                 }
+                HorizontalDivider()
             }
-            HorizontalDivider()
             DropdownMenuItem(text = { Text(stringResource(R.string.new_connection)) },
                 leadingIcon = { HomeIcon(R.drawable.ic_home_add) }, onClick = { open = false; add() })
             if (current.model.active) DropdownMenuItem(
-                text = { Text(stringResource(R.string.disconnect)) },
+                text = { Text(stringResource(if (showsSwitcher) R.string.disconnect_current_connection else R.string.disconnect)) },
                 onClick = { open = false; disconnect() },
             )
         }
