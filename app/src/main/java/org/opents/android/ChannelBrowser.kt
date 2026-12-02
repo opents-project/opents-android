@@ -360,10 +360,9 @@ private fun TreeMemberBadges(
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        if (member.isSelf) Text(stringResource(R.string.you), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary)
         if (contactIcon != null) TreeIcon(contactIcon, contactLabel, small = true)
         if (locallyMuted) TreeIcon(R.drawable.ic_voice_output_off, stringResource(R.string.tree_local_mute), small = true)
+        if (member.iconId != 0u) ServerArtwork(model.artworkKey(member.iconId), 16.dp, null) { model.icon(member.iconId) }
         if (member.isRecording) TreeIcon(R.drawable.ic_voice_record, stringResource(R.string.voice_recording_active),
             tint = MaterialTheme.colorScheme.error, small = true)
         if (member.talkPowerRequest != null) {
@@ -371,14 +370,17 @@ private fun TreeMemberBadges(
         } else if (member.talkPowerGranted) {
             TreeIcon(R.drawable.ic_tree_mic, stringResource(R.string.tree_talk_granted), small = true)
         }
-        if (member.iconId != 0u) ServerArtwork(model.artworkKey(member.iconId), 16.dp, null) { model.icon(member.iconId) }
         val groups = member.serverGroups.filter { it.iconId != 0u }
         val channelGroup = member.channelGroup?.takeIf { it.iconId != 0u }
-        if (groups.isNotEmpty() || channelGroup != null || member.prioritySpeaker) {
+        if (member.isSelf || groups.isNotEmpty() || channelGroup != null || member.prioritySpeaker) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (member.isSelf) {
+                    Text(stringResource(R.string.you), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary)
+                }
                 if (groups.isNotEmpty()) {
                     GroupBadge("S", groups.map { it.name }, MaterialTheme.colorScheme.primary)
                 }
