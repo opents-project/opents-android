@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -235,10 +236,19 @@ private fun TreeMemberRow(
     val ping = memberPing(quality)
     val loss = memberSummaryLoss(quality)
     val qualityDescription = loss?.let { stringResource(R.string.member_quality_summary_loss, ping, it) } ?: ping
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
+    val qualityStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+    val qualityPadding = 3.dp
+    val measurer = rememberTextMeasurer()
+    val reservedPing = memberPingLabel(9_999.0)
+    val reservedPingWidth = with(density) {
+        measurer.measure(reservedPing, style = qualityStyle, softWrap = false, maxLines = 1).size.width.toDp()
+    }
     BoxWithConstraints(modifier.fillMaxWidth().padding(end = 4.dp)) {
         val stackedBadges = maxWidth < 340.dp || fontScale >= 1.3f
-        val qualityWidth = if (fontScale >= 1.3f) 88.dp else 72.dp
+        val minimumQualityWidth = if (fontScale >= 1.3f) 88.dp else 72.dp
+        val qualityWidth = maxOf(minimumQualityWidth, reservedPingWidth + qualityPadding * 2)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(
                 onClickLabel = stringResource(R.string.open_member_details), role = Role.Button,
@@ -318,14 +328,13 @@ private fun TreeMemberRow(
                     contentDescription = heading
                     stateDescription = qualityDescription
                 },
-                contentPadding = PaddingValues(horizontal = 3.dp),
+                contentPadding = PaddingValues(horizontal = qualityPadding),
             ) {
                 Column(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
-                    val style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-                    Text(ping, Modifier.fillMaxWidth(), style = style, maxLines = 1,
+                    Text(ping, Modifier.fillMaxWidth(), style = qualityStyle, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
                     if (loss != null) {
-                        Text(loss, Modifier.fillMaxWidth(), style = style, maxLines = 1,
+                        Text(loss, Modifier.fillMaxWidth(), style = qualityStyle, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
                     }
                 }

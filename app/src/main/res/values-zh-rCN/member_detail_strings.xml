@@ -18,7 +18,7 @@
     <string name="member_quality_out_loss">出站丢包率</string>
     <string name="member_quality_receive">接收速率</string>
     <string name="member_quality_send">发送速率</string>
-    <string name="member_quality_milliseconds">%1$s 毫秒</string>
+    <string name="member_quality_milliseconds">%1$s ms</string>
     <string name="member_quality_bytes_per_second">%1$s B/s</string>
     <string name="member_quality_field">%1$s · %2$s</string>
     <string name="member_quality_summary_loss">%1$s · 丢包率 %2$s</string>

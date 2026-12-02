@@ -11,9 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
+import java.util.Locale
 import kotlinx.coroutines.delay
 import uniffi.opents_core.ConnectionQuality
 import uniffi.opents_core.RoomMember
@@ -44,8 +46,15 @@ internal fun rememberMemberQuality(
 @Composable
 internal fun memberPing(quality: ConnectionQuality?) =
     quality?.pingMs?.takeIf { it.isFinite() }?.let {
-        stringResource(R.string.member_quality_milliseconds, decimal(it, 0))
+        memberPingLabel(it)
     } ?: "—"
+
+@Composable
+internal fun memberPingLabel(milliseconds: Double): String {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    return stringResource(R.string.member_quality_milliseconds, number.format(milliseconds))
+}
 
 internal fun memberSummaryLoss(quality: ConnectionQuality?): String? =
     listOfNotNull(quality?.incomingLoss, quality?.outgoingLoss)
