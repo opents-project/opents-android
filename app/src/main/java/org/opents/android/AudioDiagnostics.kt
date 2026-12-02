@@ -37,6 +37,7 @@ fun AudioDiagnostics(model: ConnectionModel, close: () -> Unit) {
         if (data != null) {
             add(stringResource(R.string.audio_received, data.rxPackets.toLong()))
             add(stringResource(R.string.audio_sent, data.txSent.toLong()))
+            add(stringResource(R.string.audio_capture_queue, data.txEnqueued.toLong(), data.txFull.toLong()))
             add(stringResource(R.string.audio_concealed, data.rxConcealedFrames.toLong()))
             add(stringResource(R.string.audio_recovered, data.rxRecoveredFrames.toLong()))
         }

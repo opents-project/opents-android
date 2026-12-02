@@ -175,6 +175,7 @@
     <string name="voice_diagnostics">语音诊断</string>
     <string name="audio_received">接收数据包 %1$d</string>
     <string name="audio_sent">发送数据包 %1$d</string>
+    <string name="audio_capture_queue">采集帧已入队／队满丢弃：%1$d／%2$d</string>
     <string name="audio_concealed">补偿帧 %1$d</string>
     <string name="audio_recovered">恢复帧 %1$d</string>
     <string name="audio_ping">延迟 %1$d ms</string>

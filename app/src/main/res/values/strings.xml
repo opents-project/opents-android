@@ -175,6 +175,7 @@
     <string name="voice_diagnostics">Voice diagnostics</string>
     <string name="audio_received">Received packets %1$d</string>
     <string name="audio_sent">Sent packets %1$d</string>
+    <string name="audio_capture_queue">Capture frames queued / dropped with queue full: %1$d / %2$d</string>
     <string name="audio_concealed">Concealed frames %1$d</string>
     <string name="audio_recovered">Recovered frames %1$d</string>
     <string name="audio_ping">Ping %1$d ms</string>
