@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,21 +97,19 @@ internal fun BookmarkManagement(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     root.forEachIndexed { index, row ->
-                        val order = buildList {
-                            if (index > 0) add(BookmarkAction(R.string.bookmark_move_up) {
-                                model.updateBookmarks { it.moveRoot(row.key, -1) }
-                            })
-                            if (index < root.lastIndex) add(BookmarkAction(R.string.bookmark_move_down) {
-                                model.updateBookmarks { it.moveRoot(row.key, 1) }
-                            })
+                        val reorderRoot: (Int) -> Unit = { step ->
+                            model.updateBookmarks { it.moveRoot(row.key, step) }
                         }
                         when (row) {
                             is BookmarkRow.Server -> item(row.key) {
-                                ManagedBookmark(row.bookmark, Modifier.animateItem(), false, openBookmark, order,
+                                ManagedBookmark(row.bookmark, Modifier.animateItem(), false, openBookmark,
                                     highlighted = row.key == source,
                                     duplicate = { model.duplicateBookmark(row.bookmark.id) },
                                     move = if (library.folders.isNotEmpty()) ({ moving = row.bookmark }) else null,
-                                    handle = { BookmarkDragHandle(row.key, reorder) },
+                                    handle = {
+                                        val actions = bookmarkOrderActions(index, root.lastIndex, reorder, reorderRoot)
+                                        BookmarkDragHandle(row.key, reorder, actions)
+                                    },
                                 ) { removing = row }
                             }
                             is BookmarkRow.Folder -> {
@@ -119,12 +118,13 @@ internal fun BookmarkManagement(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             BookmarkOptions(
                                                 R.string.bookmark_group_options,
-                                                order + listOf(
+                                                listOf(
                                                     BookmarkAction(R.string.bookmark_rename_group) { folderEditor(row.name) },
                                                     BookmarkAction(R.string.remove) { removing = row },
                                                 ),
                                             )
-                                            BookmarkDragHandle(row.key, reorder)
+                                            val actions = bookmarkOrderActions(index, root.lastIndex, reorder, reorderRoot)
+                                            BookmarkDragHandle(row.key, reorder, actions)
                                         }
                                     }
                                 }
@@ -138,19 +138,16 @@ internal fun BookmarkManagement(
                                 members.forEachIndexed { memberIndex, member ->
                                     val memberRow = BookmarkRow.Server(member)
                                     item(memberRow.key) {
-                                        val memberOrder = buildList {
-                                            if (memberIndex > 0) add(BookmarkAction(R.string.bookmark_move_up) {
-                                                model.updateBookmarks { it.moveMember(row.name, member.id, -1) }
-                                            })
-                                            if (memberIndex < members.lastIndex) add(BookmarkAction(R.string.bookmark_move_down) {
-                                                model.updateBookmarks { it.moveMember(row.name, member.id, 1) }
-                                            })
-                                        }
-                                        ManagedBookmark(member, Modifier.animateItem(), true, openBookmark, memberOrder,
+                                        ManagedBookmark(member, Modifier.animateItem(), true, openBookmark,
                                             highlighted = memberRow.key == source,
                                             duplicate = { model.duplicateBookmark(member.id) },
                                             move = { moving = member },
-                                            handle = { BookmarkDragHandle(memberRow.key, reorder) },
+                                            handle = {
+                                                val actions = bookmarkOrderActions(memberIndex, members.lastIndex, reorder) { step ->
+                                                    model.updateBookmarks { it.moveMember(row.name, member.id, step) }
+                                                }
+                                                BookmarkDragHandle(memberRow.key, reorder, actions)
+                                            },
                                         ) { removing = memberRow }
                                     }
                                 }
@@ -290,7 +287,6 @@ private fun ManagedBookmark(
     modifier: Modifier,
     nested: Boolean,
     edit: (Bookmark) -> Unit,
-    order: List<BookmarkAction>,
     highlighted: Boolean,
     duplicate: () -> Unit,
     move: (() -> Unit)?,
@@ -310,7 +306,7 @@ private fun ManagedBookmark(
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BookmarkOptions(R.string.home_bookmark_options, order + buildList {
+                BookmarkOptions(R.string.home_bookmark_options, buildList {
                     add(BookmarkAction(R.string.edit_bookmark, open))
                     add(BookmarkAction(R.string.bookmark_copy, duplicate))
                     if (move != null) add(BookmarkAction(R.string.bookmark_move_to_group, move))
@@ -320,6 +316,28 @@ private fun ManagedBookmark(
             }
         },
     )
+}
+
+@Composable
+private fun bookmarkOrderActions(
+    index: Int,
+    lastIndex: Int,
+    reorder: BookmarkReorderState,
+    move: (Int) -> Unit,
+): List<CustomAccessibilityAction> {
+    val up = stringResource(R.string.bookmark_move_up)
+    val down = stringResource(R.string.bookmark_move_down)
+    if (reorder.source != null) return emptyList()
+    fun action(label: String, step: Int) = CustomAccessibilityAction(label) {
+        if (reorder.source != null) false else {
+            move(step)
+            true
+        }
+    }
+    return buildList {
+        if (index > 0) add(action(up, -1))
+        if (index < lastIndex) add(action(down, 1))
+    }
 }
 
 @Composable

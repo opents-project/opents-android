@@ -27,6 +27,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal class BookmarkReorderState {
@@ -46,10 +49,16 @@ internal class BookmarkReorderState {
 internal fun rememberBookmarkReorderState(): BookmarkReorderState = remember { BookmarkReorderState() }
 
 @Composable
-internal fun BookmarkDragHandle(key: String, state: BookmarkReorderState) {
+internal fun BookmarkDragHandle(
+    key: String,
+    state: BookmarkReorderState,
+    orderActions: List<CustomAccessibilityAction>,
+) {
     DisposableEffect(key, state) { onDispose { state.handles.remove(key) } }
     Box(Modifier.size(48.dp).onGloballyPositioned { coordinates ->
         state.handles[key] = coordinates.boundsInWindow()
+    }.semantics(mergeDescendants = true) {
+        if (orderActions.isNotEmpty()) customActions = orderActions
     }, contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_bookmark_reorder), stringResource(R.string.bookmark_drag_to_reorder))
     }
