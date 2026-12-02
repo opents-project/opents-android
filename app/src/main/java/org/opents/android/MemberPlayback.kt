@@ -94,11 +94,15 @@ internal fun MemberPlayback(
     val priorityPermissionKeys = arrayOf(
         model, generation, targetChannel, connection?.identityUid, member.clientId, member.databaseId, uid,
         actor?.clientId, actor?.serverGroups, actor?.channelGroup, actor?.inheritedChannelGroupFrom,
+        member.serverGroups, member.channelGroup, member.inheritedChannelGroupFrom,
     )
     var canChangePriority by remember(*priorityPermissionKeys) { mutableStateOf(false) }
     LaunchedEffect(*priorityPermissionKeys) {
-        if (generation != null && targetChannel != null && actor != null) {
+        if (generation == null || targetChannel == null || actor == null) return@LaunchedEffect
+        while (true) {
+            canChangePriority = false
             canChangePriority = model.canChangePrioritySpeaker(member, targetChannel, generation)
+            delay(30_000)
         }
     }
     ServerDetails(inline, stringResource(R.string.member_details_pane, member.name), onClose) {
