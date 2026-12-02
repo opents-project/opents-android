@@ -246,7 +246,7 @@ private fun LazyListScope.bookmarkRows(
             is BookmarkRow.Server -> item(row.key) { ConnectBookmark(row.bookmark, connect) }
             is BookmarkRow.Folder -> {
                 item(row.key) { BookmarkGroupHeader(row.name) }
-                items(library.members(row.name), key = { it.id }) { ConnectBookmark(it, connect, nested = true) }
+                items(library.members(row.name), key = { it.id }) { ConnectBookmark(it, connect) }
             }
         }
     }
@@ -254,11 +254,11 @@ private fun LazyListScope.bookmarkRows(
 
 @Composable
 private fun ConnectBookmark(
-    bookmark: Bookmark, connect: (Bookmark) -> Unit, nested: Boolean = false,
+    bookmark: Bookmark, connect: (Bookmark) -> Unit,
 ) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clip(MaterialTheme.shapes.large).clickable {
+        modifier = Modifier.clip(MaterialTheme.shapes.large).clickable {
             connect(bookmark)
         },
         headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },

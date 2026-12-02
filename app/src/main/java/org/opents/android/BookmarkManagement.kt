@@ -101,7 +101,7 @@ internal fun BookmarkManagement(
                         }
                         when (row) {
                             is BookmarkRow.Server -> item(row.key) {
-                                ManagedBookmark(row.bookmark, Modifier.animateItem(), false, openBookmark,
+                                ManagedBookmark(row.bookmark, Modifier.animateItem(), openBookmark,
                                     highlighted = row.key == source,
                                     duplicate = { model.duplicateBookmark(row.bookmark.id) },
                                     handle = {
@@ -136,7 +136,7 @@ internal fun BookmarkManagement(
                                 members.forEachIndexed { memberIndex, member ->
                                     val memberRow = BookmarkRow.Server(member)
                                     item(memberRow.key) {
-                                        ManagedBookmark(member, Modifier.animateItem(), true, openBookmark,
+                                        ManagedBookmark(member, Modifier.animateItem(), openBookmark,
                                             highlighted = memberRow.key == source,
                                             duplicate = { model.duplicateBookmark(member.id) },
                                             handle = {
@@ -253,7 +253,6 @@ internal fun EmptyBookmarkGroup(modifier: Modifier = Modifier) {
 private fun ManagedBookmark(
     bookmark: Bookmark,
     modifier: Modifier,
-    nested: Boolean,
     edit: (Bookmark) -> Unit,
     highlighted: Boolean,
     duplicate: () -> Unit,
@@ -266,11 +265,7 @@ private fun ManagedBookmark(
         colors = bookmarkRowColors(highlighted),
         headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = {
-            androidx.compose.foundation.layout.Box(Modifier.padding(start = if (nested) 20.dp else 0.dp)) {
-                HomeIcon(R.drawable.ic_home_server)
-            }
-        },
+        leadingContent = { HomeIcon(R.drawable.ic_home_server) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BookmarkOptions(R.string.home_bookmark_options, buildList {

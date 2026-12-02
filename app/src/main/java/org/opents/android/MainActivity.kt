@@ -751,11 +751,11 @@ private fun NewConnectionChoices(
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 320.dp)) {
                 for (entry in rows) when (entry) {
                     is BookmarkRow.Server -> {
-                        item(entry.key) { NewConnectionBookmark(entry.bookmark, false, choose) }
+                        item(entry.key) { NewConnectionBookmark(entry.bookmark, choose) }
                     }
                     is BookmarkRow.Folder -> {
                         item(entry.key) { BookmarkGroupHeader(entry.name) }
-                        items(choices.members(entry.name), key = { it.id }) { NewConnectionBookmark(it, true, choose) }
+                        items(choices.members(entry.name), key = { it.id }) { NewConnectionBookmark(it, choose) }
                     }
                 }
             }
@@ -772,9 +772,9 @@ private fun NewConnectionChoices(
 }
 
 @Composable
-private fun NewConnectionBookmark(bookmark: Bookmark, nested: Boolean, choose: (Bookmark) -> Unit) {
+private fun NewConnectionBookmark(bookmark: Bookmark, choose: (Bookmark) -> Unit) {
     ListItem(
-        modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clickable { choose(bookmark) },
+        modifier = Modifier.clickable { choose(bookmark) },
         headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             val address = bookmark.login.address.substringBefore('?').substringBefore('#').substringAfterLast('@')
