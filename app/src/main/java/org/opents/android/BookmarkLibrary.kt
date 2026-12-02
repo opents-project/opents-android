@@ -27,6 +27,12 @@ internal data class BookmarkLibrary(
 
     fun members(folder: String) = bookmarks.filter { it.folder == folder }
 
+    fun connectionChoices(): BookmarkLibrary {
+        val connectable = bookmarks.filter { it.login.address.isNotBlank() }
+        val occupiedGroups = connectable.mapTo(hashSetOf()) { it.folder }
+        return copy(bookmarks = connectable, folders = folders.filter { it in occupiedGroups })
+    }
+
     fun save(bookmark: Bookmark, existingId: String?): BookmarkLibrary {
         if (existingId != null && bookmarks.none { it.id == existingId }) return this
         val updated = if (existingId == null) bookmarks + bookmark else {

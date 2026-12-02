@@ -39,7 +39,6 @@ internal fun ConnectionLanding(
     manageBookmarks: () -> Unit,
     testMicrophone: () -> Unit,
     tools: List<Pair<Int, () -> Unit>>,
-    edit: (Bookmark) -> Unit,
     connectBookmark: (Bookmark) -> Unit,
     form: @Composable ColumnScope.() -> Unit,
 ) {
@@ -48,7 +47,8 @@ internal fun ConnectionLanding(
     BackHandler(enabled = editing) { model.showConnectionForm = false }
     Box(Modifier.fillMaxSize()) {
         val wide = split != null
-        val hasBookmarks = model.bookmarkLibrary.root.isNotEmpty()
+        val choices = model.bookmarkLibrary.connectionChoices()
+        val hasBookmarks = choices.root.isNotEmpty()
         val colors = MaterialTheme.colorScheme
         Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
             TopAppBar(
@@ -85,7 +85,7 @@ internal fun ConnectionLanding(
                 if (multipleConnections && failure != null) {
                     ConnectionFailureContent(model, failure, editFailedConnection)
                 } else HomeList(testMicrophone = testMicrophone) {
-                    if (hasBookmarks) bookmarkRows(model, edit, connectBookmark) else item { EmptyConnections(newConnection) }
+                    if (hasBookmarks) bookmarkRows(choices, connectBookmark) else item { EmptyConnections(newConnection) }
                 }
             } else {
                 Row(Modifier.fillMaxSize()) {
@@ -102,7 +102,7 @@ internal fun ConnectionLanding(
                                     color = colors.onSurfaceVariant,
                                 )
                             }
-                            if (hasBookmarks) bookmarkRows(model, edit, connectBookmark)
+                            if (hasBookmarks) bookmarkRows(choices, connectBookmark)
                         }
                     }
                     ConnectionSplitHandle(split)
@@ -237,18 +237,16 @@ private fun EmptyConnections(newConnection: () -> Unit) {
 }
 
 private fun LazyListScope.bookmarkRows(
-    model: ConnectionModel, edit: (Bookmark) -> Unit, connect: (Bookmark) -> Unit,
+    library: BookmarkLibrary, connect: (Bookmark) -> Unit,
 ) {
     item { Text(stringResource(R.string.bookmarks), Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
         style = MaterialTheme.typography.titleMedium) }
-    model.bookmarkLibrary.root.forEach { row ->
+    library.root.forEach { row ->
         when (row) {
-            is BookmarkRow.Server -> item(row.key) { ConnectBookmark(row.bookmark, edit, connect) }
+            is BookmarkRow.Server -> item(row.key) { ConnectBookmark(row.bookmark, connect) }
             is BookmarkRow.Folder -> {
                 item(row.key) { BookmarkGroupHeader(row.name) }
-                val members = model.bookmarkLibrary.members(row.name)
-                if (members.isEmpty()) item("empty:${row.name}") { EmptyBookmarkGroup() }
-                items(members, key = { it.id }) { ConnectBookmark(it, edit, connect, nested = true) }
+                items(library.members(row.name), key = { it.id }) { ConnectBookmark(it, connect, nested = true) }
             }
         }
     }
@@ -256,12 +254,12 @@ private fun LazyListScope.bookmarkRows(
 
 @Composable
 private fun ConnectBookmark(
-    bookmark: Bookmark, edit: (Bookmark) -> Unit, connect: (Bookmark) -> Unit, nested: Boolean = false,
+    bookmark: Bookmark, connect: (Bookmark) -> Unit, nested: Boolean = false,
 ) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         modifier = Modifier.padding(start = if (nested) 20.dp else 0.dp).clip(MaterialTheme.shapes.large).clickable {
-            if (bookmark.login.address.isBlank()) edit(bookmark) else connect(bookmark)
+            connect(bookmark)
         },
         headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },

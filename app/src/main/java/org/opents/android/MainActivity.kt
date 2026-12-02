@@ -535,7 +535,6 @@ private fun Connections(
             R.string.channel_sounds to { showSounds = true }, R.string.notifications to { showNotifications = true },
             R.string.updates to updates,
         ),
-        edit = editBookmark,
         connectBookmark = connectBookmark,
     ) {
         ConnectionLoginFields(model, login, advanced, { advanced = !advanced },
@@ -738,19 +737,19 @@ private fun NewConnectionChoices(
     continueManually: () -> Unit,
     close: () -> Unit,
 ) {
+    val choices = library.connectionChoices()
+    val rows = choices.root
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.new_connection), style = MaterialTheme.typography.headlineSmall)
-        if (library.folders.isNotEmpty() || library.bookmarks.any { it.login.address.isNotBlank() }) {
+        if (rows.isNotEmpty()) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 320.dp)) {
-                for (entry in library.root) when (entry) {
-                    is BookmarkRow.Server -> if (entry.bookmark.login.address.isNotBlank()) {
+                for (entry in rows) when (entry) {
+                    is BookmarkRow.Server -> {
                         item(entry.key) { NewConnectionBookmark(entry.bookmark, false, choose) }
                     }
                     is BookmarkRow.Folder -> {
-                        val members = library.members(entry.name).filter { it.login.address.isNotBlank() }
                         item(entry.key) { BookmarkGroupHeader(entry.name) }
-                        if (members.isEmpty()) item("empty:${entry.name}") { EmptyBookmarkGroup() }
-                        items(members, key = { it.id }) { NewConnectionBookmark(it, true, choose) }
+                        items(choices.members(entry.name), key = { it.id }) { NewConnectionBookmark(it, true, choose) }
                     }
                 }
             }

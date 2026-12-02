@@ -91,6 +91,24 @@ class BookmarkLibraryTest {
     }
 
     @Test
+    fun connectionChoicesKeepOrderedSelectableEntriesWithoutChangingManagementData() {
+        val rootDraft = first.copy(login = Login(address = " "), id = "root-draft")
+        val groupDraft = rootDraft.copy(folder = "Drafts", id = "group-draft")
+        val incompleteMember = rootDraft.copy(folder = "Testing", id = "incomplete-member")
+        val member = second.copy(folder = "Testing")
+        val management = BookmarkLibrary(listOf(first, rootDraft, groupDraft, incompleteMember, member),
+            listOf("Empty", "Drafts", "Testing"),
+            listOf("folder:Empty", "folder:Testing", "server:first", "folder:Drafts", "server:root-draft"))
+
+        val choices = management.connectionChoices()
+        assertEquals(listOf(BookmarkRow.Folder("Testing"), BookmarkRow.Server(first)), choices.root)
+        assertEquals(listOf(member), choices.members("Testing"))
+        assertEquals(listOf(incompleteMember, member), management.members("Testing"))
+        assertEquals(listOf("Empty", "Drafts", "Testing"), management.folders)
+        assertTrue(BookmarkLibrary(listOf(groupDraft), listOf("Empty", "Drafts")).connectionChoices().root.isEmpty())
+    }
+
+    @Test
     fun emptyGroupRetainsItsLegacyRootPositionAfterRemovingItsLastBookmark() {
         val member = second.copy(folder = "Testing")
         val initial = BookmarkLibrary(listOf(first, member), listOf("Testing"),
