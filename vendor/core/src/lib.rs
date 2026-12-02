@@ -198,6 +198,7 @@ pub struct Session {
     nickname_requests: mpsc::Sender<NicknameRequest>,
     talk_power_requests: mpsc::Sender<talk_power::Request>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
+    finished: watch::Receiver<bool>,
 }
 
 #[derive(Default, uniffi::Record)]
@@ -267,6 +268,7 @@ impl Session {
         let (file_requests, file_rx) = mpsc::channel(4);
         let (joins, requests) = mpsc::channel(1);
         let (stop, closed) = oneshot::channel();
+        let (finish, finished) = watch::channel(false);
         std::thread::spawn(move || {
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -304,6 +306,7 @@ impl Session {
                     ..Default::default()
                 };
             }
+            finish.send_replace(true);
         });
         Arc::new(Self {
             state,
@@ -322,6 +325,7 @@ impl Session {
             nickname_requests,
             talk_power_requests,
             stop: Mutex::new(Some(stop)),
+            finished,
         })
     }
 
@@ -500,6 +504,11 @@ impl Session {
         if let Some(sender) = self.stop.lock().unwrap().take() {
             let _ = sender.send(());
         }
+    }
+
+    /// Wait for the connection worker, including its best-effort protocol disconnect.
+    pub async fn await_disconnect(&self) {
+        let _ = self.finished.clone().wait_for(|finished| *finished).await;
     }
 }
 
@@ -1479,6 +1488,28 @@ mod reconnect_tests {
         assert!(stop_or_timeout(&mut closed, deadline.as_mut(), false)
             .await
             .is_ok());
+    }
+
+    #[tokio::test]
+    async fn concurrent_disconnect_waiters_finish_when_connection_workers_exit() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap().to_string();
+        let first = Session::new(address.clone(), "First".into(), generate_identity(), None);
+        let second = Session::new(address, "Second".into(), generate_identity(), None);
+        first.disconnect();
+        second.disconnect();
+        first.disconnect();
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(
+                first.await_disconnect(),
+                second.await_disconnect(),
+                first.await_disconnect(),
+            );
+            second.await_disconnect().await;
+        })
+        .await
+        .expect("both cancelled connection workers must finish");
     }
 
     #[test]

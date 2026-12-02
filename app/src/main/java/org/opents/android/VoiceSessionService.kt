@@ -9,16 +9,39 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class VoiceSessionService : Service() {
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var taskRemoval: Job? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        stopSelf()
+        if (taskRemoval?.isActive == true) return
+        val requests = (application as OpenTsApplication).sessionDisconnects.disconnectAll()
+        taskRemoval = cleanupScope.launch {
+            withTimeoutOrNull(3_000) { requests.joinAll() }
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        cleanupScope.cancel()
+        super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        taskRemoval?.cancel()
+
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.voice_session), NotificationManager.IMPORTANCE_LOW),

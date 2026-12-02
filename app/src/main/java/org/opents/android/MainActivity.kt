@@ -141,7 +141,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     val model = selected.model
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val updates: UpdateModel = viewModel()
-    val app = LocalContext.current.applicationContext
+    val app = LocalContext.current.applicationContext as OpenTsApplication
     LaunchedEffect(hub, app) {
         val service = Intent(app, VoiceSessionService::class.java)
         snapshotFlow { hub.tabs.any { it.model.active } }.collect { connected ->
@@ -152,7 +152,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                     android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
                 }
             } else {
-                app.stopService(service)
+                app.stopVoiceServiceWhenIdle()
             }
         }
     }

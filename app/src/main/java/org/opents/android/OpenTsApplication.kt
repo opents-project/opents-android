@@ -2,9 +2,26 @@ package org.opents.android
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class OpenTsApplication : Application() {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val sessionDisconnects = SessionDisconnects(applicationScope)
+
+    internal fun stopVoiceServiceWhenIdle() {
+        applicationScope.launch {
+            sessionDisconnects.awaitIdle()
+            if (sessionDisconnects.isIdle) {
+                stopService(Intent(this@OpenTsApplication, VoiceSessionService::class.java))
+            }
+        }
+    }
+
     internal val audioDevice by lazy { AndroidAudioDevice(getSystemService(AudioManager::class.java)) }
 
     internal val awayPreferences by lazy {

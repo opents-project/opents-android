@@ -1,7 +1,6 @@
 package org.opents.android
 
 import android.app.Application
-import android.content.Intent
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -166,7 +165,6 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         dismissConnectionDraft()
         tabs.forEach { it.store.clear() }
-        val app = getApplication<Application>()
-        app.stopService(Intent(app, VoiceSessionService::class.java))
+        getApplication<OpenTsApplication>().stopVoiceServiceWhenIdle()
     }
 }

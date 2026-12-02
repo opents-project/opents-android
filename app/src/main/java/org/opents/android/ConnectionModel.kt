@@ -47,6 +47,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private val store by lazy { ConnectionStore.shared(application) }
     internal val clientDiagnostics by lazy { (application as OpenTsApplication).clientDiagnostics }
     private val audioDevice = (application as OpenTsApplication).audioDevice
+    private val sessionDisconnects = (application as OpenTsApplication).sessionDisconnects
     private val capturePreferences = CapturePreferences(application)
     internal val awayPreferences by lazy { (application as OpenTsApplication).awayPreferences }
     private var pendingAway by mutableStateOf<AwayTarget?>(null)
@@ -821,6 +822,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     resolved, connection.nickname.trim(), identity, BuildConfig.VERSION_NAME,
                     LoginOptions(connection.password, connection.channel, connection.channelPassword), blockedUids.toList(),
                 )
+                sessionDisconnects.track(connected)
                 session = connected
                 connectionChatIdentity = storedIdentityUid(identity)
                 connected.setIncomingWhispersBlocked(whispersBlocked)
@@ -966,12 +968,15 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         updateChannelCues(null)
         captureServer = null
         releaseAudio()
-        session?.let { current ->
-            receiveChat(current.takeChat())
-            current.disconnect()
-            current.close()
-        }
+        val current = session
         session = null
+        current?.let {
+            try {
+                receiveChat(current.takeChat())
+            } finally {
+                sessionDisconnects.release(current)
+            }
+        }
         chatAccount = null
         connectionChatIdentity = null
         readingChat = null
