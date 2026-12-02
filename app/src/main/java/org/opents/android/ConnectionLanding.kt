@@ -53,7 +53,7 @@ internal fun ConnectionLanding(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surfaceContainerLow),
                 title = { Text(stringResource(R.string.home_connections)) },
                 actions = {
-                    if (!wide && hasBookmarks) IconButton(onClick = newConnection) {
+                    if (wide || hasBookmarks) IconButton(onClick = newConnection) {
                         HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                     }
                     Box {
@@ -87,19 +87,6 @@ internal fun ConnectionLanding(
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.width(split.sidebarWidth)) {
                         tabs()
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.home_connections),
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            IconButton(onClick = newConnection) {
-                                HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
-                            }
-                        }
                         HomeList {
                             if (!hasBookmarks) item {
                                 Text(
