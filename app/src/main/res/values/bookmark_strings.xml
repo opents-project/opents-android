@@ -1,6 +1,7 @@
 <resources>
     <string name="manage_bookmarks">Manage bookmarks</string>
     <string name="bookmarks_back">Back to connections</string>
+    <string name="bookmark_new_bookmark">New bookmark</string>
     <string name="bookmark_new_group">New group</string>
     <string name="bookmark_group_options">Group options</string>
     <string name="bookmark_rename_group">Rename group</string>

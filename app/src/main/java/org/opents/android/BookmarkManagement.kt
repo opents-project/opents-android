@@ -77,17 +77,19 @@ internal fun BookmarkManagement(
                             HomeIcon(R.drawable.ic_mail_back, stringResource(R.string.bookmarks_back))
                         }
                     },
+                    actions = {
+                        BookmarkCreateAction(R.drawable.ic_home_add, R.string.bookmark_new_bookmark, onClick = add ?: {
+                            isNew = true
+                            editor = Bookmark("", model.newLogin())
+                        })
+                        BookmarkCreateAction(R.drawable.ic_bookmark_folder_add, R.string.bookmark_new_group) {
+                            folderEditor(null)
+                        }
+                    },
                 )
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = add ?: {
-                        isNew = true
-                        editor = Bookmark("", model.newLogin())
-                    }) { Text(stringResource(R.string.save_new_bookmark)) }
-                    TextButton(onClick = { folderEditor(null) }) { Text(stringResource(R.string.bookmark_new_group)) }
-                }
                 model.error?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
                 LazyColumn(state = listState, modifier = dragGesture,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
@@ -221,6 +223,19 @@ internal fun BookmarkManagement(
                 },
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookmarkCreateAction(icon: Int, @StringRes title: Int, onClick: () -> Unit) {
+    val label = stringResource(title)
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick) { HomeIcon(icon, label) }
     }
 }
 

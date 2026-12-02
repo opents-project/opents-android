@@ -1,6 +1,7 @@
 <resources>
     <string name="manage_bookmarks">管理书签</string>
     <string name="bookmarks_back">返回连接</string>
+    <string name="bookmark_new_bookmark">新建书签</string>
     <string name="bookmark_new_group">新建分组</string>
     <string name="bookmark_group_options">分组选项</string>
     <string name="bookmark_rename_group">重命名分组</string>
