@@ -46,3 +46,21 @@ class AndroidUpdateTest(unittest.TestCase):
                 badging.assert_called_with(["/sdk/aapt2", "dump", "badging", str(apk)], text=True)
                 with self.assertRaisesRegex(ValueError, "does not match"):
                     prepare_entry("stable", 5, "other-version", apk, "/sdk/aapt2")
+
+
+    def test_semantic_release_tag_matches_version_name_and_keeps_legacy_entries(self):
+        with TemporaryDirectory() as directory:
+            apk = Path(directory) / apk_name(6)
+            apk.write_bytes(b"signed APK")
+            with patch("android_update.subprocess.check_output", return_value=(
+                "package: name='org.opents.android' versionCode='6' versionName='1.0.0'\n"
+            )):
+                candidate = prepare_entry("prerelease", 6, "1.0.0", apk, "/sdk/aapt2", "v1.0.0")
+                self.assertIn("/v1.0.0/", candidate["prerelease"]["apk"])
+                self.assertEqual(merge_entry({"stable": entry(5)}, candidate),
+                                 {"stable": entry(5), **candidate})
+                candidate["prerelease"]["apk"] = apk_url(6, "v2.0.0")
+                with self.assertRaisesRegex(ValueError, "Invalid production APK URL"):
+                    merge_entry({}, candidate)
+                with self.assertRaisesRegex(ValueError, "match versionName"):
+                    prepare_entry("prerelease", 6, "1.0.0", apk, "/sdk/aapt2", "v2.0.0")

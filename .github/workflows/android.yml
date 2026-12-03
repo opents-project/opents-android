@@ -20,6 +20,9 @@ on:
       version_name:
         description: App version as shown to users
         type: string
+      release_tag:
+        description: Optional release tag vMAJOR.MINOR.PATCH matching version_name
+        type: string
 
 permissions:
   contents: read
@@ -156,6 +159,7 @@ jobs:
           CHANNEL: ${{ inputs.update_channel }}
           VERSION_CODE: ${{ inputs.version_code }}
           VERSION_NAME: ${{ inputs.version_name }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           aapt2=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)
@@ -163,7 +167,7 @@ jobs:
           apk="update-candidate/OpenTS-Android-$VERSION_CODE.apk"
           mv opents-android.apk "$apk"
           python3 scripts/android_update.py candidate "$CHANNEL" "$VERSION_CODE" "$VERSION_NAME" "$apk" \
-            --aapt2 "$aapt2" > update-candidate/candidate.json
+            --aapt2 "$aapt2" --release-tag "$RELEASE_TAG" > update-candidate/candidate.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: inputs.update_channel != 'none'
         with:
