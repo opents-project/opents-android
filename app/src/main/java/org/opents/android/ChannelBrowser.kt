@@ -179,7 +179,7 @@ internal fun ChannelBrowser(
                                 .semantics { if (status.isNotEmpty()) stateDescription = status }
                                 .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                TreeIcon(if (active) R.drawable.ic_tree_joined else R.drawable.ic_tree_channel,
+                                TreeIcon(if (active) R.drawable.ic_voice_current_channel else R.drawable.ic_tree_channel,
                                     tint = if (active) colors.primary else colors.onSurfaceVariant)
                                 Text(room.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
