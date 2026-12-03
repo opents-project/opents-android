@@ -57,6 +57,14 @@ internal fun SettingsScreen(model: ConnectionModel, close: () -> Unit) {
                     SettingsSection(R.string.channel_sounds) { ChannelSoundSettings() }
                     HorizontalDivider()
                     SettingsSection(R.string.away_settings) { AwaySettings(model) }
+                    HorizontalDivider()
+                    SettingsSection(R.string.host_message) {
+                        Text(stringResource(R.string.restore_host_message_explanation))
+                        TextButton(enabled = model.hostMessagePreferences.hasIgnoredMessages,
+                            onClick = model.hostMessagePreferences::clear) {
+                            Text(stringResource(R.string.restore_host_message_prompts))
+                        }
+                    }
                 }
             }
         }

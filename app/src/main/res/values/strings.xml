@@ -279,4 +279,10 @@
     <string name="whisper_history">Whisper history</string>
     <string name="server_management">Server management</string>
     <string name="connected_menu_back">Back</string>
+    <string name="host_message">Host Message</string>
+    <string name="confirm_host_message">OK</string>
+    <string name="ignore_host_message">Do not show this message again</string>
+    <string name="restore_host_message_prompts">Restore Host Message Prompts</string>
+    <string name="host_message_disconnected">The server ended the connection with a host message.</string>
+    <string name="restore_host_message_explanation">Show previously ignored host messages the next time you connect.</string>
 </resources>

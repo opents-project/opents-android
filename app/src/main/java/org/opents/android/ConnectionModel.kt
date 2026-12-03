@@ -107,6 +107,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     val bookmarks: List<Bookmark> get() = bookmarkLibrary.bookmarks
     var active by mutableStateOf(false)
         private set
+    internal val hostMessagePreferences = HostMessagePreferences.shared(application)
+    internal var hostMessagePrompt by mutableStateOf<HostMessagePrompt?>(null)
+        private set
     var snapshot by mutableStateOf<Snapshot?>(null)
         private set
     val chatThreads: Map<String, ChatHistoryThread>
@@ -769,6 +772,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     internal var connectionFailureCode by mutableStateOf<String?>(null)
         private set
+    internal var connectionFailureMessage by mutableStateOf<String?>(null)
+        private set
 
     private class ConnectionAttempt(val login: Login, val privilegeKey: String)
 
@@ -780,6 +785,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (active) return
         connectionFailure = null
         connectionFailureCode = null
+        connectionFailureMessage = null
         attemptedConnection = null
         privilegeKey = ""
         privilegeKeyServer = null
@@ -879,6 +885,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         attemptedConnection = request
         connectionFailure = null
         connectionFailureCode = null
+        connectionFailureMessage = null
         val attempt = ++connectionAttempt
         val diagnostic = clientDiagnostics.begin()
         connectionDiagnostic = diagnostic
@@ -946,14 +953,28 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     if (!state.reconnecting && state.currentChannel != null) lastReady = state
+                    if (state.reconnecting || hostMessagePrompt?.generation?.let { it != state.audioGeneration } == true) {
+                        hostMessagePrompt = null
+                    }
+                    val hostMessageServer = state.serverKey
+                    if (!state.reconnecting && state.currentChannel != null && hostMessageServer != null) {
+                        connected.takeHostMessage(state.audioGeneration)?.let { message ->
+                            val prompt = HostMessagePrompt(state.server, hostMessageServer, message, state.audioGeneration)
+                            if (prompt !in hostMessagePreferences) hostMessagePrompt = prompt
+                        }
+                    }
                     val coreError = state.error
                     if (coreError != null && !state.reconnecting) {
                         diagnostic.fail()
-                        if (established) error = coreError
+                        val failure = ConnectionFailure.fromCore(coreError, connection.nickname)
+                        if (failure == ConnectionFailure.HOST_MESSAGE) {
+                            connectionFailure = failure
+                            connectionFailureMessage = coreError.substringAfter('\n', "").takeIf { it.isNotBlank() }
+                        } else if (established) error = coreError
                         else {
-                            connectionFailure = ConnectionFailure.fromCore(coreError, connection.nickname)
+                            connectionFailure = failure
                             connectionFailureCode = coreError.removePrefix("Server refused connection: ").takeIf {
-                                connectionFailure == ConnectionFailure.SERVER_REFUSED && it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,80}"))
+                                failure == ConnectionFailure.SERVER_REFUSED && it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,80}"))
                             }
                         }
                         break
@@ -1042,6 +1063,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    internal fun acknowledgeHostMessage(prompt: HostMessagePrompt, ignore: Boolean) {
+        val current = snapshot ?: return
+        if (hostMessagePrompt != prompt || current.reconnecting || current.audioGeneration != prompt.generation ||
+            current.serverKey != prompt.serverKey) return
+        if (ignore) hostMessagePreferences.ignore(prompt)
+        hostMessagePrompt = null
+    }
+
     fun dismissPoke() { poke = null }
 
     fun disconnect() {
@@ -1075,6 +1104,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         sends.clear()
         recordingPending = false
         snapshot = null
+        hostMessagePrompt = null
         poke = null
         sharingMicrophone = false
         active = false

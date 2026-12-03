@@ -279,4 +279,10 @@
     <string name="whisper_history">密语历史</string>
     <string name="server_management">服务器管理</string>
     <string name="connected_menu_back">返回</string>
+    <string name="host_message">主机消息</string>
+    <string name="confirm_host_message">确定</string>
+    <string name="ignore_host_message">不再显示此消息</string>
+    <string name="restore_host_message_prompts">恢复主机消息提示</string>
+    <string name="host_message_disconnected">服务器通过主机消息结束了连接。</string>
+    <string name="restore_host_message_explanation">下次连接时，重新显示此前忽略的主机消息。</string>
 </resources>

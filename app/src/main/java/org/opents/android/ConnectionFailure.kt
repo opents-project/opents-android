@@ -1,10 +1,13 @@
 package org.opents.android
 
+internal const val HOST_MESSAGE_DISCONNECT = "The server ended the connection with a host message."
+
 internal enum class ConnectionFailure(val title: Int, val advice: Int) {
     INVALID_INVITE(R.string.invalid_invite, R.string.connection_check_address),
     INVALID_ADDRESS(R.string.connection_invalid_address, R.string.connection_check_address),
     NICKNAME_NOT_FOUND(R.string.server_nickname_not_found, R.string.connection_check_address),
     UNRESOLVED(R.string.connection_unresolved, R.string.connection_check_address),
+    HOST_MESSAGE(R.string.host_message, R.string.host_message_disconnected),
     SERVER_REFUSED(R.string.connection_refused, R.string.connection_contact_admin),
     TIMEOUT(R.string.connection_timeout, R.string.connection_check_network),
     SERVER_PASSWORD(R.string.connection_server_password, R.string.connection_edit_server_password),
@@ -23,6 +26,7 @@ internal enum class ConnectionFailure(val title: Int, val advice: Int) {
         fun fromCore(error: String, nickname: String = ""): ConnectionFailure {
             val code = error.lowercase().filter(Char::isLetter)
             return when {
+                error == HOST_MESSAGE_DISCONNECT || error.startsWith("$HOST_MESSAGE_DISCONNECT\n") -> HOST_MESSAGE
                 error.startsWith("Failed to resolve address: Invalid IP") ||
                     error.startsWith("Failed to resolve address: Failed to parse port:") -> INVALID_ADDRESS
                 error.startsWith("Failed to connect to server at ") && error.endsWith(": []") -> UNRESOLVED

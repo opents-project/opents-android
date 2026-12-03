@@ -22,6 +22,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -168,6 +169,34 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
+    model.hostMessagePrompt?.takeUnless { it in model.hostMessagePreferences }?.let { prompt ->
+        var ignore by remember(prompt.id) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.host_message)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(prompt.server, style = MaterialTheme.typography.labelLarge)
+                    Text(prompt.message, Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(
+                            value = ignore, role = Role.Checkbox, onValueChange = { ignore = it },
+                        ).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Checkbox(checked = ignore, onCheckedChange = null)
+                        Text(stringResource(R.string.ignore_host_message))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { model.acknowledgeHostMessage(prompt, ignore) }) {
+                    Text(stringResource(R.string.confirm_host_message))
+                }
+            },
+        )
+    }
     val awayTarget = model.awayTarget
     var awayEditor by remember(awayTarget) { mutableStateOf(false) }
     var showContacts by rememberSaveable { mutableStateOf(false) }

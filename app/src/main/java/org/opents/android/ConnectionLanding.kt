@@ -145,7 +145,7 @@ internal fun ConnectionLanding(
             AlertDialog(
                 onDismissRequest = model::cancelConnectionFailure,
                 title = { Text(stringResource(failure.title)) },
-                text = { FailureDescription(model.connectingAddress, failure, model.connectionFailureCode) },
+                text = { FailureDescription(model.connectingAddress, failure, model.connectionFailureCode, model.connectionFailureMessage) },
                 confirmButton = {
                     if (failure.canRetry) {
                         Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
@@ -170,7 +170,7 @@ internal fun ConnectionFailureContent(
     Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(failure.title), style = MaterialTheme.typography.headlineSmall)
-        FailureDescription(model.connectingAddress, failure, model.connectionFailureCode)
+        FailureDescription(model.connectingAddress, failure, model.connectionFailureCode, model.connectionFailureMessage)
         if (failure.canRetry) {
             Button(onClick = model::retryConnection) { Text(stringResource(R.string.connection_retry)) }
             TextButton(onClick = edit) { Text(stringResource(R.string.connection_edit)) }
@@ -273,10 +273,11 @@ private fun ConnectBookmark(
 
 
 @Composable
-private fun FailureDescription(address: String, failure: ConnectionFailure, serverCode: String?) {
+private fun FailureDescription(address: String, failure: ConnectionFailure, serverCode: String?, message: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (address.isNotBlank()) Text(address, style = MaterialTheme.typography.titleSmall)
         Text(stringResource(failure.advice))
+        if (message != null) Text(message, Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
         if (serverCode != null) Text(stringResource(R.string.connection_server_code, serverCode))
     }
 }
