@@ -78,7 +78,7 @@ internal fun ConnectedVoiceBar(
     }
 
     DisposableEffect(model, snapshot.currentChannel, snapshot.audioGeneration, unavailable) {
-        onDispose { model.endTalk() }
+        onDispose { model.voiceControlsDismissed() }
     }
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -233,7 +233,7 @@ private fun ContinuousTransmission(model: ConnectionModel, unavailable: Int?, mo
     val active = model.sharingMicrophone
     val available by rememberUpdatedState(unavailable == null && !model.talkGroups.held)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it && available) model.beginTalk()
+        if (it && available) model.startContinuousAfterPermission()
     }
     val action = stringResource(if (active) R.string.voice_stop_talk else R.string.voice_start_continuous)
     val reason = if (active) null else unavailable

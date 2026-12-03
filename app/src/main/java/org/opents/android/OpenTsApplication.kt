@@ -1,6 +1,8 @@
 package org.opents.android
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -15,12 +17,62 @@ class OpenTsApplication : Application() {
     internal val sessionDisconnects = SessionDisconnects(applicationScope)
     internal val voiceSessionStatus = MutableStateFlow<VoiceSessionStatus?>(null)
 
+    internal var voiceActivityResumed = false
+    internal val recordAudioAllowed get() =
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    private var voiceService: VoiceSessionService? = null
+    private var requestedMicrophoneOwner: String? = null
+    private var foregroundMicrophoneOwner: String? = null
+
     internal fun startVoiceSessionService() {
-        try {
-            startForegroundService(Intent(this, VoiceSessionService::class.java))
-        } catch (failure: IllegalStateException) {
-            android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
+        startVoiceService()
+    }
+
+    private fun startVoiceService(): Boolean = try {
+        startForegroundService(Intent(this, VoiceSessionService::class.java))
+        true
+    } catch (failure: IllegalStateException) {
+        android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
+        false
+    } catch (failure: SecurityException) {
+        android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
+        false
+    }
+
+    internal fun hasForegroundMicrophone(owner: String) = foregroundMicrophoneOwner == owner
+
+    internal fun requestForegroundMicrophone(owner: String) {
+        if (!voiceActivityResumed || !recordAudioAllowed || requestedMicrophoneOwner == owner ||
+            foregroundMicrophoneOwner == owner) return
+        requestedMicrophoneOwner = owner
+        val service = voiceService
+        if (service != null) {
+            voiceServiceStarted(service)
+        } else if (!startVoiceService()) {
+            requestedMicrophoneOwner = null
         }
+    }
+
+    internal fun voiceServiceStarted(service: VoiceSessionService) {
+        voiceService = service
+        val owner = requestedMicrophoneOwner ?: return
+        requestedMicrophoneOwner = null
+        if (voiceActivityResumed && recordAudioAllowed && service.setForegroundMicrophone(true)) {
+            foregroundMicrophoneOwner = owner
+        }
+    }
+
+    internal fun releaseForegroundMicrophone(owner: String) {
+        if (requestedMicrophoneOwner == owner) requestedMicrophoneOwner = null
+        if (foregroundMicrophoneOwner != owner) return
+        foregroundMicrophoneOwner = null
+        voiceService?.setForegroundMicrophone(false)
+    }
+
+    internal fun voiceServiceStopped(service: VoiceSessionService) {
+        if (voiceService !== service) return
+        voiceService = null
+        foregroundMicrophoneOwner = null
     }
 
     internal fun stopVoiceServiceWhenIdle() {

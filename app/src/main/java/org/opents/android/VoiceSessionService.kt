@@ -23,6 +23,9 @@ class VoiceSessionService : Service() {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var taskRemoval: Job? = null
     private var statusUpdates: Job? = null
+    private var foreground = false
+    private var microphoneForeground = false
+    private val app get() = application as OpenTsApplication
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -37,6 +40,7 @@ class VoiceSessionService : Service() {
     }
 
     override fun onDestroy() {
+        app.voiceServiceStopped(this)
         cleanupScope.cancel()
         super.onDestroy()
     }
@@ -52,14 +56,13 @@ class VoiceSessionService : Service() {
                 setShowBadge(false)
             },
         )
-        val status = (application as OpenTsApplication).voiceSessionStatus
+        val status = app.voiceSessionStatus
         var displayed = status.value
-        val notification = connectionNotification(displayed)
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIFICATION, notification)
+        if (!foreground && !setForegroundMicrophone(false)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
+        app.voiceServiceStarted(this)
 
         statusUpdates?.cancel()
         statusUpdates = cleanupScope.launch {
@@ -75,6 +78,32 @@ class VoiceSessionService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    internal fun setForegroundMicrophone(enabled: Boolean): Boolean {
+        if (foreground && microphoneForeground == enabled) return true
+        val notification = connectionNotification(app.voiceSessionStatus.value)
+        return try {
+            when {
+                Build.VERSION.SDK_INT >= 30 -> {
+                    val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                        if (enabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+                    startForeground(NOTIFICATION, notification, types)
+                }
+                Build.VERSION.SDK_INT >= 29 ->
+                    startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                else -> startForeground(NOTIFICATION, notification)
+            }
+            foreground = true
+            microphoneForeground = enabled
+            true
+        } catch (failure: SecurityException) {
+            android.util.Log.w("OpenTS", "Could not change the voice foreground service type.", failure)
+            false
+        } catch (failure: IllegalStateException) {
+            android.util.Log.w("OpenTS", "Could not change the voice foreground service type.", failure)
+            false
+        }
     }
 
     private fun connectionNotification(status: VoiceSessionStatus?): Notification {

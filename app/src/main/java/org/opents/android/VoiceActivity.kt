@@ -9,6 +9,17 @@ enum class TransmissionMode(val label: Int) {
     CONTINUOUS(R.string.continuous),
 }
 
+internal val TransmissionMode.keepsCaptureInBackground: Boolean
+    get() = this == TransmissionMode.VOICE_ACTIVATION || this == TransmissionMode.CONTINUOUS
+
+internal fun mayRetainBackgroundCapture(
+    selected: Boolean,
+    mode: TransmissionMode,
+    capturing: Boolean,
+    microphoneForeground: Boolean,
+    permissionGranted: Boolean,
+): Boolean = selected && mode.keepsCaptureInBackground && capturing && microphoneForeground && permissionGranted
+
 internal fun rms(samples: ShortArray): Float {
     if (samples.isEmpty()) return 0f
     return sqrt(samples.sumOf { (it / 32768.0).pow(2) } / samples.size).toFloat()

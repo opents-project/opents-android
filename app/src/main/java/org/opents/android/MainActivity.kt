@@ -104,6 +104,18 @@ class MainActivity : ComponentActivity() {
         hub.setVisible(true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        (application as OpenTsApplication).voiceActivityResumed = true
+        hub.selected.model.resumeForegroundVoice()
+    }
+
+    override fun onPause() {
+        (application as OpenTsApplication).voiceActivityResumed = false
+        hub.selected.model.pauseTransientVoice()
+        super.onPause()
+    }
+
     override fun onStop() {
         hub.setVisible(false)
         super.onStop()

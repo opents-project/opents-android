@@ -47,7 +47,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     private val store by lazy { ConnectionStore.shared(application) }
     internal val clientDiagnostics by lazy { (application as OpenTsApplication).clientDiagnostics }
-    private val audioDevice = (application as OpenTsApplication).audioDevice
+    private val voiceApp = application as OpenTsApplication
+    private val audioDevice = voiceApp.audioDevice
     private val sessionDisconnects = (application as OpenTsApplication).sessionDisconnects
     private val capturePreferences = CapturePreferences(application)
     internal val awayPreferences by lazy { (application as OpenTsApplication).awayPreferences }
@@ -120,6 +121,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal val talkGroups get() = (getApplication<Application>() as OpenTsApplication).talkGroups
     internal val talkAudio get() = audio
     private var resumeContinuousAfterTalk: ActiveTransmission? = null
+    private var continuousAfterPermission: ActiveTransmission? = null
     internal fun currentTalkSnapshot(): Snapshot? = session?.snapshot()?.takeIf {
         !it.reconnecting && it.currentChannel != null && it.audioGeneration == audioGeneration
     }
@@ -999,7 +1001,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     refreshMicrophoneAccess()
                     sharingMicrophone = audio?.isRecording == true
                     talkGroups.ownerStateChanged(this@ConnectionModel, state)
-                    if (sharingMicrophone && transmission?.stillAvailable(state) != true) endTalk()
+                    if (transmission != null && (!sharingMicrophone || transmission?.stillAvailable(state) != true)) endTalk()
                     locallySpeaking = sharingMicrophone && audio?.locallySpeaking == true
                     updateAutomaticCapture(state)
                     archiveTalkHistory(false)
@@ -1042,6 +1044,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun release() {
+        voiceApp.releaseForegroundMicrophone(notificationConnection)
+        continuousAfterPermission = null
         notificationConnection = UUID.randomUUID().toString()
         cancelCalibration()
         updateChannelCues(null)
@@ -1148,20 +1152,54 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setVisible(isVisible: Boolean, selected: Boolean = isVisible) {
-        if (isVisible && !visible) captureServer?.let(::restoreCaptureSettings)
+        if (isVisible && !visible && transmission == null) captureServer?.let(::restoreCaptureSettings)
         visible = isVisible
         this.selected = selected
         if (isVisible) markChatRead()
-        refreshMicrophoneAccess()
         if (!isVisible) {
-            talkGroups.cancel(this)
-            resumeContinuousAfterTalk = null
-            microphoneTest.stop()
-            cancelCalibration()
-            endTalk()
+            if (!selected) continuousAfterPermission = null
+            pauseTransientVoice()
+            if (!hasBackgroundCapture()) endTalk()
             stopRecording()
         }
+        refreshMicrophoneAccess()
     }
+
+    internal fun pauseTransientVoice() {
+        talkGroups.cancel(this)
+        resumeContinuousAfterTalk = null
+        microphoneTest.stop()
+        cancelCalibration()
+        if (transmissionMode == TransmissionMode.PUSH_TO_TALK) endTalk()
+    }
+
+    internal fun startContinuousAfterPermission() {
+        val state = currentTalkSnapshot() ?: return
+        val channel = state.currentChannel ?: return
+        if (!selected || transmissionMode != TransmissionMode.CONTINUOUS) return
+        continuousAfterPermission = ActiveTransmission(channel, state.audioGeneration)
+        if (voiceApp.voiceActivityResumed) resumeForegroundVoice()
+    }
+
+    internal fun resumeForegroundVoice() {
+        val granted = continuousAfterPermission
+        continuousAfterPermission = null
+        if (granted != null && transmissionMode == TransmissionMode.CONTINUOUS &&
+            currentTalkSnapshot()?.let(granted::stillAvailable) == true) {
+            beginTalk()
+        }
+        if (visible && transmission != null && audio?.isRecording == true && transmissionMode.keepsCaptureInBackground) {
+            voiceApp.requestForegroundMicrophone(notificationConnection)
+        }
+    }
+
+    private fun hasBackgroundCapture(): Boolean = mayRetainBackgroundCapture(
+        selected = selected,
+        mode = transmissionMode,
+        capturing = transmission != null && audio?.isRecording == true,
+        microphoneForeground = voiceApp.hasForegroundMicrophone(notificationConnection),
+        permissionGranted = voiceApp.recordAudioAllowed,
+    )
 
     private fun refreshAudio() {
         audio?.muteInput(microphoneMuted)
@@ -1171,11 +1209,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     private fun refreshMicrophoneAccess() {
         val input = audio ?: return
-        val available = visible && !connectionDraft &&
-            getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED && audioDevice.microphoneAvailable()
+        val available = (visible || hasBackgroundCapture()) && !connectionDraft &&
+            voiceApp.recordAudioAllowed && audioDevice.microphoneAvailable()
         if (input.setInputAccess(available)) activationAttempted = false
-        if (!available) talkGroups.cancel(this)
+        if (!available) {
+            talkGroups.cancel(this)
+            if (transmission != null) endTalk()
+        }
     }
 
     val microphoneAvailable get() = audio?.microphoneAvailable == true
@@ -1296,7 +1336,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal val canStartTalkGroup: Boolean
         get() {
             refreshMicrophoneAccess()
-            return visible && !calibrating && !microphoneMuted && !outputMuted &&
+            return visible && voiceApp.voiceActivityResumed && !calibrating && !microphoneMuted && !outputMuted &&
                 audio?.canCapture == true && currentTalkSnapshot() != null
         }
 
@@ -1329,11 +1369,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     fun setVoiceControlsVisible(shown: Boolean) {
         voiceControlsVisible = shown
-        if (!shown) {
-            talkGroups.cancel(this)
-            resumeContinuousAfterTalk = null
-            endTalk()
-        }
+        if (!shown) voiceControlsDismissed()
+    }
+
+    internal fun voiceControlsDismissed() {
+        pauseTransientVoice()
+        if (voiceApp.voiceActivityResumed || !hasBackgroundCapture()) endTalk()
     }
 
     val voiceErrorLabel get() = audio?.errorLabel
@@ -1343,7 +1384,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     private fun updateAutomaticCapture(state: Snapshot) {
         val input = audio ?: return
-        if (talkGroups.held || !visible || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted ||
+        if (talkGroups.held || !visible || !voiceApp.voiceActivityResumed || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted ||
             state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture ||
             sharingMicrophone || !input.captureIdle ||
             state.rooms.firstOrNull { it.id == state.currentChannel }?.mayTransmit() != true) return
@@ -1360,12 +1401,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (talkGroups.held || sharingMicrophone || calibrating || microphoneMuted) return false
         val state = currentTalkSnapshot() ?: return false
         val channel = state.currentChannel ?: return false
-        if (!visible || state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
+        if (!visible || !voiceApp.voiceActivityResumed || state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
         refreshMicrophoneAccess()
         val gate = if (transmissionMode == TransmissionMode.VOICE_ACTIVATION) VoiceActivity(voiceThreshold) else null
         if (audio?.talk(gate) { captureLevel = it } != true) return false
         transmission = ActiveTransmission(channel, state.audioGeneration)
         sharingMicrophone = true
+        resumeForegroundVoice()
         return true
     }
 
@@ -1376,6 +1418,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         captureLevel = -100f
         audio?.stopTalking()
         sharingMicrophone = false
+        voiceApp.releaseForegroundMicrophone(notificationConnection)
     }
 
     internal suspend fun join(channel: ULong, password: String): OperationIssue? {
