@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,45 +70,7 @@ internal fun ConnectedVoiceBar(
         !room.mayTransmit() -> R.string.tree_talk_power_required
         else -> null
     }
-    val targets = model.whisperChannels.values + model.whisperMembers.values
-    val whisper = targets.isNotEmpty()
-    val activeTargets = remember(snapshot, model.whisperChannels, model.whisperMembers) { model.activeWhisperTargets(snapshot) }
     var showAudioMenu by remember { mutableStateOf(false) }
-    var showWhisperTargets by remember(model, snapshot.serverKey, snapshot.identityUid, snapshot.audioGeneration, whisper) {
-        mutableStateOf(false)
-    }
-    if (showWhisperTargets && whisper) {
-        val availableChannels = activeTargets?.channels.orEmpty().toSet()
-        val availableMembers = activeTargets?.clientUids.orEmpty().toSet()
-        val enabled = !snapshot.reconnecting
-        AlertDialog(
-            onDismissRequest = { showWhisperTargets = false },
-            title = { Text(stringResource(R.string.saved_whisper_targets)) },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    for ((id, name) in model.whisperChannels) item(key = "channel:$id") {
-                        SavedWhisperTarget(name, R.string.channel, id in availableChannels, enabled) {
-                            model.removeWhisperTarget(snapshot, id, null)
-                        }
-                    }
-                    for ((uid, name) in model.whisperMembers) item(key = "member:$uid") {
-                        SavedWhisperTarget(name, R.string.whisper_target_member, uid in availableMembers, enabled) {
-                            model.removeWhisperTarget(snapshot, null, uid)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showWhisperTargets = false }) { Text(stringResource(R.string.close)) }
-            },
-            dismissButton = {
-                TextButton(enabled = enabled, onClick = {
-                    model.clearWhisperTargets(snapshot)
-                    showWhisperTargets = false
-                }) { Text(stringResource(R.string.clear)) }
-            },
-        )
-    }
 
     DisposableEffect(model) {
         model.setVoiceControlsVisible(true)
@@ -124,24 +85,6 @@ internal fun ConnectedVoiceBar(
         // A long press near the gesture handle can invoke the system assistant even with a hidden navigation bar.
         val gestureSpace = WindowInsets.safeGestures.only(WindowInsetsSides.Bottom)
         Column(Modifier.fillMaxWidth().windowInsetsPadding(gestureSpace).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            if (whisper) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.whisper_targets, targets.joinToString()),
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TextButton(onClick = { showWhisperTargets = true }) {
-                        Text(stringResource(R.string.manage_whisper_targets),
-                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
             val toolbar: @Composable (Boolean) -> Unit = { showChannelName ->
                 CurrentChannelControl(room?.name, showChannelName, locateChannel)
                 ConnectionAudioButtons(model, enabled = !snapshot.reconnecting)
@@ -174,11 +117,6 @@ internal fun ConnectedVoiceBar(
                             enabled = !snapshot.reconnecting,
                             onClick = { showAudioMenu = false; model.toggleSpeakerRoute() },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.block_whispers)) },
-                            trailingIcon = { Checkbox(checked = model.whispersBlocked, onCheckedChange = null) },
-                            onClick = { showAudioMenu = false; model.toggleWhispersBlocked() },
-                        )
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.voice_recordings)) },
@@ -193,12 +131,8 @@ internal fun ConnectedVoiceBar(
             }
             val actions: @Composable RowScope.() -> Unit = {
                 val action = Modifier.weight(1f).heightIn(min = 48.dp)
-                if (whisper) {
-                    PushToTalk(model, true, unavailable ?: R.string.tree_targets_unavailable.takeIf { activeTargets == null }, Modifier.size(48.dp))
-                    Spacer(Modifier.width(4.dp))
-                }
                 if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK) {
-                    PushToTalk(model, false, unavailable, action)
+                    PushToTalk(model, unavailable, action)
                 } else if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
                     VoiceActivationStatus(model, unavailable, action)
                 } else {
@@ -206,8 +140,8 @@ internal fun ConnectedVoiceBar(
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stack = maxWidth < (if (whisper) 360.dp else 320.dp) || LocalDensity.current.fontScale >= 1.3f
-                val showChannelName = maxWidth >= (if (whisper) 520.dp else 460.dp)
+                val stack = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f
+                val showChannelName = maxWidth >= 460.dp
                 if (stack) {
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
@@ -272,15 +206,13 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
                     android.net.Uri.fromParts("package", context.packageName, null)))
             } else permission.launch(Manifest.permission.RECORD_AUDIO)
         }) { VoiceBarLabel(stringResource(R.string.voice_allow_microphone)) }
-    } else if (unavailable == null && model.captureFailed && !model.whisperHeld) {
+    } else if (unavailable == null && model.captureFailed && !model.talkGroups.held) {
         TextButton(modifier = modifier, onClick = model::retryVoiceActivation) {
             VoiceBarLabel(stringResource(R.string.voice_retry_capture))
         }
     } else {
         val label = when {
             unavailable != null -> unavailable
-            model.transmittingWhisper -> R.string.voice_whispering
-            model.whisperHeld -> R.string.voice_whisper_paused
             model.locallySpeaking -> R.string.talking
             model.sharingMicrophone -> R.string.voice_activation
             else -> R.string.voice_input_idle
@@ -298,8 +230,8 @@ private fun VoiceActivationStatus(model: ConnectionModel, unavailable: Int?, mod
 @Composable
 private fun ContinuousTransmission(model: ConnectionModel, unavailable: Int?, modifier: Modifier) {
     val context = LocalContext.current
-    val active = model.sharingMicrophone && !model.transmittingWhisper
-    val available by rememberUpdatedState(unavailable == null && !(model.sharingMicrophone && model.transmittingWhisper))
+    val active = model.sharingMicrophone
+    val available by rememberUpdatedState(unavailable == null && !model.talkGroups.held)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it && available) model.beginTalk()
     }
@@ -333,60 +265,49 @@ private fun ContinuousTransmission(model: ConnectionModel, unavailable: Int?, mo
 }
 
 @Composable
-private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: Int?, modifier: Modifier) {
+private fun PushToTalk(model: ConnectionModel, unavailable: Int?, modifier: Modifier) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val active = if (whisper) model.whisperHeld else model.sharingMicrophone && !model.transmittingWhisper
-    val allowed by rememberUpdatedState(unavailable == null && (!model.sharingMicrophone || active ||
-        (whisper && model.transmissionMode == TransmissionMode.VOICE_ACTIVATION)))
-    val silenceChannelWhilePressed by rememberUpdatedState(whisper &&
-        model.transmissionMode == TransmissionMode.VOICE_ACTIVATION && unavailable == R.string.tree_targets_unavailable)
-    fun begin(accessible: Boolean = false) = if (whisper) model.beginWhisperHold(accessible) else model.beginTalk()
-    fun end() = if (whisper) model.endWhisperHold() else model.endTalk()
-    DisposableEffect(model, whisper) {
-        onDispose { if (whisper) model.endWhisperHold() }
-    }
+    val active = model.sharingMicrophone
+    val allowed by rememberUpdatedState(unavailable == null && !model.talkGroups.held)
     val hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val colors = MaterialTheme.colorScheme
-    val speaking = active && !whisper && model.locallySpeaking
+    val speaking = active && model.locallySpeaking
     val label = when {
         unavailable != null -> unavailable
-        active && whisper && model.transmittingWhisper -> R.string.voice_whispering
-        active && whisper -> R.string.voice_whisper_paused
-        whisper -> R.string.hold_to_whisper
         speaking -> R.string.talking
         active -> R.string.voice_ready_to_talk
         else -> R.string.hold_to_talk
     }
-    val controlName = stringResource(if (whisper) R.string.voice_whisper_control else R.string.voice_talk_control)
+    val controlName = stringResource(R.string.voice_talk_control)
     val status = stringResource(label)
-    val startAction = stringResource(if (whisper) R.string.voice_start_whisper else R.string.voice_start_talk)
-    val stopAction = stringResource(if (whisper) R.string.voice_stop_whisper else R.string.voice_stop_talk)
+    val startAction = stringResource(R.string.voice_start_talk)
+    val stopAction = stringResource(R.string.voice_stop_talk)
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = when {
             !allowed -> colors.surfaceContainerHighest
-            speaking || (active && whisper) -> colors.errorContainer
+            speaking -> colors.errorContainer
             active -> colors.secondaryContainer
             else -> colors.primary
         },
         contentColor = when {
             !allowed -> colors.onSurfaceVariant
-            speaking || (active && whisper) -> colors.onErrorContainer
+            speaking -> colors.onErrorContainer
             active -> colors.onSecondaryContainer
             else -> colors.onPrimary
         },
-        modifier = modifier.pointerInput(model, whisper) {
+        modifier = modifier.pointerInput(model) {
             detectTapGestures(onPress = {
-                if (!allowed && !silenceChannelWhilePressed) return@detectTapGestures
+                if (!allowed) return@detectTapGestures
                 if (!hasPermission()) {
                     if (allowed) permission.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
-                    if (!begin()) return@detectTapGestures
+                    if (!model.beginTalk()) return@detectTapGestures
                     try {
                         tryAwaitRelease()
                     } finally {
-                        end()
+                        model.endTalk()
                     }
                 }
             })
@@ -397,16 +318,15 @@ private fun PushToTalk(model: ConnectionModel, whisper: Boolean, unavailable: In
             if (!allowed && !active) disabled()
             else onClick(label = if (active) stopAction else startAction) {
                 when {
-                    active -> { end(); true }
-                    hasPermission() -> begin(accessible = true)
+                    active -> { model.endTalk(); true }
+                    hasPermission() -> model.beginTalk()
                     else -> { permission.launch(Manifest.permission.RECORD_AUDIO); true }
                 }
             }
         },
     ) {
         Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            if (whisper) Icon(painterResource(R.drawable.ic_voice_ear), null)
-            else VoiceBarLabel(
+            VoiceBarLabel(
                 if (unavailable == null) status else stringResource(R.string.hold_to_talk),
                 unavailable, status, hideTextFromSemantics = true,
             )
@@ -446,23 +366,4 @@ private fun VoiceBarLabel(
         Text(label, labelModifier, style = style, textAlign = TextAlign.Center,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
-}
-
-@Composable
-private fun SavedWhisperTarget(name: String, kind: Int, available: Boolean, enabled: Boolean, remove: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(name) },
-        supportingContent = {
-            Column {
-                Text(stringResource(kind))
-                if (!available) Text(stringResource(R.string.whisper_target_unavailable))
-            }
-        },
-        trailingContent = {
-            val removeLabel = stringResource(R.string.whisper_remove_named_target, name)
-            TextButton(enabled = enabled, onClick = remove, modifier = Modifier.semantics {
-                contentDescription = removeLabel
-            }) { Text(stringResource(R.string.remove), Modifier.clearAndSetSemantics {}) }
-        },
-    )
 }

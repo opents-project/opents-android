@@ -54,12 +54,7 @@
     <string name="channel">Channel</string>
     <string name="server">Server</string>
     <string name="chat">Chat</string>
-    <string name="whispers">Whispers</string>
-    <string name="allow_whispers">Allow incoming whispers</string>
-    <string name="block_whispers">Block incoming whispers</string>
-    <string name="no_whispers">No whisper activity</string>
-    <string name="sent_whisper">Sent whisper</string>
-    <string name="received_whisper">Received whisper</string>
+    <string name="received_talk_group">Received talk message</string>
     <string name="clear">Clear</string>
     <string name="status">Status</string>
     <string name="my_status">My status</string>
@@ -75,14 +70,12 @@
     <string name="away_message">Away message</string>
     <string name="set_away">Set away</string>
     <string name="clear_away">Clear away</string>
-    <string name="whisper_to_channel">Whisper to channel</string>
     <string name="channel_files">Channel files</string>
     <string name="unsubscribe">Unsubscribe</string>
     <string name="subscribe">Subscribe</string>
     <string name="unsubscribe_subtree">Unsubscribe subtree</string>
     <string name="subscribe_subtree">Subscribe subtree</string>
     <string name="join">Join</string>
-    <string name="whisper">Whisper</string>
     <string name="poke">Poke</string>
     <string name="poked_you">Poked you</string>
     <string name="add_contact">Add contact</string>
@@ -171,7 +164,7 @@
     <string name="background_notifications">Background activity alerts</string>
     <string name="chat_notifications">Chat messages</string>
     <string name="poke_notifications">Pokes</string>
-    <string name="whisper_notifications">Whispers</string>
+    <string name="talk_group_notifications">Talk</string>
     <string name="mention_poke">%1$s poked you.</string>
     <string name="spatial_audio">Spatial audio</string>
     <string name="azimuth">Azimuth %1$d°</string>
@@ -195,9 +188,6 @@
     <string name="voice_session">OpenTS voice session</string>
     <string name="voice_session_notification_about">A silent voice connection notification shows the current server and channel.</string>
     <string name="voice_session_active">Tap to return to the TeamSpeak session.</string>
-    <string name="whisper_targets">Whisper to %1$s</string>
-    <string name="remove_whisper_target">Remove whisper target</string>
-    <string name="hold_to_whisper">Hold to whisper</string>
     <string name="temporary_passwords">Temporary passwords</string>
     <string name="temporary_password">Temporary password</string>
     <string name="validity_minutes">Validity in minutes</string>
@@ -214,7 +204,6 @@
     <string name="revoke_talk_power">Revoke talk power</string>
     <string name="clear_priority_speaker">Clear priority speaker</string>
     <string name="set_priority_speaker">Set priority speaker</string>
-    <string name="clear_whisper_history">Clear whisper history</string>
     <string name="choose_avatar">Choose avatar</string>
     <string name="remove_avatar">Remove avatar</string>
     <string name="voice_recordings">Voice recordings</string>
@@ -276,7 +265,6 @@
     <string name="connection_audio_action">%1$s · %2$s</string>
     <string name="tree_copy_channel_invite">Copy channel invite link</string>
     <string name="tree_send_private_message">Send private message</string>
-    <string name="whisper_history">Whisper history</string>
     <string name="server_management">Server management</string>
     <string name="connected_menu_back">Back</string>
     <string name="host_message">Host Message</string>

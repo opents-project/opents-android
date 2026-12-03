@@ -1,5 +1,6 @@
 package org.opents.android
 
+import uniffi.opents_core.Snapshot
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
 import org.json.JSONArray
@@ -33,6 +34,12 @@ internal data class ChatHistoryAccount(val server: String, val identity: String)
         MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
+}
+
+internal fun Snapshot.connectedChatAccount(): ChatHistoryAccount? {
+    val server = serverKey?.takeIf { it.isNotBlank() } ?: return null
+    if (reconnecting || currentChannel == null || identityUid.isBlank()) return null
+    return ChatHistoryAccount(server, identityUid)
 }
 
 internal data class ChatDraftSend(val account: ChatHistoryAccount, val key: String, val version: Long)

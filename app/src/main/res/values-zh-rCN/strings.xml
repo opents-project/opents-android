@@ -54,12 +54,7 @@
     <string name="channel">频道</string>
     <string name="server">服务器</string>
     <string name="chat">聊天</string>
-    <string name="whispers">耳语</string>
-    <string name="allow_whispers">允许接收耳语</string>
-    <string name="block_whispers">屏蔽传入耳语</string>
-    <string name="no_whispers">暂无耳语记录</string>
-    <string name="sent_whisper">已发送耳语</string>
-    <string name="received_whisper">已接收耳语</string>
+    <string name="received_talk_group">收到的对讲</string>
     <string name="clear">清除</string>
     <string name="status">状态</string>
     <string name="my_status">我的状态</string>
@@ -75,14 +70,12 @@
     <string name="away_message">离开留言</string>
     <string name="set_away">设为离开</string>
     <string name="clear_away">取消离开状态</string>
-    <string name="whisper_to_channel">向频道耳语</string>
     <string name="channel_files">频道文件</string>
     <string name="unsubscribe">取消订阅</string>
     <string name="subscribe">订阅</string>
     <string name="unsubscribe_subtree">取消订阅子频道</string>
     <string name="subscribe_subtree">订阅子频道</string>
     <string name="join">加入</string>
-    <string name="whisper">耳语</string>
     <string name="poke">戳一戳</string>
     <string name="poked_you">戳了你一下</string>
     <string name="add_contact">添加联系人</string>
@@ -171,7 +164,7 @@
     <string name="background_notifications">后台活动提醒</string>
     <string name="chat_notifications">聊天消息</string>
     <string name="poke_notifications">戳一戳</string>
-    <string name="whisper_notifications">耳语</string>
+    <string name="talk_group_notifications">对讲</string>
     <string name="mention_poke">%1$s 戳了你一下。</string>
     <string name="spatial_audio">空间声音</string>
     <string name="azimuth">方位角 %1$d°</string>
@@ -195,9 +188,6 @@
     <string name="voice_session">OpenTS 语音会话</string>
     <string name="voice_session_notification_about">静默连接通知会显示当前服务器和频道。</string>
     <string name="voice_session_active">点按返回 TeamSpeak 会话。</string>
-    <string name="whisper_targets">向 %1$s 耳语</string>
-    <string name="remove_whisper_target">移除耳语目标</string>
-    <string name="hold_to_whisper">按住耳语</string>
     <string name="temporary_passwords">临时密码</string>
     <string name="temporary_password">临时密码</string>
     <string name="validity_minutes">有效期（分钟）</string>
@@ -214,7 +204,6 @@
     <string name="revoke_talk_power">撤销发言权</string>
     <string name="clear_priority_speaker">取消优先发言者</string>
     <string name="set_priority_speaker">设为优先发言者</string>
-    <string name="clear_whisper_history">清除耳语历史</string>
     <string name="choose_avatar">选择头像</string>
     <string name="remove_avatar">移除头像</string>
     <string name="voice_recordings">通话录音</string>
@@ -276,7 +265,6 @@
     <string name="connection_audio_action">%1$s · %2$s</string>
     <string name="tree_copy_channel_invite">复制频道邀请链接</string>
     <string name="tree_send_private_message">发送私聊</string>
-    <string name="whisper_history">密语历史</string>
     <string name="server_management">服务器管理</string>
     <string name="connected_menu_back">返回</string>
     <string name="host_message">主机消息</string>

@@ -34,7 +34,7 @@ import java.util.UUID
 enum class NotificationKind(val channel: String, val title: Int) {
     CHAT("messages", R.string.chat_notifications),
     POKE("pokes", R.string.poke_notifications),
-    WHISPER("whispers", R.string.whisper_notifications),
+    TALK_GROUP("whispers", R.string.talk_group_notifications),
 }
 
 internal data class NotificationEvent(
@@ -126,7 +126,9 @@ class ClientNotifications(private val app: Context) {
         receipts.edit().remove(id).apply()
         if (entry.optLong("timestamp") < System.currentTimeMillis() - RECEIPT_LIFETIME) return null
         return runCatching {
-            NotificationEvent(NotificationKind.valueOf(entry.getString("kind")), entry.getString("connection"),
+            val kind = entry.getString("kind")
+            val notificationKind = if (kind == "WHISPER") NotificationKind.TALK_GROUP else NotificationKind.valueOf(kind)
+            NotificationEvent(notificationKind, entry.getString("connection"),
                 entry.getString("server"), entry.getString("heading"), entry.getString("message"),
                 entry.optString("chatKey").takeIf { !entry.isNull("chatKey") },
                 entry.optString("chatMessageId").takeIf { !entry.isNull("chatMessageId") })

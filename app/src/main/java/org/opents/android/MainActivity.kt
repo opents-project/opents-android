@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class ServerPanel {
-    PROFILE, NICKNAME, INBOX, PRIVATE_CHAT, WHISPER_HISTORY,
+    PROFILE, NICKNAME, INBOX, PRIVATE_CHAT,
     SHOW_CURRENT_CHANNEL, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, SERVER_INVITE,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
@@ -210,7 +210,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
             message.id == it.chatMessageId
         } == true
     }
-    val routedEvent = connectedEvent?.takeIf { it.kind == NotificationKind.WHISPER || it == chatEvent }
+    val talkEvent = connectedEvent?.takeIf { it.kind == NotificationKind.TALK_GROUP }
     val snackbar = remember(selected.id) { SnackbarHostState() }
     val endedConnection = hub.endedConnection
     LaunchedEffect(endedConnection, snackbar) {
@@ -334,9 +334,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                                         ConnectedMenuItem(R.string.my_status, enabled = state?.currentChannel != null) {
                                             openPanel(ServerPanel.PROFILE)
                                         }
-                                        ConnectedMenuItem(R.string.whisper_history, enabled = state?.currentChannel != null) {
-                                            openPanel(ServerPanel.WHISPER_HISTORY)
-                                        }
                                         ConnectedMenuItem(R.string.contacts) {
                                             menu = null
                                             showContacts = true
@@ -397,7 +394,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
                     Connected(model, split, connectionRows, hub.tabs.size > 1, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
-                        routedEvent, hub::dismissNotification) { showContacts = true }
+                        chatEvent ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model }) { showContacts = true }
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::openConnectionDraft, connectionRows, split,
                     multipleConnections = hub.tabs.size > 1,
@@ -436,7 +433,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
     if (showSettings) SettingsScreen(model) { showSettings = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
     if (showClientDiagnostics) ClientDiagnosticsScreen(model.clientDiagnostics) { showClientDiagnostics = false }
-    if (event != null && event != chatEvent) {
+    if (event != null && event != chatEvent && event != talkEvent) {
         AlertDialog(
             onDismissRequest = hub::dismissNotification,
             title = { Text(event.heading.ifBlank { stringResource(event.kind.title) }) },
@@ -493,7 +490,10 @@ private fun CompactConnectionMenu(
                     val selected = tab.id == current.id
                     val label = labels[index]
                     val displayLabel = if (labels.count { it == label } > 1) {
-                        stringResource(R.string.connection_duplicate_label, index + 1, label)
+                        val uid = state?.identityUid?.takeIf(String::isNotBlank)
+                        val identity = uid?.let { model.identityAliases[it] ?: it.takeLast(8) }
+                        val indexed = stringResource(R.string.connection_duplicate_label, index + 1, label)
+                        if (identity == null) indexed else "$indexed · $identity"
                     } else label
                     val currentChannel = state?.currentChannel
                     val status = when {
@@ -544,7 +544,10 @@ private fun ConnectionTabRow(
 ) {
     val connection = tab.model
     val state = connection.snapshot
-    val label = connectionTabLabel(tab, index)
+    val serverLabel = connectionTabLabel(tab, index)
+    val uid = state?.identityUid?.takeIf(String::isNotBlank)
+    val identity = uid?.let { connection.identityAliases[it] ?: it.takeLast(8) }
+    val label = if (identity == null) serverLabel else "$serverLabel · $identity"
     var menu by remember { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.surface) {
@@ -920,7 +923,7 @@ private fun Connected(
     model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
     multipleConnections: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
-    contacts: () -> Unit,
+    models: List<ConnectionModel>, contacts: () -> Unit,
 ) {
     val wide = split != null
     val state = model.snapshot
@@ -941,7 +944,7 @@ private fun Connected(
         }
         return
     }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable("channels_and_chat") { mutableIntStateOf(0) }
     val chatAlongside = split != null && split.detailWidth >= 740.dp
     var locateRequest by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration) { mutableStateOf<String?>(null) }
@@ -971,7 +974,6 @@ private fun Connected(
         if (room == null) selected = null
     }
     val context = LocalContext.current
-    var confirmClearWhispers by remember { mutableStateOf(false) }
     var showTemporaryPasswords by remember { mutableStateOf(false) }
     var showTalkRequest by remember { mutableStateOf(false) }
     var offlineRecipient by rememberSaveable(state.serverKey, state.identityUid, stateSaver = OfflineMessageRecipient.saver) {
@@ -1010,10 +1012,6 @@ private fun Connected(
             ServerPanel.NICKNAME -> nicknameDraft = state.selfMember()?.name?.takeUnless { state.reconnecting }
             ServerPanel.INBOX -> showOfflineMessages = true
             ServerPanel.PRIVATE_CHAT -> showPrivateChat = true
-            ServerPanel.WHISPER_HISTORY -> {
-                privateChatOrigin = null
-                tab = 2
-            }
             ServerPanel.SHOW_CURRENT_CHANNEL -> showCurrentChannel()
             ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
             ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true
@@ -1025,11 +1023,12 @@ private fun Connected(
     LaunchedEffect(event) {
         if (event == null) return@LaunchedEffect
         privateChatOrigin = null
-        if (event.kind == NotificationKind.CHAT) {
+        if (event.kind == NotificationKind.TALK_GROUP) {
+            tab = 2
+            onNotificationOpened()
+        } else {
             chatSelection = event.chatKey
             tab = 1
-        } else {
-            tab = 2
         }
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
@@ -1147,7 +1146,7 @@ private fun Connected(
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
-                    listOf(if (wide) R.string.connection_detail else R.string.channels, R.string.chat, R.string.whispers).forEachIndexed { index, label ->
+                    listOf(if (wide) R.string.connection_detail else R.string.channels, R.string.chat, R.string.talk_tab).forEachIndexed { index, label ->
                         Tab(selected = index == tab, onClick = { if (tab != index) privateChatOrigin = null; tab = index }, text = {
                             val unread = if (index == 1) model.chatUnreadCount else 0
                             Text(if (unread == 0) stringResource(label) else stringResource(R.string.chat_unread_label, stringResource(label), unread))
@@ -1164,41 +1163,11 @@ private fun Connected(
                             }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 ChatScreen(model, state, chatSelection,
-                                    event?.takeIf { it.chatKey == chatSelection }?.chatMessageId,
+                                    event?.takeIf { it.kind == NotificationKind.CHAT && it.chatKey == chatSelection }?.chatMessageId,
                                     onNotificationOpened) { chatSelection = it }
                             }
                         }
-                        2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                            item {
-                                TextButton(onClick = model::toggleWhispersBlocked) {
-                                    Text(if (model.whispersBlocked) stringResource(R.string.allow_whispers) else stringResource(R.string.block_whispers))
-                                }
-                            }
-                            if (model.whispers.isNotEmpty()) item {
-                                TextButton(onClick = { confirmClearWhispers = true }) {
-                                    Text(stringResource(R.string.clear_whisper_history))
-                                }
-                            }
-                            if (model.whispers.isEmpty()) item { Text(stringResource(R.string.no_whispers)) }
-                            items(model.whispers.asReversed()) { event ->
-                                ListItem(
-                                    headlineContent = { Text(if (event.outgoing) stringResource(R.string.sent_whisper) else stringResource(R.string.received_whisper)) },
-                                    supportingContent = {
-                                        Column {
-                                            if (event.members.isNotEmpty()) Text(event.members.joinToString())
-                                            if (event.channels.isNotEmpty()) Text(event.channels.joinToString())
-                                        }
-                                    },
-                                    overlineContent = {
-                                        val time = remember(event.timestampMs) {
-                                            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-                                                .format(java.util.Date(event.timestampMs.toLong()))
-                                        }
-                                        Text(time)
-                                    },
-                                )
-                            }
-                        }
+                        2 -> TalkGroupPanel(model, models)
                     }
                 }
             }
@@ -1229,19 +1198,6 @@ private fun Connected(
             ) { files = null }
         }
     }
-    if (confirmClearWhispers) AlertDialog(
-        onDismissRequest = { confirmClearWhispers = false },
-        title = { Text(stringResource(R.string.clear_whisper_history)) },
-        confirmButton = {
-            TextButton(onClick = {
-                model.clearWhisperHistory()
-                confirmClearWhispers = false
-            }) { Text(stringResource(R.string.clear)) }
-        },
-        dismissButton = {
-            TextButton(onClick = { confirmClearWhispers = false }) { Text(stringResource(R.string.cancel)) }
-        },
-    )
     if (showTemporaryPasswords && !state.reconnecting) {
         key(state.audioGeneration) {
             TemporaryPasswords(model, state.currentChannel) { showTemporaryPasswords = false }
@@ -1502,9 +1458,6 @@ private fun ChannelDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled = online && !joining, onClick = { subscription(true) }) {
                         Text(stringResource(if (room.subscribed) R.string.unsubscribe_subtree else R.string.subscribe_subtree))
-                    }
-                    TextButton(enabled = online && !joining, onClick = { model.toggleWhisperTarget(snapshot, room.id, null) }) {
-                        Text(stringResource(if (room.id in model.whisperChannels) R.string.remove_whisper_target else R.string.whisper_to_channel))
                     }
                     share?.let { TextButton(onClick = it) { Text(stringResource(R.string.share_invite)) } }
                 }

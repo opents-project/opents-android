@@ -32,6 +32,8 @@ class OpenTsApplication : Application() {
         }
     }
 
+    internal val talkGroups by lazy { TalkGroups(this, applicationScope, audioDevice) }
+
     internal val audioDevice by lazy { AndroidAudioDevice(getSystemService(AudioManager::class.java)) }
 
     internal val awayPreferences by lazy {

@@ -1,0 +1,28 @@
+<resources>
+    <string name="talk_edit_channel">编辑对讲频道</string>
+    <string name="talk_delete_channel">删除对讲频道</string>
+    <string name="talk_history">对讲历史</string>
+    <string name="talk_empty">还没有对讲语音</string>
+    <string name="talk_filter">筛选对讲发话人</string>
+    <string name="talk_no_senders">暂无可筛选的发话人</string>
+    <string name="talk_clear">清空对讲历史</string>
+    <string name="talk_new">新建对讲频道</string>
+    <string name="talk_name">对讲频道名称</string>
+    <string name="talk_hold">按住对讲</string>
+    <string name="talk_sending">对讲中</string>
+    <string name="talk_servers_unavailable">这些服务器有目标不可用：%1$s</string>
+    <string name="talk_history_failed">无法保存或回听对讲语音</string>
+    <string name="talk_not_played">未实时播放</string>
+    <string name="talk_replay">回听语音</string>
+    <string name="talk_stop_replay">停止回听</string>
+    <string name="talk_no_servers">连接服务器后可选择目标</string>
+    <string name="talk_target_member">成员</string>
+    <string name="talk_target_ts_channel">TS 频道</string>
+    <string name="talk_target_server_group">服务器组</string>
+    <string name="talk_target_channel_group">频道组</string>
+    <string name="talk_identity_unbound">%1$s · 请选择身份</string>
+    <string name="talk_tab">对讲</string>
+    <string name="talk_manage">管理对讲频道</string>
+    <string name="talk_show_targets">展开目标</string>
+    <string name="talk_hide_targets">收起目标</string>
+</resources>

@@ -14,7 +14,6 @@
     <string name="tree_blocked">Blocked locally</string>
     <string name="tree_local_mute">Muted locally</string>
     <string name="tree_friend">Friend</string>
-    <string name="tree_targets_unavailable">Whisper targets unavailable</string>
     <string name="tree_priority_speaker">Priority speaker</string>
     <string name="tree_talk_requested">Talk power requested</string>
     <string name="tree_talk_granted">Talk power granted</string>

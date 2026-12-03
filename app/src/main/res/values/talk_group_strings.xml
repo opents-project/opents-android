@@ -1,0 +1,28 @@
+<resources>
+    <string name="talk_edit_channel">Edit talk channel</string>
+    <string name="talk_delete_channel">Delete talk channel</string>
+    <string name="talk_history">Talk history</string>
+    <string name="talk_empty">No talk messages yet</string>
+    <string name="talk_filter">Filter intercom senders</string>
+    <string name="talk_no_senders">No senders available</string>
+    <string name="talk_clear">Clear talk history</string>
+    <string name="talk_new">New talk channel</string>
+    <string name="talk_name">Channel name</string>
+    <string name="talk_hold">Hold to talk</string>
+    <string name="talk_sending">Talking</string>
+    <string name="talk_servers_unavailable">Some targets could not be reached on %1$s</string>
+    <string name="talk_history_failed">Could not save or play the talk history</string>
+    <string name="talk_not_played">Not played live</string>
+    <string name="talk_replay">Play message</string>
+    <string name="talk_stop_replay">Stop playback</string>
+    <string name="talk_no_servers">Connect to a server to choose targets</string>
+    <string name="talk_target_member">Member</string>
+    <string name="talk_target_ts_channel">TS Channel</string>
+    <string name="talk_target_server_group">Server group</string>
+    <string name="talk_target_channel_group">Channel group</string>
+    <string name="talk_identity_unbound">%1$s · identity required</string>
+    <string name="talk_tab">Talk</string>
+    <string name="talk_manage">Manage talk channels</string>
+    <string name="talk_show_targets">Show targets</string>
+    <string name="talk_hide_targets">Hide targets</string>
+</resources>

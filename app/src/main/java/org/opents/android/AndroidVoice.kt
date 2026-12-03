@@ -155,7 +155,15 @@ internal class AndroidVoice(
     internal val canCapture get() = inputAccess && !inputMuted && canRecord
     internal val microphoneAvailable get() = inputAccess && !captureFault
 
-    fun whisperEvents() = voice.takeWhisperActivity()
+    fun talkHistory(finish: Boolean) = voice.takeTalkHistory(finish)
+    fun clearTalkHistory() = voice.clearTalkHistory()
+    fun filterTalkSenders(uids: Set<String>) = voice.setFilteredTalkSenders(uids.toList())
+    fun suppressChannel(suppressed: Boolean) = voice.setChannelCaptureSuppressed(suppressed)
+    fun beginGroupWhisper(targets: WhisperTargets) = voice.beginGroupWhisper(targets)
+    fun groupWhisperActive(token: ULong) = voice.groupWhisperActive(token)
+    fun groupWhisperHasSent(token: ULong) = voice.groupWhisperHasSent(token)
+    fun endGroupWhisper(token: ULong) = voice.endGroupWhisper(token)
+    fun submitGroupPcm(token: ULong, frame: List<Float>) = voice.submitPcm(token, frame)
     fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
     fun memberQuality(member: uniffi.opents_core.RoomMember) = if (member.isSelf) {
         voice.connectionQuality()
@@ -243,7 +251,7 @@ internal class AndroidVoice(
     }
 
     @SuppressLint("MissingPermission")
-    internal fun talk(targets: WhisperTargets?, gate: VoiceActivity?, reportLevel: (Float) -> Unit): Boolean {
+    internal fun talk(gate: VoiceActivity?, reportLevel: (Float) -> Unit): Boolean {
         if (!canCapture) return false
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
@@ -263,13 +271,8 @@ internal class AndroidVoice(
                             captureFault = false
                             captureRunning = true
                             updateDevices()
-                            if (!voice.setWhisperTargets(targets) && targets != null) {
-                                errorLabel = R.string.tree_targets_unavailable
-                                stopTalking()
-                            } else {
-                                epoch = voice.captureEpoch()
-                                reportEcho(echo)
-                            }
+                            epoch = voice.captureEpoch()
+                            reportEcho(echo)
                         }, inputRoute) {
                             if (gate != null && ++levelFrame % 4 == 0) {
                                 val level = levelDbfs(rms(it))
@@ -308,7 +311,6 @@ internal class AndroidVoice(
         activationGate = null
         reportEcho(EchoCancellation.IDLE)
         updateDevices()
-        voice.setWhisperTargets(null)
         captureJob?.cancel()
     }
 

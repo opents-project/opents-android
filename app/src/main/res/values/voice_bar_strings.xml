@@ -5,9 +5,6 @@
     <string name="voice_start_continuous">Start continuous transmission</string>
     <string name="voice_input_idle">Microphone idle</string>
     <string name="voice_allow_microphone">Allow microphone access</string>
-    <string name="voice_whisper_paused">Whisper paused</string>
-    <string name="voice_whispering">Whispering</string>
-    <string name="voice_start_whisper">Start whispering</string>
     <string name="voice_start_talk">Start talking</string>
     <string name="voice_stop_talk">Stop talking</string>
     <string name="voice_microphone_interrupted">Microphone input was interrupted</string>
@@ -26,10 +23,7 @@
     <string name="route_hearing_aid">Hearing aid</string>
     <string name="route_other">Other audio device</string>
     <string name="voice_controls_recording">Voice controls, recording audio</string>
-    <string name="voice_whisper_control">Whisper</string>
     <string name="voice_talk_control">Push to talk</string>
-    <string name="voice_stop_whisper">Stop whispering</string>
-    <string name="whisper_remove_named_target">Remove whisper target %1$s</string>
     <string name="voice_ready_to_talk">Ready to talk</string>
     <string name="voice_output_muted_short">Output muted</string>
     <string name="voice_output_unavailable_short">No audio output</string>

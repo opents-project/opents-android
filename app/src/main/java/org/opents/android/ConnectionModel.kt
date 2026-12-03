@@ -37,7 +37,6 @@ import uniffi.opents_core.OfflineMessageAction
 import uniffi.opents_core.OfflineMessageResponse
 import uniffi.opents_core.Session
 import uniffi.opents_core.Snapshot
-import uniffi.opents_core.WhisperActivity
 import uniffi.opents_core.storedIdentityUid
 import uniffi.opents_core.exportIdentityBackup
 import uniffi.opents_core.parseIdentityExport
@@ -118,14 +117,13 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         get() = chatThreads.values.sumOf { it.unread.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     var poke by mutableStateOf<uniffi.opents_core.ClientPoke?>(null)
         private set
-    private val whisperTargetStore by lazy { WhisperTargetStore.shared(application) }
-    private val whisperTargets: WhisperTargetSelection
-        get() = chatAccount?.let(whisperTargetStore::selection) ?: WhisperTargetSelection.EMPTY
-    val whisperChannels: Map<ULong, String> get() = whisperTargets.channels
-    val whisperMembers: Map<String, String> get() = whisperTargets.members
-    private var whisperAccount: String? = null
-    var whispers by mutableStateOf(emptyList<WhisperActivity>())
-        private set
+    internal val talkGroups get() = (getApplication<Application>() as OpenTsApplication).talkGroups
+    internal val talkAudio get() = audio
+    private var resumeContinuousAfterTalk: ActiveTransmission? = null
+    internal fun currentTalkSnapshot(): Snapshot? = session?.snapshot()?.takeIf {
+        !it.reconnecting && it.currentChannel != null && it.audioGeneration == audioGeneration
+    }
+
     var identityUids by mutableStateOf(emptyList<String>())
         private set
     var defaultIdentityUid by mutableStateOf<String?>(null)
@@ -145,8 +143,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         private set
     var friends by mutableStateOf(emptyMap<String, String>())
         private set
-    var whispersBlocked by mutableStateOf(false)
-        private set
     var recordingVoice by mutableStateOf(false)
         private set
     var recordingPending by mutableStateOf(false)
@@ -163,11 +159,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var transmission by mutableStateOf<ActiveTransmission?>(null)
     private var voiceControlsVisible = false
     private var activationAttempted = false
-    private var pendingWhisper: ActiveTransmission? = null
-    private var accessibleWhisperHold = false
-    var whisperHeld by mutableStateOf(false)
-        private set
-    val transmittingWhisper: Boolean get() = sharingMicrophone && transmission?.targets != null
     var locallySpeaking by mutableStateOf(false)
         private set
     var sharingMicrophone by mutableStateOf(false)
@@ -192,14 +183,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     val storedBookmarks = store.bookmarkLibrary()
                     val storedBlocks = store.blockedUids()
                     val storedFriends = store.friends()
-                    val storedWhisperPreference = store.whispersBlocked()
                     withContext(Dispatchers.Main.immediate) {
                         bookmarkLibrary = storedBookmarks
                         blockedUids = storedBlocks
                         friends = storedFriends
-                        whispersBlocked = storedWhisperPreference
                         session?.setBlockedSenders(storedBlocks.toList())
-                        session?.setIncomingWhispersBlocked(storedWhisperPreference)
                         audio?.blockSpeakers(storedBlocks)
                     }
                 }
@@ -681,12 +669,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun toggleWhispersBlocked() {
-        whispersBlocked = !whispersBlocked
-        store.saveWhispersBlocked(whispersBlocked)
-        session?.setIncomingWhispersBlocked(whispersBlocked)
-    }
-
     fun toggleFriend(uid: String, name: String) {
         friends = if (uid in friends) friends - uid else friends + (uid to name)
         store.saveFriends(friends)
@@ -892,8 +874,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         active = true
         error = null
         artworkCache.evictAll()
-        whispers = emptyList()
-        whisperAccount = null
         polling = viewModelScope.launch {
             var established = false
             try {
@@ -922,7 +902,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 sessionDisconnects.track(connected)
                 session = connected
                 connectionChatIdentity = storedIdentityUid(identity)
-                connected.setIncomingWhispersBlocked(whispersBlocked)
                 val initialDeadline = SystemClock.elapsedRealtime() + 35_000
                 var lastReady: Snapshot? = null
                 while (true) {
@@ -936,7 +915,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                             readingChat = null
                             if (account != null) {
                                 chatHistory.open(account)
-                                whisperTargetStore.open(account)
+                                talkGroups.migrate(account, state.server)
                             }
                             chatAccount = account
                         }
@@ -1000,14 +979,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                             captureServer = server
                             restoreCaptureSettings(server)
                         }
-                        val account = state.serverKey?.let { "$it:${state.identityUid}" }
-                        if (account != null && account != whisperAccount) {
-                            whisperAccount = account
-                            whispers = runCatching { store.whisperHistory(account) }.getOrDefault(emptyList())
-                        }
                         releaseAudio()
                         audio = AndroidVoice(audioDevice, connected.audio(), viewModelScope, { echoCancellation = it }, ::stopRecording)
                         audio?.blockSpeakers(blockedUids)
+                        audio?.filterTalkSenders(talkGroups.filters)
                         audioGeneration = state.audioGeneration
                         refreshAudio()
                     }
@@ -1023,27 +998,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     }
                     refreshMicrophoneAccess()
                     sharingMicrophone = audio?.isRecording == true
-                    if (sharingMicrophone && transmission?.stillAvailable(state, whisperChannels.keys, whisperMembers.keys) != true) {
-                        // A recipient leaving stops audio; only releasing the whisper control opens public VAD again.
-                        endTalk(keepWhisperHold = whisperHeld && transmission?.targets != null)
-                    }
+                    talkGroups.ownerStateChanged(this@ConnectionModel, state)
+                    if (sharingMicrophone && transmission?.stillAvailable(state) != true) endTalk()
                     locallySpeaking = sharingMicrophone && audio?.locallySpeaking == true
                     updateAutomaticCapture(state)
-                    val events = audio?.whisperEvents().orEmpty()
-                    if (events.isNotEmpty()) {
-                        val account = whisperAccount
-                        whispers = if (account == null) (whispers + events).takeLast(100)
-                            else store.appendWhisperHistory(account, events)
-                    }
-                    if (!visible) for (event in events.filterNot { it.outgoing }) {
-                        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.timestampMs.toLong()))
-                        val detail = listOf(event.members.joinToString(), event.channels.joinToString(), date)
-                            .filter { it.isNotBlank() }.joinToString("\n")
-                        alerts.post(NotificationEvent(
-                            NotificationKind.WHISPER, notificationConnection, state.server,
-                            getApplication<Application>().getString(R.string.received_whisper), detail,
-                        ))
-                    }
+                    archiveTalkHistory(false)
                     delay(160)
                 }
             } catch (failure: CancellationException) {
@@ -1111,7 +1070,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun releaseAudio() {
+        audio?.let { talkGroups.connectionAudioLost(this, it) }
+        resumeContinuousAfterTalk = null
         endTalk()
+        archiveTalkHistory(true)
         if (recordingVoice || recordingPending) stopRecording()
         audio?.close()
         audio = null
@@ -1192,9 +1154,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (isVisible) markChatRead()
         refreshMicrophoneAccess()
         if (!isVisible) {
+            talkGroups.cancel(this)
+            resumeContinuousAfterTalk = null
             microphoneTest.stop()
             cancelCalibration()
-            whisperHeld = false
             endTalk()
             stopRecording()
         }
@@ -1212,13 +1175,18 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED && audioDevice.microphoneAvailable()
         if (input.setInputAccess(available)) activationAttempted = false
+        if (!available) talkGroups.cancel(this)
     }
 
     val microphoneAvailable get() = audio?.microphoneAvailable == true
 
     fun toggleMicrophoneMute() {
         microphoneMuted = !microphoneMuted
-        if (microphoneMuted) endTalk()
+        if (microphoneMuted) {
+            talkGroups.cancel(this)
+            resumeContinuousAfterTalk = null
+            endTalk()
+        }
         audio?.muteInput(microphoneMuted)
     }
 
@@ -1235,6 +1203,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleOutput() {
         if (!outputMuted) {
+            talkGroups.cancel(this)
+            resumeContinuousAfterTalk = null
             endTalk()
             stopRecording()
         }
@@ -1249,6 +1219,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     fun changeTransmissionMode(mode: TransmissionMode) {
         if (transmissionMode == mode || calibrating) return
+        talkGroups.cancel(this)
+        resumeContinuousAfterTalk = null
         endTalk()
         transmissionMode = mode
         captureServer?.let { capturePreferences.mode(it, mode) }
@@ -1310,67 +1282,56 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         calibrationJob?.cancel()
     }
 
-    fun toggleWhisperTarget(expected: Snapshot, channel: ULong?, memberUid: String?) {
-        val state = currentWhisperTargetSnapshot(expected) ?: return
-        val account = state.connectedChatAccount() ?: return
-        val selected = whisperTargetStore.selection(account)
-        val updated = if (channel != null) {
-            val room = state.rooms.firstOrNull { it.id == channel } ?: return
-            selected.toggleChannel(room.id, room.name)
-        } else {
-            val member = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }
-                .firstOrNull { it.uid == memberUid && !it.isSelf } ?: return
-            selected.toggleMember(memberUid ?: return, member.name)
-        }
-        if (updated != selected) {
-            endTalk()
-            whisperTargetStore.update(account) { updated }
+    internal suspend fun talkServerGroups(): List<TalkTarget> {
+        val connection = session ?: return emptyList()
+        val state = currentTalkSnapshot() ?: return emptyList()
+        val account = state.connectedChatAccount() ?: return emptyList()
+        val listed = connection.listGroups(GroupKind.SERVER, state.audioGeneration)
+        if (session !== connection || currentTalkSnapshot()?.audioGeneration != state.audioGeneration) return emptyList()
+        return listed.groups.map {
+            TalkTarget(account.server, account.identity, state.server, TalkTargetKind.SERVER_GROUP, it.id.toString(), it.name)
         }
     }
 
-    fun clearWhisperHistory() {
-        whispers = emptyList()
-        whisperAccount?.let { store.saveWhisperHistory(it, emptyList()) }
+    internal val canStartTalkGroup: Boolean
+        get() {
+            refreshMicrophoneAccess()
+            return visible && !calibrating && !microphoneMuted && !outputMuted &&
+                audio?.canCapture == true && currentTalkSnapshot() != null
+        }
+
+    private fun archiveTalkHistory(finish: Boolean) {
+        val server = snapshot?.server.orEmpty()
+        for (item in audio?.talkHistory(finish).orEmpty()) {
+            val clip = TalkClip(UUID.randomUUID().toString(), item.timestampMs.toLong(), item.sender,
+                listOf(server), senderUid = item.senderUid, notPlayed = item.notPlayedLive)
+            talkGroups.history.add(clip, item.pcm.toShortArray())
+            if (!finish && !visible && !item.notPlayedLive) {
+                val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(clip.time))
+                alerts.post(NotificationEvent(
+                    NotificationKind.TALK_GROUP, notificationConnection, server,
+                    getApplication<Application>().getString(R.string.received_talk_group), "${clip.name}\n$date",
+                ))
+            }
+        }
     }
 
-    fun removeWhisperTarget(expected: Snapshot, channel: ULong?, memberUid: String?) {
-        val account = currentWhisperTargetSnapshot(expected)?.connectedChatAccount() ?: return
-        val selected = whisperTargetStore.selection(account)
-        val updated = when {
-            channel != null -> selected.removeChannel(channel)
-            memberUid != null -> selected.removeMember(memberUid)
-            else -> return
+    internal fun pauseChannelCapture() {
+        resumeContinuousAfterTalk = transmission?.takeIf {
+            transmissionMode == TransmissionMode.CONTINUOUS && sharingMicrophone
         }
-        if (updated == selected) return
         endTalk()
-        whisperTargetStore.update(account) { updated }
     }
 
-    fun clearWhisperTargets(expected: Snapshot) {
-        val account = currentWhisperTargetSnapshot(expected)?.connectedChatAccount() ?: return
-        endTalk()
-        whisperTargetStore.update(account) { WhisperTargetSelection.EMPTY }
-    }
-
-    private fun currentWhisperTargetSnapshot(expected: Snapshot): Snapshot? {
-        val account = expected.connectedChatAccount() ?: return null
-        if (!visible || account != chatAccount) return null
-        val current = session?.snapshot() ?: return null
-        return current.takeIf {
-            it.audioGeneration == expected.audioGeneration && it.connectedChatAccount() == account
-        }
-    }
-
-    fun activeWhisperTargets(state: Snapshot): uniffi.opents_core.WhisperTargets? {
-        val account = state.connectedChatAccount() ?: return null
-        if (account != chatAccount) return null
-        return whisperTargetStore.selection(account).active(state)
+    internal fun resumeChannelCapture() {
+        activationAttempted = false
     }
 
     fun setVoiceControlsVisible(shown: Boolean) {
         voiceControlsVisible = shown
         if (!shown) {
-            whisperHeld = false
+            talkGroups.cancel(this)
+            resumeContinuousAfterTalk = null
             endTalk()
         }
     }
@@ -1380,78 +1341,36 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     fun retryVoiceActivation() { activationAttempted = false }
 
-    fun beginWhisperHold(accessible: Boolean = false): Boolean {
-        if (!visible || whisperHeld || (sharingMicrophone && transmissionMode != TransmissionMode.VOICE_ACTIVATION)) return false
-        val state = session?.snapshot() ?: return false
-        val channel = state.currentChannel ?: return false
-        val request = activeWhisperTargets(state)?.let { ActiveTransmission(channel, state.audioGeneration, it) }
-            ?.takeIf { it.stillAvailable(state, whisperChannels.keys, whisperMembers.keys) }
-        // A physical press still silences channel VAD if the last recipient just went offline.
-        if (request == null && (accessible || transmissionMode != TransmissionMode.VOICE_ACTIVATION)) return false
-        endTalk()
-        whisperHeld = true
-        accessibleWhisperHold = accessible
-        pendingWhisper = request
-        updateAutomaticCapture(state)
-        return true
-    }
-
-    fun endWhisperHold() {
-        if (!whisperHeld) return
-        whisperHeld = false
-        endTalk()
-    }
-
     private fun updateAutomaticCapture(state: Snapshot) {
         val input = audio ?: return
-        if (!visible || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted ||
-            state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture) return
-        if (whisperHeld) {
-            val request = pendingWhisper ?: return
-            if (!request.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) {
-                pendingWhisper = null
-            } else if (input.captureIdle) {
-                pendingWhisper = null
-                startTransmission(request)
-            }
-            return
-        }
-        if (transmissionMode != TransmissionMode.VOICE_ACTIVATION || activationAttempted ||
+        if (talkGroups.held || !visible || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted ||
+            state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture ||
             sharingMicrophone || !input.captureIdle ||
             state.rooms.firstOrNull { it.id == state.currentChannel }?.mayTransmit() != true) return
-        if (getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        val interrupted = resumeContinuousAfterTalk
+        resumeContinuousAfterTalk = null
+        if (interrupted != null && interrupted.stillAvailable(state) && transmissionMode == TransmissionMode.CONTINUOUS) {
+            beginTalk()
+        } else if (transmissionMode == TransmissionMode.VOICE_ACTIVATION && !activationAttempted) {
             activationAttempted = beginTalk()
         }
     }
 
-    fun beginTalk(): Boolean = !whisperHeld && startTransmission(null)
-
-    private fun startTransmission(whisper: ActiveTransmission?): Boolean {
-        if (sharingMicrophone) return false
-        if (calibrating || microphoneMuted) return false
-        val state = session?.snapshot() ?: return false
+    fun beginTalk(): Boolean {
+        if (talkGroups.held || sharingMicrophone || calibrating || microphoneMuted) return false
+        val state = currentTalkSnapshot() ?: return false
         val channel = state.currentChannel ?: return false
-        if (!visible || state.reconnecting || state.audioGeneration != audioGeneration ||
-            state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
-        if (whisper != null && !whisper.stillAvailable(state, whisperChannels.keys, whisperMembers.keys)) return false
-        val targets = whisper?.targets
+        if (!visible || state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
         refreshMicrophoneAccess()
-        val useGate = targets == null && transmissionMode == TransmissionMode.VOICE_ACTIVATION
-        val gate = if (useGate) VoiceActivity(voiceThreshold) else null
-        if (audio?.talk(targets, gate) { captureLevel = it } != true) return false
-        transmission = ActiveTransmission(channel, state.audioGeneration, targets)
+        val gate = if (transmissionMode == TransmissionMode.VOICE_ACTIVATION) VoiceActivity(voiceThreshold) else null
+        if (audio?.talk(gate) { captureLevel = it } != true) return false
+        transmission = ActiveTransmission(channel, state.audioGeneration)
         sharingMicrophone = true
         return true
     }
 
-    fun endTalk(keepWhisperHold: Boolean = false) {
-        if (accessibleWhisperHold && !keepWhisperHold) {
-            whisperHeld = false
-            accessibleWhisperHold = false
-        }
+    fun endTalk() {
         activationAttempted = false
-        pendingWhisper = null
         transmission = null
         locallySpeaking = false
         captureLevel = -100f

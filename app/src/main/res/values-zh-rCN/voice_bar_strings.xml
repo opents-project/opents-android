@@ -5,9 +5,6 @@
     <string name="voice_start_continuous">开启持续发言</string>
     <string name="voice_input_idle">麦克风空闲</string>
     <string name="voice_allow_microphone">允许使用麦克风</string>
-    <string name="voice_whisper_paused">耳语已暂停</string>
-    <string name="voice_whispering">正在耳语</string>
-    <string name="voice_start_whisper">开始耳语</string>
     <string name="voice_start_talk">开始发言</string>
     <string name="voice_stop_talk">停止发言</string>
     <string name="voice_microphone_interrupted">麦克风输入已中断</string>
@@ -26,10 +23,7 @@
     <string name="route_hearing_aid">助听器</string>
     <string name="route_other">其他音频设备</string>
     <string name="voice_controls_recording">语音控制，正在录音</string>
-    <string name="voice_whisper_control">耳语</string>
     <string name="voice_talk_control">按键说话</string>
-    <string name="voice_stop_whisper">停止耳语</string>
-    <string name="whisper_remove_named_target">移除耳语目标 %1$s</string>
     <string name="voice_ready_to_talk">已准备发言</string>
     <string name="voice_output_muted_short">输出已静音</string>
     <string name="voice_output_unavailable_short">无音频输出</string>

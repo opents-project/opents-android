@@ -125,39 +125,6 @@ class ConnectionStore private constructor(private val context: Context) {
         check(editor.commit())
     }
 
-    fun whisperHistory(account: String): List<uniffi.opents_core.WhisperActivity> {
-        val records = JSONArray(preferences.getString("whispers:$account", "[]"))
-        return List(records.length()) { index ->
-            val record = records.getJSONObject(index)
-            fun names(key: String): List<String> = record.getJSONArray(key).let { values ->
-                List(values.length()) { values.getString(it) }
-            }
-            uniffi.opents_core.WhisperActivity(record.getString("time").toULong(),
-                record.getBoolean("outgoing"), names("members"), names("channels"))
-        }
-    }
-
-    fun appendWhisperHistory(
-        account: String, events: List<uniffi.opents_core.WhisperActivity>,
-    ): List<uniffi.opents_core.WhisperActivity> {
-        val history = (runCatching { whisperHistory(account) }.getOrDefault(emptyList()) + events).takeLast(100)
-        saveWhisperHistory(account, history)
-        return history
-    }
-
-    fun saveWhisperHistory(account: String, history: List<uniffi.opents_core.WhisperActivity>) {
-        val records = JSONArray()
-        history.takeLast(100).forEach { event ->
-            records.put(JSONObject().apply {
-                put("time", event.timestampMs.toString())
-                put("outgoing", event.outgoing)
-                put("members", JSONArray(event.members))
-                put("channels", JSONArray(event.channels))
-            })
-        }
-        preferences.edit().putString("whispers:$account", records.toString()).apply()
-    }
-
     fun preferredNickname(): String {
         preferences.getString("lastNickname", null)?.takeIf(String::isNotBlank)?.let { return it }
         val name = try {
@@ -197,11 +164,7 @@ class ConnectionStore private constructor(private val context: Context) {
         preferences.edit().putString("friends", JSONObject(friends).toString()).apply()
     }
 
-    fun whispersBlocked(): Boolean = preferences.getBoolean("blockWhispers", false)
 
-    fun saveWhispersBlocked(blocked: Boolean) {
-        preferences.edit().putBoolean("blockWhispers", blocked).apply()
-    }
 
     @Synchronized
     internal fun bookmarkLibrary(): BookmarkLibrary {

@@ -14,7 +14,6 @@
     <string name="tree_blocked">已在本地屏蔽</string>
     <string name="tree_local_mute">已在本地静音</string>
     <string name="tree_friend">好友</string>
-    <string name="tree_targets_unavailable">耳语目标不可用</string>
     <string name="tree_priority_speaker">优先发言者</string>
     <string name="tree_talk_requested">已申请发言权</string>
     <string name="tree_talk_granted">已获发言权</string>

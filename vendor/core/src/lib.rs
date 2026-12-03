@@ -49,7 +49,7 @@ use tsclientlib::prelude::*;
 use tsclientlib::{Connection, DisconnectOptions, InMessage, StreamItem};
 use tsproto_packets::packets::{AudioData, CodecType, Direction, Flags, OutCommand, PacketType};
 pub use voice::{
-    ConnectionQuality, SpeakerMix, SpeakerSpatialPosition, Voice, VoiceDiagnostics, WhisperActivity, WhisperTargets,
+    ConnectionQuality, SpeakerMix, SpeakerSpatialPosition, Voice, VoiceDiagnostics, WhisperTargets,
 };
 
 uniffi::setup_scaffolding!();
@@ -356,10 +356,6 @@ impl Session {
 
     pub fn set_blocked_senders(&self, uids: Vec<String>) {
         self.inbox.lock().unwrap().set_blocked_senders(uids);
-    }
-
-    pub fn set_incoming_whispers_blocked(&self, blocked: bool) {
-        self.voice.lock().unwrap().set_incoming_whispers_blocked(blocked);
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -1515,9 +1511,9 @@ async fn run(
 
 fn replace_audio(previous: &voice::AudioIo, current: &Mutex<Arc<Voice>>) -> voice::AudioIo {
     previous.voice.set_devices(false, false, false, false);
-    let next = Voice::pair_replacing(&previous.voice);
+    let next = Voice::pair();
     let mut current = current.lock().unwrap();
-    next.voice.set_incoming_whispers_blocked(current.incoming_whispers_blocked());
+    next.voice.inherit_talk_filter(&current);
     next.voice.copy_spatial_positions_from(&current);
     *current = next.voice.clone();
     next
@@ -1528,15 +1524,34 @@ mod reconnect_tests {
     use super::*;
 
     #[test]
-    fn reconnection_keeps_the_whisper_reception_setting() {
+    fn reconnecting_preserves_the_talk_sender_filter() {
+        use tsproto_packets::packets::{InAudioBuf, OutAudio};
+
         let original = Voice::pair();
         let current = Mutex::new(original.voice.clone());
-        original.voice.set_incoming_whispers_blocked(true);
+        let uid = tsproto_types::Uid::from_bytes(&[5; 20]);
+        original.voice.set_filtered_talk_senders(vec![uid.to_string()]);
         let replacement = replace_audio(&original, &current);
-        assert!(replacement.voice.incoming_whispers_blocked());
+        replacement.voice.set_devices(false, true, false, false);
 
-        replacement.voice.set_incoming_whispers_blocked(false);
-        assert!(!replace_audio(&replacement, &current).voice.incoming_whispers_blocked());
+        let mut data = [0; 512];
+        let len = voice::encoder().unwrap().encode_float(&[0.1; voice::FRAME], &mut data).unwrap();
+        let whisper = OutAudio::new(&AudioData::S2CWhisper {
+            id: 1,
+            from: 7,
+            codec: CodecType::OpusVoice,
+            data: &data[..len],
+        });
+        replacement.voice.receive_named(
+            InAudioBuf::try_new(Direction::S2C, whisper.into_vec()).unwrap(),
+            42,
+            Some(uid),
+            Some("Speaker"),
+        );
+        assert_eq!(replacement.voice.diagnostics().rx_packets, 0);
+        let clips = replacement.voice.take_talk_history(true);
+        assert_eq!(clips.len(), 1);
+        assert!(clips[0].not_played_live);
     }
 
     #[tokio::test(start_paused = true)]

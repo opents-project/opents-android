@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.opents_core.GroupKind
+import uniffi.opents_core.ListedGroup
 import uniffi.opents_core.Room
 import uniffi.opents_core.RoomMember
 import uniffi.opents_core.Snapshot
@@ -27,80 +29,109 @@ class VoiceAvailabilityTest {
     }
 
     @Test
-    fun unavailableWhisperTargetsReturnNoTargetsForTheCaptureGuard() {
+    fun missingEndpointsCannotResolveToAnOrdinaryChannelRoute() {
         val local = member(1u, "local", self = true)
         val peer = member(2u, "peer")
         val before = snapshot(room(1uL, local), room(2uL, peer))
         val after = snapshot(room(1uL, local))
-        val selectedChannels = setOf(2uL)
-        val selectedMembers = setOf("peer")
-
-        assertEquals(WhisperTargets(listOf(2uL), listOf("peer")),
-            before.visibleWhisperTargets(selectedChannels, selectedMembers))
-        assertNull(after.visibleWhisperTargets(selectedChannels, selectedMembers))
-        assertNull(after.visibleWhisperTargets(emptySet(), setOf("local")))
-        assertNull(after.visibleWhisperTargets(emptySet(), emptySet()))
+        val targets = listOf(target(TalkTargetKind.CHANNEL, "2"), target(TalkTargetKind.MEMBER, "peer"))
+        assertEquals(WhisperTargets(listOf(2uL), listOf("peer")), before.resolveTalkTargets(targets).wire)
+        assertNull(after.resolveTalkTargets(targets).wire)
+        assertTrue(after.resolveTalkTargets(targets).failed)
+        assertNull(after.resolveTalkTargets(listOf(target(TalkTargetKind.MEMBER, "local"))).wire)
+        assertNull(before.copy(reconnecting = true).resolveTalkTargets(targets).wire)
     }
 
     @Test
-    fun whisperTargetsContainOnlySelectedVisibleChannelsAndOtherMembers() {
-        val local = member(1u, "local", self = true)
-        val alice = member(2u, "alice")
-        val zig = member(3u, "zig")
-        val unrelated = member(4u, "unselected")
-        val noUid = member(5u, null)
-        val state = snapshot(room(5uL, zig, noUid), room(3uL, unrelated), room(1uL, local, alice, zig))
-
-        assertEquals(
-            WhisperTargets(listOf(1uL, 5uL), listOf("alice", "zig")),
-            state.visibleWhisperTargets(
-                selectedChannels = setOf(5uL, 1uL, 8uL),
-                selectedMembers = setOf("zig", "alice", "local", "departed"),
-            ),
-        )
+    fun mixedGroupsDeduplicateAndRejectServersAboveTheCombinedProtocolLimit() {
+        val serverGroup = ListedGroup(GroupKind.SERVER, 3uL, "Server group", 0u)
+        val channelGroup = ListedGroup(GroupKind.CHANNEL, 4uL, "Channel group", 0u)
+        val alice = member(2u, "alice").copy(serverGroups = listOf(serverGroup), channelGroup = channelGroup)
+        val extra = (3..33).map { member(it.toUShort(), "extra-$it").copy(serverGroups = listOf(serverGroup)) }
+        val state = snapshot(room(1uL, alice, *extra.toTypedArray()))
+        val targets = listOf(target(TalkTargetKind.CHANNEL, "1"), target(TalkTargetKind.MEMBER, "alice"),
+            target(TalkTargetKind.SERVER_GROUP, "3"), target(TalkTargetKind.CHANNEL_GROUP, "4"))
+        val overflow = state.resolveTalkTargets(targets)
+        assertNull(overflow.wire)
+        assertTrue(overflow.opened.isEmpty())
+        assertTrue(overflow.failed)
+        val withinLimit = snapshot(room(1uL, alice, *extra.dropLast(1).toTypedArray())).resolveTalkTargets(targets)
+        assertEquals(listOf(1uL), withinLimit.wire?.channels)
+        assertEquals(31, withinLimit.wire?.clientUids?.distinct()?.size)
+        assertTrue("alice" in withinLimit.wire!!.clientUids)
+        assertEquals(targets, withinLimit.opened)
+        assertFalse(withinLimit.failed)
+        assertNull(state.resolveTalkTargets(listOf(targets.first().copy(server = "another"))).wire)
     }
 
     @Test
-    fun activeCaptureRequiresTheOriginalChannelGenerationPowerAndWhisperTargets() {
+    fun activeChannelCaptureRequiresOriginalChannelGenerationAndPower() {
         val local = member(1u, "local", self = true)
-        val peer = member(2u, "peer")
-        val original = room(1uL, local, peer)
+        val original = room(1uL, local)
         val state = snapshot(original, room(2uL))
-        val selected = setOf("peer")
-        val whisper = ActiveTransmission(1uL, 1uL, state.visibleWhisperTargets(emptySet(), selected))
-        val channelTalk = whisper.copy(targets = null)
-        assertTrue(whisper.stillAvailable(state, emptySet(), selected))
-        assertFalse(whisper.stillAvailable(state.copy(rooms = listOf(room(1uL, local))), emptySet(), selected))
+        val channelTalk = ActiveTransmission(1uL, 1uL)
+        assertTrue(channelTalk.stillAvailable(state))
         for (changed in listOf(state.copy(currentChannel = 2uL), state.copy(audioGeneration = 2uL),
             state.copy(reconnecting = true), state.copy(rooms = listOf(original.copy(neededTalkPower = 4))))) {
-            assertFalse(channelTalk.stillAvailable(changed, emptySet(), emptySet()))
-            assertFalse(whisper.stillAvailable(changed, emptySet(), selected))
+            assertFalse(channelTalk.stillAvailable(changed))
         }
     }
 
     @Test
-    fun savedTargetsResolveOnlyAgainstTheLatestLiveSnapshot() {
+    fun migratesLegacyTargetsUsingStableServerChannelAndMemberIdentifiers() {
         val peer = member(9u, "stable-peer")
-        val state = snapshot(room(1uL), room(2uL, peer))
+        val state = snapshot(room(1uL), room(ULong.MAX_VALUE, peer))
         val account = checkNotNull(state.connectedChatAccount())
-        val disk = mutableMapOf<String, String>()
-        fun store() = WhisperTargetStore(disk::get) { key, value ->
-            if (value == null) disk.remove(key) else disk[key] = value
-        }
-        store().update(account) { it.toggleChannel(2uL, "Room").toggleMember("stable-peer", "Peer") }
-        val reopened = store().apply { open(account) }
-        val restored = reopened.selection(account)
-
-        val reconnected = state.copy(audioGeneration = 2uL, rooms = listOf(room(1uL), room(2uL, peer.copy(clientId = 15u))))
-        assertEquals(account, reconnected.connectedChatAccount())
-        assertEquals(WhisperTargets(listOf(2uL), listOf("stable-peer")), restored.active(reconnected))
-        val noLongerVisible = reconnected.copy(rooms = listOf(room(1uL, peer.copy(uid = "unrelated"))))
-        assertNull(restored.active(noLongerVisible))
-        assertEquals(restored, reopened.selection(account))
-        assertNull(state.copy(reconnecting = true).connectedChatAccount())
-        assertNull(state.copy(currentChannel = null).connectedChatAccount())
-        assertNull(state.copy(serverKey = null).connectedChatAccount())
+        val old = """{"channels":{"18446744073709551615":"Saved room"},"members":{"stable-peer":"Saved peer"}}"""
+        val targets = decodeLegacyTalkTargets(account, "Fixture", old)
+        assertEquals(listOf("Saved room", "Saved peer"), targets.map { it.name })
+        assertEquals(listOf(account, account), targets.map { it.account })
+        assertNull(state.copy(identityUid = "another local identity").resolveTalkTargets(targets).wire)
+        val reconnected = state.copy(audioGeneration = 2uL, rooms =
+            listOf(room(1uL), room(ULong.MAX_VALUE, peer.copy(clientId = 15u))))
+        assertEquals(WhisperTargets(listOf(ULong.MAX_VALUE), listOf("stable-peer")),
+            reconnected.resolveTalkTargets(targets).wire)
+        assertNull(reconnected.copy(rooms = emptyList()).resolveTalkTargets(targets).wire)
     }
+
+    @Test
+    fun sameServerConnectionsKeepTheirOwnIdentityAndTargetsAfterRestart() {
+        val alice = member(2u, "alice")
+        val first = snapshot(room(1uL, alice))
+        val second = first.copy(identityUid = "second identity")
+        val targetFromFirst = first.talkTargets().first { it.kind == TalkTargetKind.MEMBER }
+        val targetFromSecond = second.talkTargets().first { it.kind == TalkTargetKind.MEMBER }
+        assertFalse(targetFromFirst.key == targetFromSecond.key)
+        val group = TalkGroup("two-identities", "Fixture", listOf(targetFromFirst, targetFromSecond))
+        val restored = decodeTalkGroups(encodeTalkGroups(listOf(group))).single()
+        assertEquals(group, restored)
+        val firstResolution = first.resolveTalkTargets(restored.targets)
+        val secondResolution = second.resolveTalkTargets(restored.targets)
+        assertEquals(listOf(targetFromFirst), firstResolution.opened)
+        assertEquals(listOf(targetFromSecond), secondResolution.opened)
+        assertNull(first.resolveTalkTargets(listOf(targetFromSecond)).wire)
+        assertNull(second.resolveTalkTargets(listOf(targetFromFirst)).wire)
+
+        val oldGroup = """[{"id":"before-identity","name":"Fixture","targets":[
+            {"server":"fixture","serverName":"Fixture","kind":"MEMBER","id":"alice","name":"Alice"}]}]"""
+        val unassigned = decodeTalkGroups(oldGroup).single()
+        assertNull(first.resolveTalkTargets(unassigned.targets).wire)
+        assertNull(second.resolveTalkTargets(unassigned.targets).wire)
+    }
+
+    @Test
+    fun historyShowsReadableTargetsWithoutLosingLegacyRouteDetails() {
+        val storedDetails = listOf("First server · Qv00+/A= · Alice", "First server · Qv00+/A= · Ops · East")
+        val oldClip = TalkClip("legacy", 0, "Dispatch", storedDetails, outgoing = true)
+        assertEquals(listOf("Alice", "Ops · East"), oldClip.targetSummary)
+        assertEquals(storedDetails, oldClip.detail)
+
+        val current = oldClip.copy(detail = listOf("Other server · Alice"), targetNames = listOf("Alice", "Alice"))
+        assertEquals(listOf("Alice"), current.targetSummary)
+        assertEquals(listOf("Other server · Alice"), current.detail)
+    }
+
+    private fun target(kind: TalkTargetKind, id: String) = TalkTarget("fixture", "local", "Fixture", kind, id, id)
 
     private fun snapshot(vararg rooms: Room) = Snapshot(
         server = "Fixture",

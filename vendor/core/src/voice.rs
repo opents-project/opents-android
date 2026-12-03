@@ -1,7 +1,7 @@
 //! The wire uses Opus. The Apple adapter supplies mono or stereo 48 kHz PCM in 20 ms
 //! frames and pulls interleaved stereo PCM from the per-speaker jitter buffers.
 use crate::receive_audio::{ReceiveError, Talker};
-use audiopus::{coder::Encoder, Application, Channels, SampleRate};
+use audiopus::{coder::{Decoder, Encoder}, Application, Channels, SampleRate};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::collections::{hash_map::Entry, HashMap, HashSet, VecDeque};
 use std::sync::{
@@ -23,45 +23,126 @@ const SPEAKING_RMS_THRESHOLD: f64 = 0.002;
 const PRIORITY_HOLD: Duration = Duration::from_millis(80);
 type IdentityUid = [u8; 20];
 const MAX_WHISPER_TARGETS: usize = 32;
-const WHISPER_ACTIVITY_LIMIT: usize = 100;
-const WHISPER_SPURT_IDLE: Duration = Duration::from_secs(2);
-
 #[derive(Clone, uniffi::Record)]
 pub struct WhisperTargets {
     pub channels: Vec<u64>,
     pub client_uids: Vec<String>,
 }
 
+// Local talk-group audio history; independent of the live playback/mixing queue.
+const ARCHIVE_RATE: usize = 16_000;
+const ARCHIVE_LIMIT: usize = ARCHIVE_RATE * 60;
+const ARCHIVE_IDLE: Duration = Duration::from_millis(900);
+
 #[derive(uniffi::Record)]
-pub struct WhisperActivity {
+pub struct TalkHistoryClip {
+    pub sender_uid: String,
+    pub sender: String,
     pub timestamp_ms: u64,
-    pub outgoing: bool,
-    pub members: Vec<String>,
-    pub channels: Vec<String>,
+    pub pcm: Vec<i16>,
+    pub not_played_live: bool,
+}
+
+struct ArchivedSpurt {
+    clip: TalkHistoryClip,
+    decoder: Decoder,
+    newest: u16,
+    last: Instant,
 }
 
 #[derive(Default)]
-struct WhisperActivityQueue(Mutex<VecDeque<WhisperActivity>>);
+struct TalkHistory {
+    active: HashMap<Source, ArchivedSpurt>,
+    complete: VecDeque<TalkHistoryClip>,
+}
 
-impl WhisperActivityQueue {
-    fn record(&self, outgoing: bool, members: Vec<String>, channels: Vec<String>) {
-        if members.is_empty() && channels.is_empty() {
+impl TalkHistory {
+    fn finish(&mut self, source: Source) {
+        if let Some(spurt) = self.active.remove(&source) {
+            if !spurt.clip.pcm.is_empty() {
+                self.push_completed(spurt.clip);
+            }
+        }
+    }
+
+    fn push_completed(&mut self, clip: TalkHistoryClip) {
+        if self.complete.len() >= 12 {
+            self.complete.pop_front();
+        }
+        self.complete.push_back(clip);
+    }
+
+    fn finish_idle(&mut self, now: Instant) {
+        let expired: Vec<_> = self.active.iter().filter_map(|(source, clip)|
+            (now.saturating_duration_since(clip.last) >= ARCHIVE_IDLE).then_some(*source)).collect();
+        for source in expired {
+            self.finish(source);
+        }
+    }
+
+    fn receive(&mut self, source: Source, audio: &AudioData<'_>, uid: IdentityUid, sender: &str, live: bool) {
+        if !matches!(audio.codec(), CodecType::OpusVoice | CodecType::OpusMusic) {
             return;
         }
-        let timestamp_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|time| time.as_millis() as u64)
-            .unwrap_or_default();
-        let mut events = self.0.lock().unwrap();
-        if events.len() == WHISPER_ACTIVITY_LIMIT {
-            events.pop_front();
+        let now = Instant::now();
+        self.finish_idle(now);
+        let id = audio.id();
+        let payload = audio.data();
+        if let Some(previous) = self.active.get(&source) {
+            if (id.wrapping_sub(previous.newest) as i16) <= 0 {
+                return;
+            }
         }
-        events.push_back(WhisperActivity {
-            timestamp_ms,
-            outgoing,
-            members,
-            channels,
+        if payload.len() <= 1 {
+            self.finish(source);
+            return;
+        }
+        if self.active.get(&source).is_some_and(|spurt| spurt.clip.not_played_live == live) {
+            self.finish(source);
+        }
+        if !self.active.contains_key(&source) && self.active.len() >= 8 {
+            return;
+        }
+        let Some(wire) = payload.try_into().ok() else { return };
+        let spurt = match self.active.entry(source) {
+            Entry::Occupied(spurt) => spurt.into_mut(),
+            Entry::Vacant(slot) => {
+                let Ok(decoder) = Decoder::new(SampleRate::Hz16000, Channels::Mono) else { return };
+                slot.insert(ArchivedSpurt {
+                    clip: TalkHistoryClip {
+                        sender: sender.to_owned(),
+                        sender_uid: STANDARD.encode(uid),
+                        timestamp_ms: SystemTime::now()
+                            .duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+                        pcm: Vec::new(),
+                        not_played_live: !live,
+                    },
+                    decoder,
+                    newest: id,
+                    last: now,
+                })
+            }
+        };
+        let mut pcm = [0i16; 1_920];
+        let Ok(samples) = spurt.decoder.decode(Some(wire), (&mut pcm[..]).try_into().unwrap(), false) else { return };
+        let remaining = (ARCHIVE_LIMIT - spurt.clip.pcm.len()).min(samples);
+        spurt.clip.pcm.extend_from_slice(&pcm[..remaining]);
+        let complete = (spurt.clip.pcm.len() == ARCHIVE_LIMIT).then(|| {
+            let next = TalkHistoryClip {
+                sender_uid: spurt.clip.sender_uid.clone(),
+                sender: spurt.clip.sender.clone(),
+                timestamp_ms: SystemTime::now()
+                    .duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+                pcm: pcm[remaining..samples].to_vec(),
+                not_played_live: !live,
+            };
+            std::mem::replace(&mut spurt.clip, next)
         });
+        spurt.newest = id;
+        spurt.last = now;
+        if let Some(complete) = complete {
+            self.push_completed(complete);
+        }
     }
 }
 
@@ -173,22 +254,6 @@ impl PacketDestination {
         }
     }
 
-    fn record_whisper(&self, book: &data::Connection, activity: &WhisperActivityQueue) {
-        let Self::Whisper { channels, clients } = self else {
-            return;
-        };
-        let members = clients
-            .iter()
-            .filter_map(|id| book.clients.get(&ClientId(*id)))
-            .map(|member| member.name.clone())
-            .collect();
-        let channels = channels
-            .iter()
-            .filter_map(|id| book.channels.get(&tsclientlib::ChannelId(*id)))
-            .map(|channel| channel.name.clone())
-            .collect();
-        activity.record(true, members, channels);
-    }
 }
 
 pub(crate) struct SentAudio {
@@ -231,7 +296,11 @@ impl DeviceState {
 struct CaptureState {
     generation: u64,
     has_channel: bool,
+    devices: DeviceState,
     device_enabled: bool,
+    group_whisper: Option<u64>,
+    last_group_whisper_sent: u64,
+    channel_capture_suppressed: bool,
     destination: CaptureDestination,
 }
 
@@ -241,7 +310,12 @@ impl CaptureState {
     }
 
     fn epoch(&self) -> u64 {
-        if self.has_channel && self.device_enabled {
+        let enabled = if self.group_whisper.is_some() {
+            matches!(self.destination, CaptureDestination::Whisper { .. })
+        } else {
+            self.device_enabled && !self.channel_capture_suppressed
+        };
+        if self.has_channel && enabled {
             self.generation
         } else {
             0
@@ -346,26 +420,6 @@ impl Arrival {
 // Whisper and ordinary talk spurts use independent packet ID sequences.
 type Source = (ClientId, u64, bool);
 
-struct WhisperSpurt {
-    newest: u16,
-    last: Instant,
-    ended: bool,
-}
-
-impl WhisperSpurt {
-    fn advance(&mut self, id: u16, now: Instant, end: bool) -> bool {
-        let forward = id.wrapping_sub(self.newest);
-        if forward == 0 || forward >= 0x8000 {
-            return false;
-        }
-        let starts = self.ended && !end;
-        self.newest = id;
-        self.last = now;
-        self.ended = end;
-        starts
-    }
-}
-
 #[derive(Default)]
 struct Priority {
     channel: Option<tsclientlib::ChannelId>,
@@ -379,7 +433,7 @@ struct Priority {
 struct Playback {
     streams: HashMap<Source, (Option<IdentityUid>, Talker)>,
     blocked_uids: HashSet<IdentityUid>,
-    incoming_whispers_blocked: bool,
+    filtered_talk_senders: HashSet<IdentityUid>,
     controls: HashMap<u64, SpeakerMix>,
     spatial_positions: HashMap<u64, (SpeakerSpatialPosition, spatial_audio::Parameters)>,
     spatial_streams: HashMap<Source, spatial_audio::Stream>,
@@ -387,25 +441,9 @@ struct Playback {
     audible_at: HashMap<Source, Instant>,
     priority: Priority,
     stats: VoiceDiagnostics,
-    whisper_spurts: HashMap<Source, WhisperSpurt>,
 }
 
 impl Playback {
-    fn whisper_started(&mut self, source: Source, id: u16, now: Instant, end: bool) -> bool {
-        if let Some(spurt) = self.whisper_spurts.get_mut(&source) {
-            if now.saturating_duration_since(spurt.last) < WHISPER_SPURT_IDLE {
-                return spurt.advance(id, now, end);
-            }
-        }
-        if end {
-            return false;
-        }
-        self.whisper_spurts
-            .retain(|_, spurt| now.saturating_duration_since(spurt.last) < WHISPER_SPURT_IDLE);
-        self.whisper_spurts.insert(source, WhisperSpurt { newest: id, last: now, ended: false });
-        true
-    }
-
     fn render(&mut self) -> Vec<f32> {
         let mut output = vec![0.0; FRAME * 2];
         let mut ordinary = [0.0; FRAME * 2];
@@ -472,7 +510,6 @@ impl Playback {
         self.arrivals.remove(&source);
         self.audible_at.remove(&source);
         self.spatial_streams.remove(&source);
-        self.whisper_spurts.remove(&source);
     }
 
     fn member_is_speaking_at(&self, client_id: u16, database_id: u64, now: Instant) -> bool {
@@ -501,12 +538,12 @@ pub struct Voice {
     last_tx_at: Mutex<Option<Instant>>,
     capture: mpsc::Sender<CapturedFrame>,
     capture_state: Mutex<CaptureState>,
+    talk_history: Mutex<TalkHistory>,
     tx_enqueued: AtomicU64,
     tx_full: AtomicU64,
     tx_sent: AtomicU64,
     enabled: watch::Sender<DeviceState>,
     playback: Mutex<Playback>,
-    whisper_activity: Arc<WhisperActivityQueue>,
 }
 
 pub(crate) struct AudioIo {
@@ -542,6 +579,9 @@ impl AudioIo {
         capture.invalidate();
         capture.has_channel = route.is_some();
         capture.destination.suspend_whisper();
+        if capture.group_whisper.is_some() {
+            self.voice.enabled.send_replace(capture.devices);
+        }
         Ok(true)
     }
 
@@ -580,7 +620,7 @@ impl AudioIo {
         };
         // Serialize dispatch with a mute or route switch. The earlier check keeps
         // already-retired frames out of the encoder.
-        let capture = self.voice.capture_state.lock().unwrap();
+        let mut capture = self.voice.capture_state.lock().unwrap();
         if epoch != capture.epoch() {
             return Ok(false);
         }
@@ -595,10 +635,8 @@ impl AudioIo {
         connection
             .send_audio(packet)
             .map_err(|error| error.to_string())?;
-        if previous.is_none() && !sent.is_channel() {
-            if let Ok(book) = connection.get_state() {
-                sent.destination.record_whisper(book, &self.voice.whisper_activity);
-            }
+        if capture.group_whisper == Some(epoch) && !sent.is_channel() {
+            capture.last_group_whisper_sent = epoch;
         }
         *previous = Some(sent);
         Ok(true)
@@ -637,14 +675,6 @@ impl AudioIo {
 
 impl Voice {
     pub(crate) fn pair() -> AudioIo {
-        Self::pair_with_whisper_activity(Arc::default())
-    }
-
-    pub(crate) fn pair_replacing(previous: &Self) -> AudioIo {
-        Self::pair_with_whisper_activity(previous.whisper_activity.clone())
-    }
-
-    fn pair_with_whisper_activity(whisper_activity: Arc<WhisperActivityQueue>) -> AudioIo {
         let (capture, frames) = mpsc::channel(4);
         let (enabled, changes) = watch::channel(DeviceState::default());
         AudioIo {
@@ -658,18 +688,19 @@ impl Voice {
                 member_quality: Mutex::default(),
                 last_tx_at: Mutex::default(),
                 capture_state: Mutex::default(),
+                talk_history: Mutex::default(),
                 tx_enqueued: AtomicU64::new(0),
                 tx_full: AtomicU64::new(0),
                 tx_sent: AtomicU64::new(0),
                 enabled,
                 playback: Mutex::default(),
-                whisper_activity,
             }),
         }
     }
 
-    pub(crate) fn incoming_whispers_blocked(&self) -> bool {
-        self.playback.lock().unwrap().incoming_whispers_blocked
+    pub(crate) fn inherit_talk_filter(&self, previous: &Self) {
+        let filtered = previous.playback.lock().unwrap().filtered_talk_senders.clone();
+        self.playback.lock().unwrap().filtered_talk_senders = filtered;
     }
 
     pub(crate) fn copy_spatial_positions_from(&self, previous: &Self) {
@@ -681,18 +712,6 @@ impl Voice {
         let mut playback = self.playback.lock().unwrap();
         playback.spatial_positions.clear();
         playback.spatial_streams.clear();
-    }
-
-    pub(crate) fn set_incoming_whispers_blocked(&self, blocked: bool) {
-        let mut playback = self.playback.lock().unwrap();
-        playback.incoming_whispers_blocked = blocked;
-        if blocked {
-            playback.streams.retain(|source, _| !source.2);
-            playback.arrivals.retain(|source, _| !source.2);
-            playback.audible_at.retain(|source, _| !source.2);
-            playback.spatial_streams.retain(|source, _| !source.2);
-            playback.whisper_spurts.clear();
-        }
     }
 
     pub(crate) fn update_quality(&self, stats: &tsclientlib::ConnectionStats) {
@@ -730,19 +749,30 @@ impl Voice {
     ) {
         let mut playback = self.playback.lock().unwrap();
         let devices = *self.enabled.borrow();
-        if !devices.output || devices.output_muted {
-            return;
-        }
         let (from, whisper) = match packet.data().data() {
             AudioData::S2C { from, .. } => (*from, false),
             AudioData::S2CWhisper { from, .. } => (*from, true),
             _ => return,
         };
-        if whisper && playback.incoming_whispers_blocked {
-            return;
-        }
         let source = (ClientId(from), database_id, whisper);
         let uid = identity_uid(uid);
+        let blocked = uid.is_some_and(|uid| playback.blocked_uids.contains(&uid));
+        let mix = playback.controls.get(&database_id).copied().unwrap_or_default();
+        let filtered = whisper && if let Some(uid) = uid {
+            playback.filtered_talk_senders.contains(&uid)
+        } else {
+            !playback.filtered_talk_senders.is_empty()
+        };
+        let live = !filtered && devices.output && !devices.output_muted
+            && !mix.muted && mix.gain > 0.0;
+        if whisper && !blocked && database_id != 0 {
+            if let (Some(uid), Some(sender)) = (uid, sender.filter(|s| !s.is_empty())) {
+                self.talk_history.lock().unwrap().receive(source, packet.data().data(), uid, sender, live);
+            }
+        }
+        if filtered || !devices.output || devices.output_muted {
+            return;
+        }
         let unresolved = (source.0, 0, whisper);
         if database_id != 0 && uid.is_some() && playback.streams.contains_key(&unresolved) {
             // Flush frames received before the book could identify this transport ID.
@@ -778,14 +808,6 @@ impl Voice {
         };
         if !end {
             playback.stats.rx_packets += 1;
-        }
-        if result.is_ok() && whisper && database_id != 0 && uid.is_some() {
-            let mix = playback.controls.get(&database_id).copied().unwrap_or_default();
-            if let Some(sender) = sender.filter(|name| !name.is_empty() && !mix.muted && mix.gain > 0.0) {
-                if playback.whisper_started(source, id, now, end) {
-                    self.whisper_activity.record(false, vec![sender.to_owned()], Vec::new());
-                }
-            }
         }
         match result {
             Ok(_) if end => {
@@ -863,8 +885,21 @@ impl Voice {
 
 #[uniffi::export]
 impl Voice {
-    pub fn take_whisper_activity(&self) -> Vec<WhisperActivity> {
-        self.whisper_activity.0.lock().unwrap().drain(..).collect()
+    pub fn clear_talk_history(&self) {
+        *self.talk_history.lock().unwrap() = TalkHistory::default();
+    }
+
+    pub fn take_talk_history(&self, finish: bool) -> Vec<TalkHistoryClip> {
+        let mut history = self.talk_history.lock().unwrap();
+        if finish {
+            let sources: Vec<_> = history.active.keys().copied().collect();
+            for source in sources {
+                history.finish(source);
+            }
+        } else {
+            history.finish_idle(Instant::now());
+        }
+        history.complete.drain(..).collect()
     }
 
     pub fn set_devices(&self, microphone: bool, output: bool, mic_muted: bool, output_muted: bool) {
@@ -894,7 +929,16 @@ impl Voice {
                 capture.invalidate();
                 capture.destination.suspend_whisper();
             }
+            let devices_changed = capture.devices != devices;
+            if devices_changed && capture.group_whisper.is_some() {
+                capture.invalidate();
+                capture.destination.suspend_whisper();
+            }
+            capture.devices = devices;
             capture.device_enabled = device_enabled;
+            if capture.group_whisper.is_some() && !devices_changed {
+                return;
+            }
             self.enabled.send_if_modified(|previous| {
                 if *previous == devices {
                     return false;
@@ -909,7 +953,6 @@ impl Voice {
             playback.arrivals.clear();
             playback.audible_at.clear();
             playback.spatial_streams.clear();
-            playback.whisper_spurts.clear();
             playback.priority.active_at = None;
         }
     }
@@ -924,24 +967,60 @@ impl Voice {
         self.capture_state.lock().unwrap().epoch()
     }
 
-    /// Call with the platform capture gate closed. A failed whisper route
-    /// remains blocked until explicitly cleared.
-    pub fn set_whisper_targets(&self, targets: Option<WhisperTargets>) -> bool {
-        let mut destination =
-            targets.map_or(CaptureDestination::Channel, CaptureDestination::whisper);
+    /// Fence ordinary channel frames before taking over the physical microphone.
+    pub fn set_channel_capture_suppressed(&self, suppressed: bool) {
         let mut capture = self.capture_state.lock().unwrap();
-        if matches!(destination, CaptureDestination::Channel)
-            && matches!(capture.destination, CaptureDestination::Channel)
+        if capture.channel_capture_suppressed != suppressed {
+            capture.channel_capture_suppressed = suppressed;
+            capture.invalidate();
+        }
+    }
+
+    /// Route a shared physical microphone to explicit whisper destinations only.
+    /// The token authorizes exactly one capture generation, never ordinary channel audio.
+    pub fn begin_group_whisper(&self, targets: WhisperTargets) -> u64 {
+        let destination = CaptureDestination::whisper(targets);
+        let mut capture = self.capture_state.lock().unwrap();
+        if !capture.has_channel
+            || capture.devices.mic_muted
+            || capture.devices.output_muted
+            || capture.group_whisper.is_some()
+            || !matches!(capture.destination, CaptureDestination::Channel)
+            || !matches!(destination, CaptureDestination::Whisper { .. })
         {
-            return true;
+            return 0;
         }
-        if !capture.has_channel || !capture.device_enabled {
-            destination.suspend_whisper();
-        }
-        let available = !matches!(destination, CaptureDestination::Unavailable);
         capture.invalidate();
         capture.destination = destination;
-        available
+        let token = capture.generation;
+        capture.group_whisper = Some(token);
+        self.enabled.send_replace(DeviceState {
+            microphone: true,
+            output: true,
+            mic_muted: false,
+            output_muted: false,
+        });
+        token
+    }
+
+    pub fn group_whisper_active(&self, token: u64) -> bool {
+        let capture = self.capture_state.lock().unwrap();
+        capture.group_whisper == Some(token) && capture.epoch() == token
+    }
+
+    pub fn group_whisper_has_sent(&self, token: u64) -> bool {
+        token != 0 && self.capture_state.lock().unwrap().last_group_whisper_sent == token
+    }
+
+    pub fn end_group_whisper(&self, token: u64) {
+        let mut capture = self.capture_state.lock().unwrap();
+        if capture.group_whisper != Some(token) {
+            return;
+        }
+        capture.invalidate();
+        capture.group_whisper = None;
+        capture.destination = CaptureDestination::Channel;
+        self.enabled.send_replace(capture.devices);
     }
 
     pub fn submit_pcm(&self, epoch: u64, samples: Vec<f32>) {
@@ -1051,6 +1130,20 @@ impl Voice {
             playback.spatial_positions.remove(&database_id);
             playback.spatial_streams.retain(|source, _| source.1 != database_id);
         }
+    }
+
+    /// Applies only to live whispers. Their archive and ordinary channel audio stay independent.
+    pub fn set_filtered_talk_senders(&self, uids: Vec<String>) {
+        let filtered: HashSet<IdentityUid> = uids.iter()
+            .filter_map(|uid| STANDARD.decode(uid).ok()?.try_into().ok()).collect();
+        let mut playback = self.playback.lock().unwrap();
+        let sources: Vec<_> = playback.streams.iter()
+            .filter(|(source, (uid, _))| source.2 && uid.map_or(!filtered.is_empty(), |id| filtered.contains(&id)))
+            .map(|(source, _)| *source).collect();
+        for source in sources {
+            playback.forget_speaker(source);
+        }
+        playback.filtered_talk_senders = filtered;
     }
 
     pub fn set_blocked_speaker_uids(&self, uids: Vec<String>) {
@@ -1250,12 +1343,13 @@ mod tests {
     }
 
     #[test]
-    fn blocking_incoming_whispers_flushes_only_whisper_audio() {
+    fn filtering_a_talk_sender_flushes_only_their_whispers() {
         let voice = Voice::pair().voice;
         voice.set_devices(false, true, false, false);
         let encoder = encoder().unwrap();
         let client = 7;
         let database = 42;
+        let uid = Uid::from_bytes(&[5; 20]);
         let deliver_whisper = |id| {
             let ordinary = tone_packet(&encoder, id, client, 880.0);
             let ordinary = InAudioBuf::try_new(Direction::S2C, ordinary).unwrap();
@@ -1265,7 +1359,10 @@ mod tests {
                 codec: CodecType::OpusVoice,
                 data: ordinary.data().data().data(),
             });
-            deliver(&voice, whisper.into_vec(), database);
+            voice.receive_named(
+                InAudioBuf::try_new(Direction::S2C, whisper.into_vec()).unwrap(),
+                database, Some(uid), Some("Speaker"),
+            );
         };
         let audible = || channel_rms(&voice.playback_frame(), 0) > SPEAKING_RMS_THRESHOLD;
 
@@ -1276,7 +1373,7 @@ mod tests {
         let source = (ClientId(client), database, true);
         assert!(voice.playback.lock().unwrap().audible_at.contains_key(&source));
 
-        voice.set_incoming_whispers_blocked(true);
+        voice.set_filtered_talk_senders(vec![uid.to_string()]);
         {
             let playback = voice.playback.lock().unwrap();
             assert!(!playback.streams.contains_key(&source));
@@ -1295,13 +1392,80 @@ mod tests {
         }
         assert!((0..8).any(|_| audible()));
 
-        voice.set_incoming_whispers_blocked(false);
+        voice.set_filtered_talk_senders(vec![]);
         deliver_whisper(16);
         assert!(voice.playback.lock().unwrap().streams.contains_key(&source));
     }
 
     #[test]
-    fn whisper_history_counts_spurts_and_ignores_blocked_or_unidentified_packets() {
+    fn local_talk_history_can_keep_a_filtered_clip_without_playing_it() {
+        let voice = Voice::pair().voice;
+        voice.set_devices(false, true, false, false);
+        let encoder = encoder().unwrap();
+        let uid = Uid::from_bytes(&[5; 20]);
+        voice.set_filtered_talk_senders(vec![uid.to_string()]);
+        let receive = |id: u16, end: bool| {
+            let tone = InAudioBuf::try_new(Direction::S2C, tone_packet(&encoder, id, 7, 800.0))
+                .unwrap();
+            let data = if end { &[] } else { tone.data().data().data() };
+            let packet = OutAudio::new(&AudioData::S2CWhisper {
+                id, from: 7, codec: CodecType::OpusVoice, data,
+            });
+            voice.receive_named(
+                InAudioBuf::try_new(Direction::S2C, packet.into_vec()).unwrap(),
+                42, Some(uid), Some("Speaker"),
+            );
+        };
+
+        receive(1, false);
+        voice.clear_talk_history();
+        assert!(voice.take_talk_history(true).is_empty());
+        for id in 2..7 {
+            receive(id, false);
+        }
+        receive(7, true);
+        let history = voice.take_talk_history(false);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].sender, "Speaker");
+        assert!(history[0].not_played_live);
+        assert_eq!(history[0].sender_uid, uid.to_string());
+        assert!(history[0].pcm.iter().any(|n| n.unsigned_abs() > 20));
+        assert!(voice.playback_frame().iter().all(|n| *n == 0.0));
+
+        voice.set_blocked_speaker_uids(vec![uid.to_string()]);
+        receive(8, false);
+        receive(9, true);
+        assert!(voice.take_talk_history(true).is_empty());
+    }
+
+    #[test]
+    fn local_talk_history_splits_long_spurts_without_losing_samples() {
+        let voice = Voice::pair().voice;
+        voice.set_devices(false, true, false, false);
+        let uid = Uid::from_bytes(&[5; 20]);
+        voice.set_filtered_talk_senders(vec![uid.to_string()]);
+        let encoder = encoder().unwrap();
+        let packet = InAudioBuf::try_new(Direction::S2C, tone_packet(&encoder, 1, 7, 800.0)).unwrap();
+        let data = packet.data().data().data();
+        let samples_per_packet = ARCHIVE_RATE / 50;
+        let packets = ARCHIVE_LIMIT / samples_per_packet + 1;
+        for id in 0..packets {
+            let packet = OutAudio::new(&AudioData::S2CWhisper {
+                id: id as u16, from: 7, codec: CodecType::OpusVoice, data,
+            });
+            voice.receive_named(
+                InAudioBuf::try_new(Direction::S2C, packet.into_vec()).unwrap(),
+                42, Some(uid), Some("Speaker"),
+            );
+        }
+        let clips = voice.take_talk_history(true);
+        assert_eq!(clips.iter().map(|clip| clip.pcm.len()).collect::<Vec<_>>(),
+            vec![ARCHIVE_LIMIT, samples_per_packet]);
+        assert!(clips.iter().all(|clip| clip.not_played_live));
+    }
+
+    #[test]
+    fn talk_history_ignores_duplicate_unidentified_and_blocked_packets() {
         let audio = Voice::pair();
         let voice = &audio.voice;
         voice.set_devices(false, true, false, false);
@@ -1326,32 +1490,20 @@ mod tests {
         };
 
         receive(10, false, false);
-        assert!(voice.take_whisper_activity().is_empty());
+        assert!(voice.take_talk_history(true).is_empty());
         receive(11, false, true);
         receive(12, false, true);
         receive(12, false, true);
-        receive(14, true, true);
-        receive(13, false, true);
-        receive(15, false, true);
-        let events = voice.take_whisper_activity();
-        assert_eq!(events.len(), 2);
-        assert!(events.iter().all(|event| {
-            !event.outgoing && event.members == ["Speaker"] && event.channels.is_empty()
-        }));
+        receive(13, true, true);
+        let clips = voice.take_talk_history(false);
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].sender, "Speaker");
+        assert_eq!(clips[0].sender_uid, uid.to_string());
+        assert_eq!(clips[0].pcm.len(), 2 * ARCHIVE_RATE / 50);
 
-        voice.set_incoming_whispers_blocked(true);
-        receive(16, false, true);
-        assert!(voice.take_whisper_activity().is_empty());
-        voice.set_incoming_whispers_blocked(false);
         voice.set_blocked_speaker_uids(vec![uid.to_string()]);
-        receive(17, false, true);
-        assert!(voice.take_whisper_activity().is_empty());
-        voice.set_blocked_speaker_uids(vec![]);
-        receive(18, false, true);
-
-        let reconnected = Voice::pair_replacing(voice);
-        assert_eq!(reconnected.voice.take_whisper_activity().len(), 1);
-        assert!(voice.take_whisper_activity().is_empty());
+        receive(14, false, true);
+        assert!(voice.take_talk_history(true).is_empty());
     }
 
     fn measured_frequency(frames: &[Vec<f32>], channel: usize) -> f64 {
@@ -1708,25 +1860,23 @@ mod tests {
 
         io.voice
             .set_devices_with_capture(true, true, true, false, false);
-        assert!(io.voice.set_whisper_targets(Some(WhisperTargets {
+        let old_epoch = io.voice.begin_group_whisper(WhisperTargets {
             channels: vec![8],
             client_uids: vec![],
-        })));
-        let old_epoch = io.voice.capture_epoch();
+        });
         assert_ne!(old_epoch, 0);
         io.voice.submit_pcm(old_epoch, vec![0.1; FRAME]);
 
         io.voice
             .set_devices_with_capture(true, false, true, false, false);
         assert!(io.enabled.borrow().microphone);
-        assert!(!io.enabled.has_changed().unwrap());
         assert_eq!(io.voice.capture_epoch(), 0);
         let queued = io.capture.try_recv().unwrap();
         assert!(io.packet(queued).unwrap().is_none());
         io.voice.submit_pcm(old_epoch, vec![0.2; FRAME]);
         assert!(io.capture.try_recv().is_err());
 
-        io.voice.set_whisper_targets(None);
+        io.voice.end_group_whisper(old_epoch);
         io.voice
             .set_devices_with_capture(true, true, true, false, false);
         assert_ne!(io.voice.capture_epoch(), old_epoch);
@@ -1737,14 +1887,27 @@ mod tests {
     }
 
     #[test]
+    fn a_background_group_route_does_not_reopen_channel_capture_when_ended() {
+        let mut io = Voice::pair();
+        io.set_channel(Some((1, CodecType::OpusVoice))).unwrap();
+        io.voice.set_devices_with_capture(false, false, true, false, false);
+        io.voice.set_channel_capture_suppressed(true);
+        let token = io.voice.begin_group_whisper(WhisperTargets { channels: vec![2], client_uids: vec![] });
+        assert_ne!(token, 0);
+        assert!(io.voice.group_whisper_active(token));
+        assert!(!io.voice.group_whisper_has_sent(token));
+        io.voice.end_group_whisper(token);
+        assert!(!io.voice.group_whisper_active(token));
+        assert_eq!(io.voice.capture_epoch(), 0);
+        io.voice.set_channel_capture_suppressed(false);
+        assert_eq!(io.voice.capture_epoch(), 0);
+    }
+
+    #[test]
     fn switching_whisper_routes_drops_retired_frames_and_never_falls_back() {
         let mut io = Voice::pair();
         io.set_channel(Some((1, CodecType::OpusVoice))).unwrap();
         io.voice.set_devices(true, true, false, false);
-        let targets = || WhisperTargets {
-            channels: vec![8],
-            client_uids: vec![],
-        };
         let packet = |io: &mut AudioIo| {
             let frame = io.capture.try_recv().unwrap();
             io.with_encoded_frame(
@@ -1765,23 +1928,36 @@ mod tests {
         };
 
         io.voice.submit_capture(vec![0.1; FRAME]);
-        assert!(io.voice.set_whisper_targets(Some(targets())));
+        io.voice.set_channel_capture_suppressed(true);
+        let token = io.voice.begin_group_whisper(WhisperTargets {
+            channels: vec![8],
+            client_uids: vec![],
+        });
+        assert_ne!(token, 0);
         assert!(packet(&mut io).is_none());
-        io.voice.submit_capture(vec![0.1; FRAME]);
+        io.voice.submit_pcm(token, vec![0.1; FRAME]);
         assert_eq!(
             packet(&mut io),
             Some(tsproto_packets::packets::PacketType::VoiceWhisper)
         );
 
-        // The room can change before the platform gets the new selection.
+        // A channel change invalidates the held whisper and any queued frames.
+        io.voice.submit_pcm(token, vec![0.1; FRAME]);
         io.set_channel(Some((2, CodecType::OpusVoice))).unwrap();
-        io.voice.submit_capture(vec![0.1; FRAME]);
         assert!(packet(&mut io).is_none());
+        io.voice.submit_capture(vec![0.1; FRAME]);
+        assert!(io.capture.try_recv().is_err());
+        io.voice.end_group_whisper(token);
 
-        assert!(io.voice.set_whisper_targets(Some(targets())));
+        // A wholly unavailable group also keeps ordinary capture closed.
+        let unavailable = io.voice.begin_group_whisper(WhisperTargets {
+            channels: vec![],
+            client_uids: vec![],
+        });
+        assert_eq!(unavailable, 0);
         io.voice.submit_capture(vec![0.1; FRAME]);
-        assert!(io.voice.set_whisper_targets(None));
-        assert!(packet(&mut io).is_none());
+        assert!(io.capture.try_recv().is_err());
+        io.voice.set_channel_capture_suppressed(false);
         io.voice.submit_capture(vec![0.1; FRAME]);
         assert_eq!(
             packet(&mut io),

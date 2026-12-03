@@ -249,14 +249,6 @@ internal fun MemberPlayback(
                         TextButton(enabled = canAct, onClick = { removeAvatar = true }) { Text(stringResource(R.string.remove_avatar)) }
                     }
                 } else if (uid != null) {
-                    TextButton(enabled = canAct, onClick = {
-                        if (connection != null && currentMember() != null) {
-                            model.toggleWhisperTarget(connection, null, uid)
-                            onClose()
-                        }
-                    }) {
-                        Text(stringResource(if (uid in model.whisperMembers) R.string.remove_whisper_target else R.string.whisper))
-                    }
                     TextButton(enabled = canAct, onClick = { showPoke = true }) {
                         Text(stringResource(R.string.poke))
                     }
