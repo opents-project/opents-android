@@ -142,10 +142,8 @@ internal fun ConnectedVoiceBar(
                     }
                 }
             }
-            val toolbar: @Composable () -> Unit = {
-                IconButton(onClick = locateChannel, enabled = room != null) {
-                    Icon(painterResource(R.drawable.ic_tree_locate), stringResource(R.string.tree_locate))
-                }
+            val toolbar: @Composable (Boolean) -> Unit = { showChannelName ->
+                CurrentChannelControl(room?.name, showChannelName, locateChannel)
                 ConnectionAudioButtons(model, enabled = !snapshot.reconnecting)
                 Box {
                     IconButton(onClick = { showAudioMenu = true }) {
@@ -209,20 +207,43 @@ internal fun ConnectedVoiceBar(
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stack = maxWidth < (if (whisper) 360.dp else 320.dp) || LocalDensity.current.fontScale >= 1.3f
+                val showChannelName = maxWidth >= (if (whisper) 520.dp else 460.dp)
                 if (stack) {
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically) { toolbar() }
+                            verticalAlignment = Alignment.CenterVertically) { toolbar(showChannelName) }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = actions)
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        toolbar()
+                        toolbar(showChannelName)
                         Spacer(Modifier.width(8.dp))
                         actions()
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CurrentChannelControl(name: String?, showName: Boolean, onClick: () -> Unit) {
+    val description = if (name == null) stringResource(R.string.tree_locate)
+    else stringResource(R.string.tree_locate_named, name)
+    if (!showName || name.isNullOrBlank()) {
+        IconButton(onClick = onClick, enabled = name != null) {
+            Icon(painterResource(R.drawable.ic_voice_current_channel), description)
+        }
+    } else {
+        TextButton(
+            onClick = onClick,
+            modifier = Modifier.widthIn(max = 168.dp).heightIn(min = 48.dp)
+                .semantics { contentDescription = description },
+            contentPadding = PaddingValues(horizontal = 8.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_voice_current_channel), contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text(name, Modifier.clearAndSetSemantics { }, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

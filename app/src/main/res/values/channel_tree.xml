@@ -24,4 +24,5 @@
         <item quantity="one">%d member</item>
         <item quantity="other">%d members</item>
     </plurals>
+    <string name="tree_locate_named">Show current channel: %1$s</string>
 </resources>

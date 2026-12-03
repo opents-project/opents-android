@@ -23,4 +23,5 @@
     <plurals name="tree_member_count">
         <item quantity="other">%d 位成员</item>
     </plurals>
+    <string name="tree_locate_named">定位到当前频道：%1$s</string>
 </resources>
