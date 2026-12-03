@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -45,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import uniffi.opents_core.ChatScope
 import uniffi.opents_core.Room
+import uniffi.opents_core.RoomMember
 import uniffi.opents_core.Snapshot
 
 class MainActivity : ComponentActivity() {
@@ -934,15 +937,50 @@ private fun Connected(
         privateChatOrigin = null
         if (!(tab == 1 && chatAlongside)) tab = 0
     }
+    var nicknameDraft by remember(model, state.audioGeneration, state.reconnecting) {
+        mutableStateOf<String?>(null)
+    }
+    fun liveSnapshot(): Snapshot? = model.snapshot?.takeIf {
+        !it.reconnecting && it.currentChannel != null && it.audioGeneration == state.audioGeneration
+    }
+    fun liveMember(recipient: RoomMember): RoomMember? = liveSnapshot()?.rooms
+        ?.asSequence()?.flatMap { it.memberDetails.asSequence() }
+        ?.firstOrNull { memberKeyOf(it) == memberKeyOf(recipient) }
+    fun openMemberChat(recipient: RoomMember) {
+        val current = liveMember(recipient)?.takeUnless { it.isSelf } ?: return
+        val uid = current.uid?.takeIf { it.isNotBlank() } ?: return
+        val destination = ChatScope.Direct(current.clientId, uid).draftKey()
+        model.nameChat(destination, current.name)
+        chatSelection = destination
+        privateChatOrigin = memberKeyOf(current)
+        // Preserve the member as the return destination when entering from the tree.
+        selected = null
+        memberKey = privateChatOrigin
+        tab = 1
+    }
     val tree: @Composable () -> Unit = {
         ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide && multipleConnections },
             treeAction = treeAction, onTreeActionHandled = onPanelOpened,
             openChannel = ::showChannel,
             joinChannel = { room ->
-                if (!state.reconnecting && room.id != state.currentChannel) {
-                    quickJoin = room.id.takeUnless { room.passwordRequired }
-                    showChannel(room)
+                val live = liveSnapshot()
+                val target = live?.rooms?.firstOrNull { it.id == room.id }
+                if (live != null && target != null && target.id != live.currentChannel) {
+                    quickJoin = target.id.takeUnless { target.passwordRequired }
+                    showChannel(target)
                 }
+            },
+            copyChannelInvite = { room ->
+                if (liveSnapshot()?.currentChannel == room.id) {
+                    serverInviteUrl(model.login.address, room.id)?.let { invite ->
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.tree_copy_channel_invite), invite))
+                    }
+                }
+            },
+            openMemberChat = ::openMemberChat,
+            editNickname = { recipient ->
+                liveMember(recipient)?.takeIf { it.isSelf }?.let { nicknameDraft = it.name }
             },
             openMember = {
                 selected = null
@@ -957,14 +995,7 @@ private fun Connected(
         val currentMember = member
         val displayedRoom = room ?: if (wide) state.rooms.firstOrNull { it.id == state.currentChannel } else null
         if (currentMember != null) key(memberKey) {
-            MemberPlayback(model, currentMember, inline = wide, onChat = { recipient ->
-                val uid = recipient.uid ?: return@MemberPlayback
-                val destination = ChatScope.Direct(recipient.clientId, uid).draftKey()
-                model.nameChat(destination, recipient.name)
-                chatSelection = destination
-                privateChatOrigin = memberKeyOf(recipient)
-                tab = 1
-            }, onWriteOffline = { recipient ->
+            MemberPlayback(model, currentMember, inline = wide, onChat = ::openMemberChat, onWriteOffline = { recipient ->
                 memberKey = null
                 offlineRecipient = recipient
             }) { memberKey = null }
@@ -1173,6 +1204,22 @@ private fun Connected(
             tab = 1
             showPrivateChat = false
         }
+    }
+    nicknameDraft?.let { nickname ->
+        AlertDialog(
+            onDismissRequest = { nicknameDraft = null },
+            title = { Text(stringResource(R.string.change_nickname)) },
+            text = { Field(stringResource(R.string.new_nickname), nickname) { nicknameDraft = it } },
+            confirmButton = {
+                TextButton(enabled = nickname.isNotBlank(), onClick = {
+                    if (liveSnapshot()?.selfMember() != null) model.updateNickname(nickname.trim())
+                    nicknameDraft = null
+                }) { Text(stringResource(R.string.change_nickname)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { nicknameDraft = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
     if (showProfile) {
         AlertDialog(

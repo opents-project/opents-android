@@ -95,6 +95,9 @@ internal fun ChannelBrowser(
     onTreeActionHandled: () -> Unit,
     openChannel: (Room) -> Unit,
     joinChannel: (Room) -> Unit,
+    copyChannelInvite: (Room) -> Unit,
+    openMemberChat: (RoomMember) -> Unit,
+    editNickname: (RoomMember) -> Unit,
     openMember: (RoomMember) -> Unit,
     createChannel: () -> Unit,
 ) {
@@ -186,7 +189,14 @@ internal fun ChannelBrowser(
                                 DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.tree_row_details)) },
                                         onClick = { showMenu = false; openChannel(room) })
-                                    if (!active) DropdownMenuItem(
+                                    if (active) {
+                                        if (!state.reconnecting && serverInviteUrl(model.login.address, room.id) != null) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.tree_copy_channel_invite)) },
+                                                onClick = { showMenu = false; copyChannelInvite(room) },
+                                            )
+                                        }
+                                    } else DropdownMenuItem(
                                         text = { Text(stringResource(R.string.tree_join_channel)) },
                                         enabled = !state.reconnecting,
                                         onClick = { showMenu = false; joinChannel(room) },
@@ -222,7 +232,8 @@ internal fun ChannelBrowser(
                         }
                     }
                     is TreeEntry.Member -> TreeMemberRow(
-                        model, entry.member, entry.roomId, state.audioGeneration, Modifier.padding(start = indent), openMember,
+                        model, entry.member, entry.roomId, state.audioGeneration, Modifier.padding(start = indent),
+                        openMember, openMemberChat, editNickname,
                     )
                 }
             }
@@ -244,6 +255,8 @@ private fun TreeMemberRow(
     generation: ULong,
     modifier: Modifier,
     open: (RoomMember) -> Unit,
+    openChat: (RoomMember) -> Unit,
+    editNickname: (RoomMember) -> Unit,
 ) {
     var speaking by remember(generation, member.clientId, member.databaseId) { mutableStateOf(false) }
     var locallyMuted by remember(generation, member.databaseId) { mutableStateOf(false) }
@@ -284,7 +297,7 @@ private fun TreeMemberRow(
             var showMenu by remember(member.clientId, member.databaseId) { mutableStateOf(false) }
             Row(Modifier.weight(1f).heightIn(min = 48.dp).combinedClickable(
                 onClickLabel = stringResource(R.string.open_member_details), role = Role.Button,
-                onLongClickLabel = stringResource(R.string.open_member_details),
+                onLongClickLabel = stringResource(R.string.member_actions),
                 onLongClick = { showMenu = true },
                 onClick = { open(member) },
             ).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
@@ -292,6 +305,19 @@ private fun TreeMemberRow(
                 DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.tree_row_details)) },
                         onClick = { showMenu = false; open(member) })
+                    if (member.isSelf) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.change_nickname)) },
+                            enabled = ready,
+                            onClick = { showMenu = false; editNickname(member) },
+                        )
+                    } else if (!member.uid.isNullOrBlank()) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.tree_send_private_message)) },
+                            enabled = ready,
+                            onClick = { showMenu = false; openChat(member) },
+                        )
+                    }
                 }
                 val status = treePresence(
                     isAway = member.awayMessage != null,
