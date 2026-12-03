@@ -495,9 +495,11 @@ private fun CompactConnectionMenu(
                     val displayLabel = if (labels.count { it == label } > 1) {
                         stringResource(R.string.connection_duplicate_label, index + 1, label)
                     } else label
+                    val currentChannel = state?.currentChannel
                     val status = when {
                         state?.reconnecting == true -> stringResource(R.string.reconnecting)
-                        state?.currentChannel != null -> stringResource(R.string.connection_status_connected)
+                        currentChannel != null -> state.rooms.firstOrNull { it.id == currentChannel }
+                            ?.name?.takeIf { it.isNotBlank() }
                         model.active -> stringResource(R.string.connecting)
                         model.connectionFailure != null -> stringResource(R.string.diagnostics_connection_failed)
                         else -> null
@@ -509,7 +511,10 @@ private fun CompactConnectionMenu(
                                 Column {
                                     Text(displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         color = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                                    status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    status?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             },
                             onClick = { open = false; select(tab.id) },
