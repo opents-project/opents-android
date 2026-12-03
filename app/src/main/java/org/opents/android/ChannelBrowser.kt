@@ -71,7 +71,7 @@ internal fun ChannelTreeMenu(reconnecting: Boolean, onAction: (ChannelTreeAction
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { menu = true }) {
-            HomeIcon(R.drawable.ic_home_more, stringResource(R.string.tree_options))
+            HomeIcon(R.drawable.ic_channel_tree_options, stringResource(R.string.tree_options))
         }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             ChannelTreeAction.entries.forEach { action ->
