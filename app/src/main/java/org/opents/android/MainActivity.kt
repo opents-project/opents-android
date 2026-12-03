@@ -310,7 +310,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
-                    Connected(model, split, connectionRows, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
+                    Connected(model, split, connectionRows, hub.tabs.size > 1, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
                         routedEvent, hub::dismissNotification) { showContacts = true }
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::openConnectionDraft, connectionRows, split,
@@ -827,6 +827,7 @@ internal fun IdentityPicker(
 @Composable
 private fun Connected(
     model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
+    multipleConnections: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     contacts: () -> Unit,
 ) {
@@ -927,7 +928,7 @@ private fun Connected(
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
     val tree: @Composable () -> Unit = {
-        ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide },
+        ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide && multipleConnections },
             treeAction = treeAction, onTreeActionHandled = onPanelOpened,
             openChannel = {
                 memberKey = null

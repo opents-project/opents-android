@@ -23,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -148,20 +147,12 @@ internal fun ChannelBrowser(
             onTreeActionHandled()
         }
     }
-    val treeHeading: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.channel_tree), Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleMedium)
-        }
-    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        if (sidebarConnections == null) treeHeading()
         LazyColumn(state = list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
             if (sidebarConnections != null) item(key = "sidebar-heading") {
                 Column {
                     sidebarConnections()
-                    treeHeading()
+                    HorizontalDivider()
                 }
             }
             items(entries, key = { it.key }) { entry ->
