@@ -29,6 +29,14 @@ internal data class VoiceConnectionStatus(
 
 internal data class VoiceSessionStatus(val connections: List<VoiceConnectionStatus>)
 
+internal fun VoiceSessionStatus?.notificationConnection(): VoiceConnectionStatus? =
+    this?.connections?.let { connections ->
+        connections.firstOrNull { it.connected && !it.reconnecting } ?: connections.firstOrNull()
+    }
+
+internal fun VoiceConnectionStatus?.canRequestLiveUpdate(apiLevel: Int): Boolean =
+    apiLevel >= 36 && this?.connected == true && !reconnecting
+
 @Composable
 internal fun VoiceSessionNotifications(hub: ConnectionHub) {
     val app = LocalContext.current.applicationContext as OpenTsApplication

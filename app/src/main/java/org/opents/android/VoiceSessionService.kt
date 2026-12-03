@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.os.bundleOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +26,7 @@ class VoiceSessionService : Service() {
     private var statusUpdates: Job? = null
     private var foreground = false
     private var microphoneForeground = false
+    private var liveUpdateDismissed = false
     private val app get() = application as OpenTsApplication
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -41,11 +43,17 @@ class VoiceSessionService : Service() {
 
     override fun onDestroy() {
         app.voiceServiceStopped(this)
+        if (foreground) stopForeground(STOP_FOREGROUND_REMOVE)
         cleanupScope.cancel()
         super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == DISMISS_LIVE_UPDATE) {
+            liveUpdateDismissed = true
+            if (!foreground) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         taskRemoval?.cancel()
 
         val manager = getSystemService(NotificationManager::class.java)
@@ -58,7 +66,9 @@ class VoiceSessionService : Service() {
         )
         val status = app.voiceSessionStatus
         var displayed = status.value
-        if (!foreground && !setForegroundMicrophone(false)) {
+        if (foreground) {
+            postVoiceNotification(manager, displayed)
+        } else if (!setForegroundMicrophone(false)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -67,17 +77,23 @@ class VoiceSessionService : Service() {
         statusUpdates?.cancel()
         statusUpdates = cleanupScope.launch {
             status.collect { next ->
-                if (next != null && next != displayed && manager.areNotificationsEnabled()) {
-                    try {
-                        manager.notify(NOTIFICATION, connectionNotification(next))
-                        displayed = next
-                    } catch (_: SecurityException) {
-                        // The permission can change between checking it and posting.
-                    }
+                if (next == null) liveUpdateDismissed = false
+                if (next != displayed) {
+                    postVoiceNotification(manager, next)
+                    displayed = next
                 }
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun postVoiceNotification(manager: NotificationManager, status: VoiceSessionStatus?) {
+        if (!manager.areNotificationsEnabled()) return
+        try {
+            manager.notify(NOTIFICATION, connectionNotification(status))
+        } catch (_: SecurityException) {
+            // The permission can change between checking it and posting.
+        }
     }
 
     internal fun setForegroundMicrophone(enabled: Boolean): Boolean {
@@ -108,7 +124,8 @@ class VoiceSessionService : Service() {
 
     private fun connectionNotification(status: VoiceSessionStatus?): Notification {
         val connections = status?.connections.orEmpty()
-        val current = connections.firstOrNull()
+        val current = status.notificationConnection()
+        val promoted = !liveUpdateDismissed && current.canRequestLiveUpdate(Build.VERSION.SDK_INT)
         val title = current?.server?.ifBlank { getString(R.string.voice_session) } ?: getString(R.string.voice_session)
         val detail = current?.let(::connectionDetail) ?: getString(R.string.voice_session_active)
         val others = connections.size - 1
@@ -133,12 +150,20 @@ class VoiceSessionService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
                 if (others > 0) {
-                    val expanded = NotificationCompat.InboxStyle()
-                    connections.forEach { connection ->
+                    val lines = (listOfNotNull(current) + connections.filterNot { it == current }).map { connection ->
                         val server = connection.server.ifBlank { getString(R.string.voice_session) }
-                        expanded.addLine(getString(R.string.voice_session_server_detail, server, connectionDetail(connection)))
+                        getString(R.string.voice_session_server_detail, server, connectionDetail(connection))
                     }
-                    setStyle(expanded)
+                    setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
+                }
+                if (promoted) {
+                    // AndroidX Core 1.16 does not expose the API 36.1 setter.
+                    // The public framework extra is the equivalent request.
+                    addExtras(bundleOf(REQUEST_PROMOTED_ONGOING to true))
+                    setShowWhen(false)
+                    setDeleteIntent(PendingIntent.getService(this@VoiceSessionService, 0,
+                        Intent(this@VoiceSessionService, VoiceSessionService::class.java).setAction(DISMISS_LIVE_UPDATE),
+                        PendingIntent.FLAG_IMMUTABLE))
                 }
             }
             .build()
@@ -156,5 +181,7 @@ class VoiceSessionService : Service() {
         const val CONNECTION_TAB = "voice_connection_tab"
         private const val CHANNEL = "voice_session"
         private const val NOTIFICATION = 30
+        private const val REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+        private const val DISMISS_LIVE_UPDATE = "org.opents.android.DISMISS_VOICE_LIVE_UPDATE"
     }
 }
