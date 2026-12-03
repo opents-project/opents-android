@@ -61,12 +61,40 @@ private fun channelEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): 
     }
 }
 
+internal enum class ChannelTreeAction(val label: Int) {
+    EXPAND_ALL(R.string.tree_expand_all),
+    COLLAPSE_ALL(R.string.tree_collapse_all),
+    CREATE(R.string.create_channel),
+}
+
+@Composable
+internal fun ChannelTreeMenu(reconnecting: Boolean, onAction: (ChannelTreeAction) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }) {
+            HomeIcon(R.drawable.ic_home_more, stringResource(R.string.tree_options))
+        }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            ChannelTreeAction.entries.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(action.label)) },
+                    enabled = action != ChannelTreeAction.CREATE || !reconnecting,
+                    onClick = { menu = false; onAction(action) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ChannelBrowser(
     model: ConnectionModel,
     state: Snapshot,
     locateRequest: Int,
     sidebarConnections: (@Composable () -> Unit)?,
+    showsTreeMenu: Boolean,
+    treeAction: ChannelTreeAction?,
+    onTreeActionHandled: () -> Unit,
     openChannel: (Room) -> Unit,
     openMember: (RoomMember) -> Unit,
     createChannel: () -> Unit,
@@ -104,28 +132,29 @@ internal fun ChannelBrowser(
     LaunchedEffect(server, current, path, locateRequest) { if (path.isNotEmpty()) locate() }
     val entries = remember(ordered, expanded) { channelEntries(ordered, expanded) }
     val compactIndent = LocalDensity.current.fontScale >= 1.3f
-    var menu by remember { mutableStateOf(false) }
+    fun handleTreeAction(action: ChannelTreeAction) {
+        when (action) {
+            ChannelTreeAction.EXPAND_ALL ->
+                save(byId.values.filter { it.id in parents || it.memberDetails.isNotEmpty() }.map { it.id }.toSet())
+            ChannelTreeAction.COLLAPSE_ALL -> {
+                revealed = emptySet()
+                save(emptySet())
+            }
+            ChannelTreeAction.CREATE -> if (!state.reconnecting) createChannel()
+        }
+    }
+    LaunchedEffect(treeAction) {
+        if (treeAction != null) {
+            handleTreeAction(treeAction)
+            onTreeActionHandled()
+        }
+    }
     val treeHeading: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.channel_tree), Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium)
-            Box {
-                IconButton(onClick = { menu = true }) { HomeIcon(R.drawable.ic_home_more, stringResource(R.string.tree_options)) }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.tree_expand_all)) }, onClick = {
-                        menu = false
-                        save(byId.values.filter { it.id in parents || it.memberDetails.isNotEmpty() }.map { it.id }.toSet())
-                    })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.tree_collapse_all)) }, onClick = {
-                        menu = false
-                        revealed = emptySet()
-                        save(emptySet())
-                    })
-                    DropdownMenuItem(enabled = !state.reconnecting, text = { Text(stringResource(R.string.create_channel)) },
-                        onClick = { menu = false; createChannel() })
-                }
-            }
+            if (showsTreeMenu) ChannelTreeMenu(state.reconnecting, ::handleTreeAction)
         }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {

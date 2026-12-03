@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class ServerPanel(val channelAction: ChannelEditorAction? = null) {
     PROFILE, INBOX, PRIVATE_CHAT,
+    TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
     EDIT_CHANNEL(ChannelEditorAction.EDIT),
     CREATE_SUBCHANNEL(ChannelEditorAction.CREATE),
     MOVE_CHANNEL(ChannelEditorAction.MOVE),
@@ -139,6 +140,7 @@ private fun OpenTS(hub: ConnectionHub) {
 @Composable
 private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     val wide = split != null
+    val treeMenuInToolbar = wide && hub.tabs.size == 1
     val selected = hub.selected
     val model = selected.model
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -257,6 +259,15 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                 }
                             }
                         }
+                        if (treeMenuInToolbar && (state?.currentChannel != null || state?.rooms?.isNotEmpty() == true)) {
+                            ChannelTreeMenu(state?.reconnecting == true) { action ->
+                                requestedPanel = when (action) {
+                                    ChannelTreeAction.EXPAND_ALL -> ServerPanel.TREE_EXPAND
+                                    ChannelTreeAction.COLLAPSE_ALL -> ServerPanel.TREE_COLLAPSE
+                                    ChannelTreeAction.CREATE -> ServerPanel.TREE_CREATE
+                                }
+                            }
+                        }
                         if (wide) IconButton(onClick = hub::openConnectionDraft) {
                             HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                         }
@@ -300,7 +311,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
-                    Connected(model, split, connectionRows, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
+                    Connected(model, split, connectionRows, treeMenuInToolbar, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
                         routedEvent, hub::dismissNotification) { showContacts = true }
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::openConnectionDraft, connectionRows, split,
@@ -817,6 +828,7 @@ internal fun IdentityPicker(
 @Composable
 private fun Connected(
     model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
+    treeMenuInToolbar: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     contacts: () -> Unit,
 ) {
@@ -881,7 +893,14 @@ private fun Connected(
     var showThreshold by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showPrivateChat by remember(state.serverKey, state.audioGeneration, state.reconnecting) { mutableStateOf(false) }
+    val treeAction = when (panel) {
+        ServerPanel.TREE_EXPAND -> ChannelTreeAction.EXPAND_ALL
+        ServerPanel.TREE_COLLAPSE -> ChannelTreeAction.COLLAPSE_ALL
+        ServerPanel.TREE_CREATE -> ChannelTreeAction.CREATE
+        else -> null
+    }
     LaunchedEffect(panel) {
+        if (treeAction != null) return@LaunchedEffect
         when (panel) {
             ServerPanel.PROFILE -> showProfile = true
             ServerPanel.INBOX -> showOfflineMessages = true
@@ -908,6 +927,7 @@ private fun Connected(
     var newNickname by rememberSaveable { mutableStateOf("") }
     val tree: @Composable () -> Unit = {
         ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide },
+            showsTreeMenu = !treeMenuInToolbar, treeAction = treeAction, onTreeActionHandled = onPanelOpened,
             openChannel = {
                 memberKey = null
                 selected = it.id.toString()
