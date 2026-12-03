@@ -140,7 +140,6 @@ private fun OpenTS(hub: ConnectionHub) {
 @Composable
 private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     val wide = split != null
-    val treeMenuInToolbar = wide && hub.tabs.size == 1
     val selected = hub.selected
     val model = selected.model
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -259,7 +258,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                 }
                             }
                         }
-                        if (treeMenuInToolbar && (state?.currentChannel != null || state?.rooms?.isNotEmpty() == true)) {
+                        if (state?.currentChannel != null || state?.rooms?.isNotEmpty() == true) {
                             ChannelTreeMenu(state?.reconnecting == true) { action ->
                                 requestedPanel = when (action) {
                                     ChannelTreeAction.EXPAND_ALL -> ServerPanel.TREE_EXPAND
@@ -311,7 +310,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
-                    Connected(model, split, connectionRows, treeMenuInToolbar, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
+                    Connected(model, split, connectionRows, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
                         routedEvent, hub::dismissNotification) { showContacts = true }
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::openConnectionDraft, connectionRows, split,
@@ -828,7 +827,6 @@ internal fun IdentityPicker(
 @Composable
 private fun Connected(
     model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
-    treeMenuInToolbar: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     contacts: () -> Unit,
 ) {
@@ -900,7 +898,10 @@ private fun Connected(
         else -> null
     }
     LaunchedEffect(panel) {
-        if (treeAction != null) return@LaunchedEffect
+        if (treeAction != null) {
+            if (!wide) tab = 0
+            return@LaunchedEffect
+        }
         when (panel) {
             ServerPanel.PROFILE -> showProfile = true
             ServerPanel.INBOX -> showOfflineMessages = true
@@ -927,7 +928,7 @@ private fun Connected(
     var newNickname by rememberSaveable { mutableStateOf("") }
     val tree: @Composable () -> Unit = {
         ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide },
-            showsTreeMenu = !treeMenuInToolbar, treeAction = treeAction, onTreeActionHandled = onPanelOpened,
+            treeAction = treeAction, onTreeActionHandled = onPanelOpened,
             openChannel = {
                 memberKey = null
                 selected = it.id.toString()

@@ -92,7 +92,6 @@ internal fun ChannelBrowser(
     state: Snapshot,
     locateRequest: Int,
     sidebarConnections: (@Composable () -> Unit)?,
-    showsTreeMenu: Boolean,
     treeAction: ChannelTreeAction?,
     onTreeActionHandled: () -> Unit,
     openChannel: (Room) -> Unit,
@@ -154,7 +153,6 @@ internal fun ChannelBrowser(
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.channel_tree), Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium)
-            if (showsTreeMenu) ChannelTreeMenu(state.reconnecting, ::handleTreeAction)
         }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
