@@ -25,4 +25,21 @@
     <string name="talk_manage">Manage talk channels</string>
     <string name="talk_show_targets">Show targets</string>
     <string name="talk_hide_targets">Hide targets</string>
+    <string name="talk_selected_targets">Selected targets</string>
+    <string name="talk_add_targets">Add targets</string>
+    <string name="talk_no_targets">No targets selected</string>
+    <string name="talk_target_offline">%1$s · offline or unavailable</string>
+    <string name="talk_remove_target">Remove %1$s</string>
+    <string name="talk_discard_changes">Discard changes?</string>
+    <string name="talk_discard">Discard</string>
+    <string name="talk_delete_prompt">Delete “%1$s”? Your talk history will remain.</string>
+    <string name="talk_apply_targets">Done</string>
+    <string name="talk_search_targets">Search targets</string>
+    <string name="talk_no_matching_targets">No matching targets</string>
+    <string name="talk_identity_number">%1$s · identity %2$d</string>
+    <string name="talk_unknown_sender">Unknown sender</string>
+    <string name="talk_clear_sender_filter">Clear filters</string>
+    <string name="talk_search_senders">Search senders</string>
+    <string name="talk_self">Me</string>
+    <string name="talk_no_matching_senders">No matching senders</string>
 </resources>

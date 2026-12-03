@@ -131,6 +131,62 @@ class VoiceAvailabilityTest {
         assertEquals(listOf("Other server · Alice"), current.detail)
     }
 
+    @Test
+    fun ownHistoryFilterDoesNotAffectIncomingSenders() {
+        val sent = TalkClip("sent", 0, "Dispatch", emptyList(), outgoing = true)
+        val incoming = sent.copy(outgoing = false, senderUid = "alice")
+        assertFalse(sent.matchesSenderFilter(emptySet(), showOwn = false))
+        assertTrue(sent.matchesSenderFilter(setOf("alice"), showOwn = true))
+        assertTrue(incoming.matchesSenderFilter(emptySet(), showOwn = false))
+        assertFalse(incoming.matchesSenderFilter(setOf("alice"), showOwn = true))
+        assertTrue(incoming.matchesSenderFilter(emptySet(), showOwn = true))
+    }
+
+    @Test
+    fun targetPickerSearchesNamesServersIdentityAliasesAndKindsWithoutMatchingRawIds() {
+        val member = target(TalkTargetKind.MEMBER, "raw-member").copy(name = "Alice")
+        val channel = target(TalkTargetKind.CHANNEL, "7").copy(name = "Ops")
+        val available = listOf(member, channel)
+        val identities = mapOf(member.account to "Work")
+        val labels = mapOf(TalkTargetKind.CHANNEL to "TS Channel", TalkTargetKind.MEMBER to "Member")
+        assertEquals(listOf(member), searchTalkTargets(available, "  ALICE work ", identities, labels))
+        assertEquals(listOf(channel), searchTalkTargets(available, "Fixture TS", identities, labels))
+        assertTrue(searchTalkTargets(available, "raw-member", identities, labels).isEmpty())
+    }
+
+    @Test
+    fun sameServerWithTwoIdentitiesHidesOnlyItsOwnIncomingSource() {
+        val sole = singleConnectedTalkServer(listOf("current" to "Fixture", "current" to "Fixture"))
+        val incoming = TalkClip("1", 0, "Alice", listOf("Fixture"), serverKeys = listOf("current"))
+        assertNull(incoming.visibleSource(sole))
+        assertNull(incoming.copy(serverKeys = emptyList()).visibleSource(sole))
+        assertEquals("Fixture", incoming.copy(serverKeys = listOf("earlier")).visibleSource(sole))
+        assertEquals("Earlier", incoming.copy(detail = listOf("Earlier"), serverKeys = emptyList()).visibleSource(sole))
+        val multiple = singleConnectedTalkServer(listOf("current" to "Fixture", "other" to "Other"))
+        assertNull(multiple)
+        assertEquals("Fixture", incoming.visibleSource(multiple))
+    }
+
+    @Test
+    fun outgoingTargetsStayVisibleAndOnlyMeaningfulRoutesExpand() {
+        val sole = "current" to "Fixture"
+        val clip = TalkClip("1", 0, "Dispatch", listOf("Fixture · Alice, Bob"),
+            outgoing = true, targetNames = listOf("Alice", "Bob"), serverKeys = listOf("current"))
+        assertEquals(listOf("Alice", "Bob"), clip.targetSummary)
+        assertTrue(clip.additionalTargets(sole).isEmpty())
+        assertEquals(clip.detail, clip.additionalTargets(null))
+        assertEquals(clip.detail, clip.copy(serverKeys = listOf("other")).additionalTargets(sole))
+        val legacy = clip.copy(detail = listOf("Fixture · abcdefg= · Alice"), targetNames = emptyList(), serverKeys = emptyList())
+        assertEquals(listOf("Alice"), legacy.targetSummary)
+        assertTrue(legacy.additionalTargets(sole).isEmpty())
+        val legacyWithoutIdentity = legacy.copy(detail = listOf("Fixture · Alice"))
+        assertEquals(listOf("Alice"), legacyWithoutIdentity.displayedTargets(sole))
+        assertTrue(legacyWithoutIdentity.additionalTargets(sole).isEmpty())
+        val twoRoutes = clip.copy(detail = listOf("Fixture · A · Alice", "Fixture · B · Bob"),
+            serverKeys = listOf("current", "current"))
+        assertEquals(twoRoutes.detail, twoRoutes.additionalTargets(sole))
+    }
+
     private fun target(kind: TalkTargetKind, id: String) = TalkTarget("fixture", "local", "Fixture", kind, id, id)
 
     private fun snapshot(vararg rooms: Room) = Snapshot(

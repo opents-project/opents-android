@@ -26,6 +26,7 @@ internal data class TalkClip(
     val waveform: List<Int> = emptyList(),
     val durationMillis: Long = 0,
     val targetNames: List<String> = emptyList(),
+    val serverKeys: List<String> = emptyList(),
 ) {
     val targetSummary: List<String>
         get() = targetNames.ifEmpty {
@@ -36,6 +37,43 @@ internal data class TalkClip(
             }
         }.distinct()
 }
+
+internal fun singleConnectedTalkServer(servers: List<Pair<String, String>>): Pair<String, String>? =
+    servers.distinctBy { it.first }.singleOrNull()
+
+internal fun TalkClip.visibleSource(soleServer: Pair<String, String>?): String? {
+    val source = detail.filter(String::isNotBlank).joinToString()
+    if (source.isEmpty()) return null
+    if (soleServer != null) {
+        val known = serverKeys.singleOrNull()
+        if (known == soleServer.first || known == null && source == soleServer.second) return null
+    }
+    return source
+}
+
+internal fun TalkClip.displayedTargets(soleServer: Pair<String, String>?): List<String> {
+    if (soleServer == null || soleServer.second.isBlank() || targetNames.isNotEmpty()) return targetSummary
+    if (serverKeys.isNotEmpty() && serverKeys.any { it != soleServer.first }) return targetSummary
+    return targetSummary.map { it.removePrefix("${soleServer.second} · ") }.distinct()
+}
+
+internal fun TalkClip.additionalTargets(soleServer: Pair<String, String>?): List<String> {
+    val summary = displayedTargets(soleServer).joinToString()
+    val lines = detail.filter(String::isNotBlank)
+    if (lines.isEmpty() || lines == listOf(summary)) return emptyList()
+    val only = lines.singleOrNull() ?: return lines
+    val sole = soleServer ?: return lines
+    val recordedKey = serverKeys.singleOrNull()
+    val hasCurrentPrefix = sole.second.isNotBlank() && only.startsWith("${sole.second} · ")
+    if (recordedKey == sole.first && only.endsWith(" · $summary") ||
+        recordedKey == null && hasCurrentPrefix && only.endsWith(" · $summary")) {
+        return emptyList()
+    }
+    return lines
+}
+
+internal fun TalkClip.matchesSenderFilter(excluded: Set<String>, showOwn: Boolean): Boolean =
+    if (outgoing) showOwn else senderUid !in excluded
 
 internal class TalkGroupHistory(context: Context, private val scope: CoroutineScope) {
     private val folder = File(context.noBackupFilesDir, "talk_group_history")
@@ -154,7 +192,8 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
                 item.getBoolean("outgoing"), item.optString("sender").takeIf(String::isNotBlank),
                 item.getBoolean("notPlayed"), (0 until wave.length()).map(wave::getInt),
                 item.optLong("durationMillis", (file(id).length() - 44).coerceAtLeast(0) * 1000 / 32_000),
-                item.optJSONArray("targetNames")?.let { names -> List(names.length(), names::getString) }.orEmpty())
+                item.optJSONArray("targetNames")?.let { names -> List(names.length(), names::getString) }.orEmpty(),
+                item.optJSONArray("servers")?.let { keys -> List(keys.length(), keys::getString) }.orEmpty())
         }
     }.getOrDefault(emptyList())
 
@@ -163,7 +202,7 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
             .put("detail", JSONArray(it.detail)).put("outgoing", it.outgoing)
             .put("sender", it.senderUid.orEmpty()).put("notPlayed", it.notPlayed)
             .put("wave", JSONArray(it.waveform)).put("durationMillis", it.durationMillis)
-            .put("targetNames", JSONArray(it.targetNames))
+            .put("targetNames", JSONArray(it.targetNames)).put("servers", JSONArray(it.serverKeys))
     }).toString()
 
     private fun writeAtomic(file: AtomicFile, bytes: ByteArray) {

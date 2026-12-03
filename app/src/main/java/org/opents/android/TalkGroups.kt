@@ -128,13 +128,16 @@ internal class TalkGroups(
         private set
     var filters by mutableStateOf(preferences.getStringSet("filtered", emptySet()).orEmpty().toSet())
         private set
+    var showOwnHistory by mutableStateOf(!preferences.getBoolean("hide_own_history", false))
+        private set
+    val hasSenderFilters get() = filters.isNotEmpty() || !showOwnHistory
     var sending by mutableStateOf<String?>(null)
         private set
     var unavailableServers by mutableStateOf(emptyList<String>())
         private set
     var inputFailed by mutableStateOf(false)
         private set
-    private var hold: Hold? = null
+    private var hold by mutableStateOf<Hold?>(null)
     private var capture: Job? = null
     val held get() = hold != null
 
@@ -195,6 +198,18 @@ internal class TalkGroups(
         filters = if (uid in filters) filters - uid else filters + uid
         preferences.edit().putStringSet("filtered", filters).apply()
         models.forEach { it.talkAudio?.filterTalkSenders(filters) }
+    }
+
+    fun toggleOwnHistory() {
+        showOwnHistory = !showOwnHistory
+        preferences.edit().putBoolean("hide_own_history", !showOwnHistory).apply()
+    }
+
+    fun clearSenderFilters(models: List<ConnectionModel>) {
+        filters = emptySet()
+        showOwnHistory = true
+        preferences.edit().remove("filtered").remove("hide_own_history").apply()
+        models.forEach { it.talkAudio?.filterTalkSenders(emptySet()) }
     }
 
     @SuppressLint("MissingPermission")
@@ -272,7 +287,8 @@ internal class TalkGroups(
                     "$routeLabel · ${targets.joinToString { it.name }}"
                 }
                 val clip = TalkClip(UUID.randomUUID().toString(), timestamp, request.group.name,
-                    qualified, outgoing = true, targetNames = destinations.map { it.name })
+                    qualified, outgoing = true, targetNames = destinations.map { it.name },
+                    serverKeys = details.map { it.first().server })
                 val samples = pcm.copyOf(size)
                 scope.launch { history.add(clip, samples, request.historyRevision) }
             }

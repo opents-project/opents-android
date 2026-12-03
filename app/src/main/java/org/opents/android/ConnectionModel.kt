@@ -1344,7 +1344,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val server = snapshot?.server.orEmpty()
         for (item in audio?.talkHistory(finish).orEmpty()) {
             val clip = TalkClip(UUID.randomUUID().toString(), item.timestampMs.toLong(), item.sender,
-                listOf(server), senderUid = item.senderUid, notPlayed = item.notPlayedLive)
+                listOf(server), senderUid = item.senderUid, notPlayed = item.notPlayedLive,
+                serverKeys = listOfNotNull(snapshot?.serverKey))
             talkGroups.history.add(clip, item.pcm.toShortArray())
             if (!finish && !visible && !item.notPlayedLive) {
                 val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(clip.time))

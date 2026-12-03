@@ -25,4 +25,21 @@
     <string name="talk_manage">管理对讲频道</string>
     <string name="talk_show_targets">展开目标</string>
     <string name="talk_hide_targets">收起目标</string>
+    <string name="talk_selected_targets">已选目标</string>
+    <string name="talk_add_targets">添加目标</string>
+    <string name="talk_no_targets">还没有选择目标</string>
+    <string name="talk_target_offline">%1$s · 离线或不可用</string>
+    <string name="talk_remove_target">移除 %1$s</string>
+    <string name="talk_discard_changes">放弃更改？</string>
+    <string name="talk_discard">放弃</string>
+    <string name="talk_delete_prompt">删除「%1$s」？对讲历史仍会保留。</string>
+    <string name="talk_apply_targets">完成</string>
+    <string name="talk_search_targets">搜索目标</string>
+    <string name="talk_no_matching_targets">没有匹配的目标</string>
+    <string name="talk_identity_number">%1$s · 身份 %2$d</string>
+    <string name="talk_unknown_sender">未知发话人</string>
+    <string name="talk_clear_sender_filter">清空筛选</string>
+    <string name="talk_search_senders">搜索发话人</string>
+    <string name="talk_self">自己</string>
+    <string name="talk_no_matching_senders">没有匹配的发话人</string>
 </resources>
