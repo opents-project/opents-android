@@ -276,4 +276,7 @@
     <string name="connection_audio_action">%1$s · %2$s</string>
     <string name="tree_copy_channel_invite">复制频道邀请链接</string>
     <string name="tree_send_private_message">发送私聊</string>
+    <string name="whisper_history">密语历史</string>
+    <string name="server_management">服务器管理</string>
+    <string name="connected_menu_back">返回</string>
 </resources>

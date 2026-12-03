@@ -109,21 +109,37 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class ServerPanel(val channelAction: ChannelEditorAction? = null) {
-    PROFILE, INBOX, PRIVATE_CHAT,
+private enum class ServerPanel {
+    PROFILE, NICKNAME, INBOX, PRIVATE_CHAT, WHISPER_HISTORY,
+    SHOW_CURRENT_CHANNEL, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, SERVER_INVITE,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
-    EDIT_CHANNEL(ChannelEditorAction.EDIT),
-    CREATE_SUBCHANNEL(ChannelEditorAction.CREATE),
-    MOVE_CHANNEL(ChannelEditorAction.MOVE),
-    DELETE_CHANNEL(ChannelEditorAction.DELETE),
 }
 
-private val channelToolbarActions = listOf(
-    R.string.edit_channel to ServerPanel.EDIT_CHANNEL,
-    R.string.create_subchannel to ServerPanel.CREATE_SUBCHANNEL,
-    R.string.move_channel to ServerPanel.MOVE_CHANNEL,
-    R.string.delete_channel to ServerPanel.DELETE_CHANNEL,
+private enum class ConnectedMenu { MAIN, CHANNEL_ACTIONS, BOOKMARKS, SERVER }
+
+private val channelManagementActions = listOf(
+    R.string.edit_channel to ChannelEditorAction.EDIT,
+    R.string.create_subchannel to ChannelEditorAction.CREATE,
+    R.string.move_channel to ChannelEditorAction.MOVE,
+    R.string.delete_channel to ChannelEditorAction.DELETE,
 )
+
+private fun ChannelTreeAction.panel() = when (this) {
+    ChannelTreeAction.EXPAND_ALL -> ServerPanel.TREE_EXPAND
+    ChannelTreeAction.COLLAPSE_ALL -> ServerPanel.TREE_COLLAPSE
+    ChannelTreeAction.CREATE -> ServerPanel.TREE_CREATE
+}
+
+@Composable
+private fun ConnectedMenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = enabled, onClick = onClick)
+}
+
+@Composable
+private fun ConnectedMenuBack(onClick: () -> Unit) {
+    ConnectedMenuItem(R.string.connected_menu_back, onClick = onClick)
+    HorizontalDivider()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,13 +151,14 @@ private fun OpenTS(hub: ConnectionHub) {
         val split = if (maxWidth >= connectionSplitMinimumWidth) {
             ConnectionSplit(maxWidth, { hub.sidebarFraction }, hub::resizeSidebar, hub::saveSidebarWidth)
         } else null
-        OpenTSContent(hub, split)
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        OpenTSContent(hub, split, showChannelActionsInToolbar = maxWidth >= (390 * fontScale).dp)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
+private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChannelActionsInToolbar: Boolean) {
     val wide = split != null
     val selected = hub.selected
     val model = selected.model
@@ -222,14 +239,27 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                         } else serverMenu()
                     },
                     actions = {
-                        var open by remember { mutableStateOf(false) }
+                        var menu by remember(selected.id) { mutableStateOf<ConnectedMenu?>(null) }
                         val state = model.snapshot
-                        val ready = state != null && state.currentChannel != null && !state.reconnecting
+                        val ready = state?.currentChannel != null && !state.reconnecting
                         val isAway = state?.selfMember()?.awayMessage != null
+                        val hasChannelTree = state?.currentChannel != null || state?.rooms?.isNotEmpty() == true
+                        fun openPanel(panel: ServerPanel) {
+                            menu = null
+                            requestedPanel = panel
+                        }
                         if (state?.currentChannel != null) {
                             IconButton(enabled = ready, onClick = { requestedPanel = ServerPanel.PRIVATE_CHAT }) {
                                 HomeIcon(R.drawable.ic_private_chat, stringResource(R.string.chat_directs))
                             }
+                        }
+                        if (wide) IconButton(onClick = hub::openConnectionDraft) {
+                            HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
+                        }
+                        if (hasChannelTree && showChannelActionsInToolbar) {
+                            ChannelTreeMenu(state?.reconnecting == true) { openPanel(it.panel()) }
+                        }
+                        if (state?.currentChannel != null) {
                             IconButton(enabled = awayTarget != null && !model.updatingAway, onClick = {
                                 awayTarget?.let { target ->
                                     when {
@@ -244,64 +274,88 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
                                     stringResource(if (isAway) R.string.clear_away else R.string.set_away),
                                 )
                             }
-                            if (wide) {
-                                var showChannelActions by remember(selected.id, ready) { mutableStateOf(false) }
-                                Box {
-                                    IconButton(enabled = ready, onClick = { showChannelActions = true }) {
-                                        HomeIcon(R.drawable.ic_tree_channel, stringResource(R.string.channel_actions))
+                        }
+                        Box {
+                            IconButton(onClick = { menu = ConnectedMenu.MAIN }) {
+                                HomeIcon(R.drawable.ic_home_more, stringResource(R.string.home_more))
+                            }
+                            DropdownMenu(menu != null, onDismissRequest = { menu = null }) {
+                                when (menu) {
+                                    ConnectedMenu.MAIN -> {
+                                        ConnectedMenuItem(R.string.tree_locate, enabled = state?.currentChannel != null) {
+                                            openPanel(ServerPanel.SHOW_CURRENT_CHANNEL)
+                                        }
+                                        if (hasChannelTree && !showChannelActionsInToolbar) {
+                                            ConnectedMenuItem(R.string.tree_options) { menu = ConnectedMenu.CHANNEL_ACTIONS }
+                                        }
+                                        HorizontalDivider()
+                                        ConnectedMenuItem(R.string.bookmarks) { menu = ConnectedMenu.BOOKMARKS }
+                                        ConnectedMenuItem(R.string.manage_bookmarks) {
+                                            menu = null
+                                            manageConnectedBookmarks = true
+                                        }
+                                        ConnectedMenuItem(R.string.save_current_connection_bookmark, enabled = ready) {
+                                            menu = null
+                                            currentServerBookmark = model.currentConnectionBookmark()
+                                        }
+                                        HorizontalDivider()
+                                        ConnectedMenuItem(R.string.change_nickname, enabled = ready) {
+                                            openPanel(ServerPanel.NICKNAME)
+                                        }
+                                        ConnectedMenuItem(R.string.my_status, enabled = state?.currentChannel != null) {
+                                            openPanel(ServerPanel.PROFILE)
+                                        }
+                                        ConnectedMenuItem(R.string.whisper_history, enabled = state?.currentChannel != null) {
+                                            openPanel(ServerPanel.WHISPER_HISTORY)
+                                        }
+                                        ConnectedMenuItem(R.string.contacts) {
+                                            menu = null
+                                            showContacts = true
+                                        }
+                                        ConnectedMenuItem(R.string.offline_messages, enabled = ready) { openPanel(ServerPanel.INBOX) }
+                                        HorizontalDivider()
+                                        ConnectedMenuItem(R.string.server_management) { menu = ConnectedMenu.SERVER }
+                                        ConnectedMenuItem(R.string.app_settings) {
+                                            menu = null
+                                            showSettings = true
+                                        }
+                                        ConnectedMenuItem(R.string.client_diagnostics) {
+                                            menu = null
+                                            showClientDiagnostics = true
+                                        }
                                     }
-                                    DropdownMenu(showChannelActions, onDismissRequest = { showChannelActions = false }) {
-                                        channelToolbarActions.forEach { (label, panel) ->
-                                            DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
-                                                showChannelActions = false
-                                                requestedPanel = panel
+                                    ConnectedMenu.CHANNEL_ACTIONS -> {
+                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
+                                        ChannelTreeAction.entries.forEach { action ->
+                                            ConnectedMenuItem(action.label, enabled = action != ChannelTreeAction.CREATE || ready) {
+                                                openPanel(action.panel())
+                                            }
+                                        }
+                                    }
+                                    ConnectedMenu.BOOKMARKS -> {
+                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
+                                        if (model.bookmarks.isEmpty()) ConnectedMenuItem(R.string.empty_bookmarks, enabled = false) {}
+                                        model.bookmarks.forEach { bookmark ->
+                                            DropdownMenuItem(text = { Text(bookmark.name) }, onClick = {
+                                                menu = null
+                                                hub.connectBookmark(bookmark)
                                             })
                                         }
                                     }
-                                }
-                            }
-                        }
-                        if (state?.currentChannel != null || state?.rooms?.isNotEmpty() == true) {
-                            ChannelTreeMenu(state?.reconnecting == true) { action ->
-                                requestedPanel = when (action) {
-                                    ChannelTreeAction.EXPAND_ALL -> ServerPanel.TREE_EXPAND
-                                    ChannelTreeAction.COLLAPSE_ALL -> ServerPanel.TREE_COLLAPSE
-                                    ChannelTreeAction.CREATE -> ServerPanel.TREE_CREATE
-                                }
-                            }
-                        }
-                        if (wide) IconButton(onClick = hub::openConnectionDraft) {
-                            HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
-                        }
-                        Box {
-                            IconButton(onClick = { open = true }) { HomeIcon(R.drawable.ic_home_more, stringResource(R.string.home_more)) }
-                            DropdownMenu(open, onDismissRequest = { open = false }) {
-                                if (!wide && state?.currentChannel != null) {
-                                    channelToolbarActions.forEach { (label, panel) ->
-                                        DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = ready, onClick = {
-                                            open = false
-                                            requestedPanel = panel
-                                        })
+                                    ConnectedMenu.SERVER -> {
+                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
+                                        ConnectedMenuItem(R.string.privilege_key, enabled = ready) { openPanel(ServerPanel.PRIVILEGE_KEY) }
+                                        ConnectedMenuItem(R.string.temporary_passwords, enabled = ready) {
+                                            openPanel(ServerPanel.TEMPORARY_PASSWORDS)
+                                        }
+                                        ConnectedMenuItem(R.string.share_invite, enabled = ready) { openPanel(ServerPanel.SERVER_INVITE) }
+                                        ConnectedMenuItem(R.string.disconnect) {
+                                            menu = null
+                                            closeTab(selected.id)
+                                        }
                                     }
-                                    HorizontalDivider()
+                                    null -> Unit
                                 }
-                                DropdownMenuItem(text = { Text(stringResource(R.string.my_status)) },
-                                    enabled = model.snapshot?.currentChannel != null,
-                                    onClick = { open = false; requestedPanel = ServerPanel.PROFILE })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.offline_messages)) },
-                                    enabled = model.snapshot?.currentChannel != null && model.snapshot?.reconnecting == false,
-                                    onClick = { open = false; requestedPanel = ServerPanel.INBOX })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.save_current_connection_bookmark)) },
-                                    enabled = model.snapshot?.currentChannel != null && model.snapshot?.reconnecting == false,
-                                    onClick = { open = false; currentServerBookmark = model.currentConnectionBookmark() })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.manage_bookmarks)) },
-                                    onClick = { open = false; manageConnectedBookmarks = true })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.client_diagnostics)) },
-                                    onClick = { open = false; showClientDiagnostics = true })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.app_settings)) },
-                                    onClick = { open = false; showSettings = true })
-                                if (wide) DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
-                                    onClick = { open = false; closeTab(selected.id) })
                             }
                         }
                     },
@@ -896,6 +950,16 @@ private fun Connected(
     var showThreshold by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showPrivateChat by remember(state.serverKey, state.audioGeneration, state.reconnecting) { mutableStateOf(false) }
+    var nicknameDraft by remember(model, state.audioGeneration, state.reconnecting) {
+        mutableStateOf<String?>(null)
+    }
+    fun showCurrentChannel() {
+        tab = 0
+        selected = null
+        memberKey = null
+        privateChatOrigin = null
+        locateRequest++
+    }
     val treeAction = when (panel) {
         ServerPanel.TREE_EXPAND -> ChannelTreeAction.EXPAND_ALL
         ServerPanel.TREE_COLLAPSE -> ChannelTreeAction.COLLAPSE_ALL
@@ -909,14 +973,18 @@ private fun Connected(
         }
         when (panel) {
             ServerPanel.PROFILE -> showProfile = true
+            ServerPanel.NICKNAME -> nicknameDraft = state.selfMember()?.name?.takeUnless { state.reconnecting }
             ServerPanel.INBOX -> showOfflineMessages = true
             ServerPanel.PRIVATE_CHAT -> showPrivateChat = true
-            null -> return@LaunchedEffect
-            else -> if (!state.reconnecting) {
-                val action = panel.channelAction
-                val currentRoom = state.rooms.firstOrNull { it.id == state.currentChannel }
-                if (action != null && currentRoom != null) channelEdit = ChannelEditorTarget(currentRoom, action)
+            ServerPanel.WHISPER_HISTORY -> {
+                privateChatOrigin = null
+                tab = 2
             }
+            ServerPanel.SHOW_CURRENT_CHANNEL -> showCurrentChannel()
+            ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
+            ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true
+            ServerPanel.SERVER_INVITE -> serverInviteUrl(model.login.address)?.let { shareInvite(context, it) }
+            ServerPanel.TREE_EXPAND, ServerPanel.TREE_COLLAPSE, ServerPanel.TREE_CREATE, null -> return@LaunchedEffect
         }
         onPanelOpened()
     }
@@ -936,9 +1004,6 @@ private fun Connected(
         selected = room.id.toString()
         privateChatOrigin = null
         if (!(tab == 1 && chatAlongside)) tab = 0
-    }
-    var nicknameDraft by remember(model, state.audioGeneration, state.reconnecting) {
-        mutableStateOf<String?>(null)
     }
     fun liveSnapshot(): Snapshot? = model.snapshot?.takeIf {
         !it.reconnecting && it.currentChannel != null && it.audioGeneration == state.audioGeneration
@@ -1108,7 +1173,7 @@ private fun Connected(
         ConnectedVoiceBar(
             model = model,
             snapshot = state,
-            locateChannel = { tab = 0; selected = null; memberKey = null; privateChatOrigin = null; locateRequest++ },
+            locateChannel = ::showCurrentChannel,
             showThreshold = { showThreshold = true },
             showRecordings = { showRecordings = true },
             showDiagnostics = { showAudioDiagnostics = true },
@@ -1336,13 +1401,13 @@ private fun ChannelDialog(
                     Icon(painterResource(R.drawable.ic_home_more), stringResource(R.string.channel_manage))
                 }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    channelToolbarActions.forEach { (label, panel) ->
+                    channelManagementActions.forEach { (label, action) ->
                         DropdownMenuItem(
                             text = { Text(stringResource(label)) },
                             enabled = online && !joining,
                             onClick = {
                                 showMenu = false
-                                panel.channelAction?.let(edit)
+                                edit(action)
                             },
                         )
                     }
