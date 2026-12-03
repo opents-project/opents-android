@@ -1,7 +1,7 @@
 package org.opents.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -94,6 +94,7 @@ internal fun ChannelBrowser(
     treeAction: ChannelTreeAction?,
     onTreeActionHandled: () -> Unit,
     openChannel: (Room) -> Unit,
+    joinChannel: (Room) -> Unit,
     openMember: (RoomMember) -> Unit,
     createChannel: () -> Unit,
 ) {
@@ -161,6 +162,7 @@ internal fun ChannelBrowser(
                     is TreeEntry.Channel -> {
                         val room = entry.room
                         val active = room.id == current
+                        var showMenu by remember(room.id) { mutableStateOf(false) }
                         val colors = MaterialTheme.colorScheme
                         val status = buildList {
                             if (active) add(stringResource(R.string.tree_joined))
@@ -172,13 +174,24 @@ internal fun ChannelBrowser(
                         Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                             .background(if (active) colors.secondaryContainer else Color.Transparent)
                             .padding(start = indent), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f).clickable(
+                            Row(Modifier.weight(1f).combinedClickable(
                                 onClickLabel = stringResource(R.string.open_channel_details), role = Role.Button,
+                                onLongClickLabel = stringResource(R.string.channel_actions),
+                                onLongClick = { showMenu = true },
                                 onClick = { openChannel(room) },
                             ).heightIn(min = 48.dp)
                                 .semantics { if (status.isNotEmpty()) stateDescription = status }
                                 .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.tree_row_details)) },
+                                        onClick = { showMenu = false; openChannel(room) })
+                                    if (!active) DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tree_join_channel)) },
+                                        enabled = !state.reconnecting,
+                                        onClick = { showMenu = false; joinChannel(room) },
+                                    )
+                                }
                                 TreeIcon(if (active) R.drawable.ic_voice_current_channel else R.drawable.ic_tree_channel,
                                     tint = if (active) colors.primary else colors.onSurfaceVariant)
                                 Text(room.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -268,11 +281,18 @@ private fun TreeMemberRow(
         val minimumQualityWidth = if (fontScale >= 1.3f) 88.dp else 72.dp
         val qualityWidth = maxOf(minimumQualityWidth, reservedPingWidth + qualityPadding * 2)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(
+            var showMenu by remember(member.clientId, member.databaseId) { mutableStateOf(false) }
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).combinedClickable(
                 onClickLabel = stringResource(R.string.open_member_details), role = Role.Button,
+                onLongClickLabel = stringResource(R.string.open_member_details),
+                onLongClick = { showMenu = true },
                 onClick = { open(member) },
             ).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.tree_row_details)) },
+                        onClick = { showMenu = false; open(member) })
+                }
                 val status = treePresence(
                     isAway = member.awayMessage != null,
                     outputOff = if (member.isSelf) model.outputMuted else member.outputMuted || !member.outputEnabled,

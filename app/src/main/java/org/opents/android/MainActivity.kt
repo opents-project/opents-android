@@ -858,6 +858,7 @@ private fun Connected(
     var files by remember(model, state.serverKey, state.identityUid, state.audioGeneration, state.reconnecting) {
         mutableStateOf<Pair<Room, String>?>(null)
     }
+    var quickJoin by remember(state.audioGeneration) { mutableStateOf<ULong?>(null) }
     var channelEdit by remember(state.audioGeneration, state.reconnecting) { mutableStateOf<ChannelEditorTarget?>(null) }
     var memberKey by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration, state.reconnecting) {
         mutableStateOf<String?>(null)
@@ -927,14 +928,21 @@ private fun Connected(
         }
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
+    fun showChannel(room: Room) {
+        memberKey = null
+        selected = room.id.toString()
+        privateChatOrigin = null
+        if (!(tab == 1 && chatAlongside)) tab = 0
+    }
     val tree: @Composable () -> Unit = {
         ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide && multipleConnections },
             treeAction = treeAction, onTreeActionHandled = onPanelOpened,
-            openChannel = {
-                memberKey = null
-                selected = it.id.toString()
-                privateChatOrigin = null
-                if (!(tab == 1 && chatAlongside)) tab = 0
+            openChannel = ::showChannel,
+            joinChannel = { room ->
+                if (!state.reconnecting && room.id != state.currentChannel) {
+                    quickJoin = room.id.takeUnless { room.passwordRequired }
+                    showChannel(room)
+                }
             },
             openMember = {
                 selected = null
@@ -971,6 +979,8 @@ private fun Connected(
                 close = { selected = null },
                 details = { member -> memberKey = memberKeyOf(member); if (!wide) selected = null },
                 join = { model.join(displayedRoom.id, it) },
+                quickJoin = quickJoin == displayedRoom.id,
+                consumeQuickJoin = { quickJoin = null },
                 onJoined = { joinedChannel ->
                     if (!wide && selected == joinedChannel.toString()) {
                         selected = null
@@ -1214,6 +1224,8 @@ private fun ChannelDialog(
     joined: Boolean,
     close: () -> Unit,
     join: suspend (String) -> OperationIssue?,
+    quickJoin: Boolean,
+    consumeQuickJoin: () -> Unit,
     onJoined: (ULong) -> Unit,
     edit: (ChannelEditorAction) -> Unit,
     details: (uniffi.opents_core.RoomMember) -> Unit,
@@ -1227,6 +1239,31 @@ private fun ChannelDialog(
     var showMenu by remember(room.id) { mutableStateOf(false) }
     val coroutine = rememberCoroutineScope()
     val currentOnJoined by rememberUpdatedState(onJoined)
+
+    fun beginJoin() {
+        if (!online || joined || joining) return
+        joining = true
+        joinError = null
+        coroutine.launch {
+            try {
+                joinError = join(password)
+                if (joinError == null) currentOnJoined(room.id)
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                joinError = OperationIssue(R.string.channel_join_failed, details = failure.javaClass.simpleName)
+            } finally {
+                joining = false
+            }
+        }
+    }
+
+    LaunchedEffect(room.id, quickJoin) {
+        if (quickJoin) {
+            consumeQuickJoin()
+            if (!room.passwordRequired) beginJoin()
+        }
+    }
 
     ServerDetails(inline, stringResource(R.string.channel_details_pane, room.name), close) {
         Row(
@@ -1307,22 +1344,7 @@ private fun ChannelDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (!joined) {
-                        Button(enabled = online && !joining, onClick = {
-                            joining = true
-                            joinError = null
-                            coroutine.launch {
-                                try {
-                                    joinError = join(password)
-                                    if (joinError == null) currentOnJoined(room.id)
-                                } catch (failure: kotlinx.coroutines.CancellationException) {
-                                    throw failure
-                                } catch (failure: Exception) {
-                                    joinError = OperationIssue(R.string.channel_join_failed, details = failure.javaClass.simpleName)
-                                } finally {
-                                    joining = false
-                                }
-                            }
-                        }) { Text(stringResource(R.string.join)) }
+                        Button(enabled = online && !joining, onClick = ::beginJoin) { Text(stringResource(R.string.join)) }
                     }
                     OutlinedButton(enabled = online && !joining, onClick = { files(password) }) {
                         Text(stringResource(R.string.channel_files))
