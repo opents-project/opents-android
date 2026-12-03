@@ -93,8 +93,8 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             ClientNotifications.EVENT_ACTION ->
                 ClientNotifications(application).receive(intent)?.let(hub::receiveNotification)
-            VoiceSessionService.OPEN_CONNECTION ->
-                hub.openVoiceNotification(intent.getLongExtra(VoiceSessionService.CONNECTION_TAB, 0))
+            VoiceSessionService.OPEN_CONNECTION -> intent.voiceNotificationTarget()?.let(hub::openVoiceNotification)
+            VoiceSessionService.OPEN_TALK -> intent.voiceNotificationTarget()?.let(hub::openTalkFromNotification)
             else -> intent.dataString?.let(hub::receiveInvite)
         }
     }
@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class ServerPanel {
-    PROFILE, NICKNAME, INBOX, PRIVATE_CHAT,
+    PROFILE, NICKNAME, INBOX, PRIVATE_CHAT, TALK,
     SHOW_CURRENT_CHANNEL, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, SERVER_INVITE,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
@@ -215,6 +215,20 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
     var showClientDiagnostics by rememberSaveable { mutableStateOf(false) }
     var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
     var currentServerBookmark by remember(selected.id, model.active) { mutableStateOf<Bookmark?>(null) }
+    val openTalkRequest = hub.openTalkRequest
+    LaunchedEffect(openTalkRequest, selected.id) {
+        if (openTalkRequest != null && hub.consumeOpenTalkRequest(openTalkRequest)) {
+            showSettings = false
+            showUpdates = false
+            showContacts = false
+            showClientDiagnostics = false
+            awayEditor = false
+            manageConnectedBookmarks = false
+            currentServerBookmark = null
+            hub.dismissConnectionDraft()
+            requestedPanel = ServerPanel.TALK
+        }
+    }
     val event = hub.notificationEvent
     val connectedEvent = event?.takeIf { model.active && it.connection == model.notificationConnection }
     val chatEvent = connectedEvent?.takeIf {
@@ -1024,6 +1038,25 @@ private fun Connected(
             ServerPanel.NICKNAME -> nicknameDraft = state.selfMember()?.name?.takeUnless { state.reconnecting }
             ServerPanel.INBOX -> showOfflineMessages = true
             ServerPanel.PRIVATE_CHAT -> showPrivateChat = true
+            ServerPanel.TALK -> {
+                memberKey = null
+                privateChatOrigin = null
+                files = null
+                quickJoin = null
+                channelEdit = null
+                offlineRecipient = null
+                showTemporaryPasswords = false
+                showTalkRequest = false
+                showOfflineMessages = false
+                showPrivilegeKey = false
+                showRecordings = false
+                showAudioDiagnostics = false
+                showThreshold = false
+                showProfile = false
+                showPrivateChat = false
+                nicknameDraft = null
+                tab = 2
+            }
             ServerPanel.SHOW_CURRENT_CHANNEL -> showCurrentChannel()
             ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
             ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true

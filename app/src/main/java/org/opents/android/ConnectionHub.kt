@@ -142,6 +142,9 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         connectionDraft?.receiveInvite(link)
     }
 
+    internal var openTalkRequest by mutableStateOf<VoiceNotificationTarget?>(null)
+        private set
+
     internal var notificationEvent by mutableStateOf<NotificationEvent?>(null)
         private set
 
@@ -151,18 +154,49 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         val connections = active.sortedByDescending { it.id == selectedId }.map { tab ->
             val snapshot = tab.model.snapshot
             VoiceConnectionStatus(
-                tabId = tab.id,
+                target = VoiceNotificationTarget(tab.id, tab.model.notificationConnection),
                 server = snapshot?.server.orEmpty(),
                 channel = snapshot?.let { state -> state.rooms.firstOrNull { it.id == state.currentChannel }?.name },
                 reconnecting = snapshot?.reconnecting == true,
-                connected = snapshot?.currentChannel != null && !snapshot.reconnecting,
+                connected = snapshot?.currentChannel != null && !snapshot.reconnecting && snapshot.error == null,
+                connectedAtMillis = tab.model.voiceConnectedAtMillis,
+                hasTalkChannels = tab.model.talkGroups.groups.isNotEmpty(),
             )
         }
         return VoiceSessionStatus(connections)
     }
 
-    internal fun openVoiceNotification(tabId: Long) {
-        if (tabs.any { it.id == tabId && it.model.active }) select(tabId)
+    init {
+        viewModelScope.launch {
+            getApplication<OpenTsApplication>().voiceDisconnectRequests.collect { target ->
+                findVoiceNotificationTab(target)?.let { close(it.id) }
+            }
+        }
+    }
+
+    private fun findVoiceNotificationTab(target: VoiceNotificationTarget): ConnectionTab? = tabs.firstOrNull {
+        it.id == target.tabId && it.model.active && it.model.notificationConnection == target.connectionToken
+    }
+
+    internal fun openVoiceNotification(target: VoiceNotificationTarget) {
+        findVoiceNotificationTab(target)?.let { select(it.id) }
+    }
+
+    internal fun openTalkFromNotification(target: VoiceNotificationTarget) {
+        val tab = findVoiceNotificationTab(target) ?: return
+        val requested = voiceSessionStatus()?.connections?.firstOrNull { it.target == target }
+        if (!requested.offersOpenTalk()) return
+        select(tab.id)
+        notificationEvent = null
+        openTalkRequest = target
+    }
+
+    internal fun consumeOpenTalkRequest(target: VoiceNotificationTarget): Boolean {
+        if (openTalkRequest != target) return false
+        openTalkRequest = null
+        val tab = findVoiceNotificationTab(target) ?: return false
+        if (tab.id != selectedId) return false
+        return voiceSessionStatus()?.connections?.firstOrNull { it.target == target }.offersOpenTalk()
     }
 
     internal fun receiveNotification(event: NotificationEvent) {

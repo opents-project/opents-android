@@ -13,6 +13,9 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
@@ -149,7 +153,8 @@ class ClientNotifications(private val app: Context) {
 @Composable
 internal fun NotificationSettings() {
     val context = LocalContext.current
-    val app = context.applicationContext
+    val app = context.applicationContext as OpenTsApplication
+    val callChipEnabled by app.showVoiceCallChip.collectAsState()
     val notifications = remember(app) { ClientNotifications(app) }
     var allowed by remember { mutableStateOf(notifications.enabled) }
     val kinds = remember {
@@ -168,6 +173,12 @@ internal fun NotificationSettings() {
         systemAllowed = notifications.systemAllowsNotifications()
     }
     Text(stringResource(R.string.voice_session_notification_about))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(callChipEnabled, role = Role.Switch, onValueChange = app::setShowVoiceCallChip),
+        verticalAlignment = Alignment.CenterVertically) {
+        Switch(checked = callChipEnabled, onCheckedChange = null)
+        Text(stringResource(R.string.show_voice_call_chip), Modifier.padding(start = 12.dp))
+    }
     if (!systemAllowed) Text(stringResource(R.string.notifications_blocked_by_system))
     TextButton(onClick = {
         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

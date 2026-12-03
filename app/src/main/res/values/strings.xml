@@ -186,7 +186,9 @@
     <string name="diagnostics_cancelled">Connection cancelled</string>
     <string name="diagnostics_connection_failed">Connection failed</string>
     <string name="voice_session">OpenTS voice session</string>
+    <string name="show_voice_call_chip">Show call status chip</string>
     <string name="voice_session_notification_about">A silent voice connection notification shows the current server and channel.</string>
+    <string name="voice_session_open_talk">Open Talk</string>
     <string name="voice_session_active">Tap to return to the TeamSpeak session.</string>
     <string name="temporary_passwords">Temporary passwords</string>
     <string name="temporary_password">Temporary password</string>

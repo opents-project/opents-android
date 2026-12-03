@@ -159,6 +159,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var voiceThreshold by mutableStateOf(DEFAULT_THRESHOLD)
         private set
     private var transmission by mutableStateOf<ActiveTransmission?>(null)
+    internal var voiceConnectedAtMillis by mutableStateOf(0L)
+        private set
     private var voiceControlsVisible = false
     private var activationAttempted = false
     var locallySpeaking by mutableStateOf(false)
@@ -972,6 +974,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         releaseAudio()
                     } else if (audioGeneration != state.audioGeneration) {
                         if (!established) {
+                            voiceConnectedAtMillis = System.currentTimeMillis()
                             established = true
                             report { store.rememberLogin(connection) }
                             showConnectionForm = false
@@ -1046,6 +1049,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private fun release() {
         voiceApp.releaseForegroundMicrophone(notificationConnection)
         continuousAfterPermission = null
+        voiceConnectedAtMillis = 0
         notificationConnection = UUID.randomUUID().toString()
         cancelCalibration()
         updateChannelCues(null)

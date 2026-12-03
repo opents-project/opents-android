@@ -9,13 +9,29 @@ import android.media.AudioManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 class OpenTsApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val sessionDisconnects = SessionDisconnects(applicationScope)
     internal val voiceSessionStatus = MutableStateFlow<VoiceSessionStatus?>(null)
+    internal val voiceDisconnectRequests = MutableSharedFlow<VoiceNotificationTarget>()
+
+    private val voiceNotificationSettings by lazy { getSharedPreferences("voice_notifications", MODE_PRIVATE) }
+    private val callChipEnabled by lazy {
+        MutableStateFlow(voiceNotificationSettings.getBoolean("show_call_chip", true))
+    }
+    internal val showVoiceCallChip: StateFlow<Boolean> get() = callChipEnabled
+
+    internal fun setShowVoiceCallChip(show: Boolean) {
+        if (callChipEnabled.value == show) return
+        voiceNotificationSettings.edit().putBoolean("show_call_chip", show).apply()
+        callChipEnabled.value = show
+        voiceService?.onCallChipPreferenceChanged(show)
+    }
 
     internal var voiceActivityResumed = false
     internal val recordAudioAllowed get() =

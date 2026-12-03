@@ -7,9 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import androidx.core.os.bundleOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,12 @@ class VoiceSessionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == DISCONNECT_CONNECTION) {
+            val target = intent.voiceNotificationTarget()
+            if (target != null && foreground) cleanupScope.launch { app.voiceDisconnectRequests.emit(target) }
+            if (!foreground) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == DISMISS_LIVE_UPDATE) {
             liveUpdateDismissed = true
             if (!foreground) stopSelf(startId)
@@ -85,6 +93,12 @@ class VoiceSessionService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    internal fun onCallChipPreferenceChanged(enabled: Boolean) {
+        if (enabled) liveUpdateDismissed = false
+        val status = app.voiceSessionStatus.value ?: return
+        postVoiceNotification(getSystemService(NotificationManager::class.java), status)
     }
 
     private fun postVoiceNotification(manager: NotificationManager, status: VoiceSessionStatus?) {
@@ -125,31 +139,54 @@ class VoiceSessionService : Service() {
     private fun connectionNotification(status: VoiceSessionStatus?): Notification {
         val connections = status?.connections.orEmpty()
         val current = status.notificationConnection()
-        val promoted = !liveUpdateDismissed && current.canRequestLiveUpdate(Build.VERSION.SDK_INT)
+        val ongoingCall = current?.takeIf {
+            it.canUseOngoingCall(Build.VERSION.SDK_INT, app.showVoiceCallChip.value, liveUpdateDismissed)
+        }
+        val promoted = ongoingCall != null && Build.VERSION.SDK_INT >= 36
         val title = current?.server?.ifBlank { getString(R.string.voice_session) } ?: getString(R.string.voice_session)
         val detail = current?.let(::connectionDetail) ?: getString(R.string.voice_session_active)
         val others = connections.size - 1
         val open = Intent(this, MainActivity::class.java).setAction(OPEN_CONNECTION)
-            .putExtra(CONNECTION_TAB, current?.tabId ?: 0L)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val target = PendingIntent.getActivity(this, 0, open,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        current?.target?.let(open::withVoiceNotificationTarget)
+        val target = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_tree_wave)
+            .setSmallIcon(if (ongoingCall == null) R.drawable.ic_tree_wave else R.drawable.ic_voice_call_notification)
             .setContentTitle(title)
             .setContentText(if (others > 0) {
                 getString(R.string.voice_session_more_connections, detail,
                     resources.getQuantityString(R.plurals.voice_session_other_connections, others, others))
             } else detail)
             .setContentIntent(target)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setCategory(if (ongoingCall == null) NotificationCompat.CATEGORY_SERVICE else NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
+            .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
-                if (others > 0) {
+                if (current != null && current.offersOpenTalk()) {
+                    val openTalk = Intent(this@VoiceSessionService, MainActivity::class.java)
+                        .setAction(OPEN_TALK)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .withVoiceNotificationTarget(current.target)
+                    addAction(R.drawable.ic_voice_call_notification, getString(R.string.voice_session_open_talk),
+                        PendingIntent.getActivity(this@VoiceSessionService, 0, openTalk, PendingIntent.FLAG_IMMUTABLE))
+                }
+                if (ongoingCall != null) {
+                    val disconnect = Intent(this@VoiceSessionService, VoiceSessionService::class.java)
+                        .setAction(DISCONNECT_CONNECTION).withVoiceNotificationTarget(ongoingCall.target)
+                    val hangup = PendingIntent.getService(this@VoiceSessionService, 0, disconnect, PendingIntent.FLAG_IMMUTABLE)
+                    val participant = Person.Builder().setName(title).build()
+                    setStyle(NotificationCompat.CallStyle.forOngoingCall(participant, hangup))
+                    setWhen(ongoingCall.connectedAtMillis)
+                    setShowWhen(true)
+                    setUsesChronometer(true)
+                    setDeleteIntent(PendingIntent.getService(this@VoiceSessionService, 0,
+                        Intent(this@VoiceSessionService, VoiceSessionService::class.java).setAction(DISMISS_LIVE_UPDATE),
+                        PendingIntent.FLAG_IMMUTABLE))
+                } else if (others > 0) {
                     val lines = (listOfNotNull(current) + connections.filterNot { it == current }).map { connection ->
                         val server = connection.server.ifBlank { getString(R.string.voice_session) }
                         getString(R.string.voice_session_server_detail, server, connectionDetail(connection))
@@ -160,10 +197,6 @@ class VoiceSessionService : Service() {
                     // AndroidX Core 1.16 does not expose the API 36.1 setter.
                     // The public framework extra is the equivalent request.
                     addExtras(bundleOf(REQUEST_PROMOTED_ONGOING to true))
-                    setShowWhen(false)
-                    setDeleteIntent(PendingIntent.getService(this@VoiceSessionService, 0,
-                        Intent(this@VoiceSessionService, VoiceSessionService::class.java).setAction(DISMISS_LIVE_UPDATE),
-                        PendingIntent.FLAG_IMMUTABLE))
                 }
             }
             .build()
@@ -178,10 +211,23 @@ class VoiceSessionService : Service() {
 
     internal companion object {
         const val OPEN_CONNECTION = "org.opents.android.OPEN_VOICE_CONNECTION"
-        const val CONNECTION_TAB = "voice_connection_tab"
+        const val OPEN_TALK = "org.opents.android.OPEN_VOICE_TALK"
+        internal const val DISCONNECT_CONNECTION = "org.opents.android.DISCONNECT_VOICE_CONNECTION"
         private const val CHANNEL = "voice_session"
         private const val NOTIFICATION = 30
         private const val REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
         private const val DISMISS_LIVE_UPDATE = "org.opents.android.DISMISS_VOICE_LIVE_UPDATE"
     }
+}
+
+private const val CONNECTION_TAB = "voice_connection_tab"
+
+private fun Intent.withVoiceNotificationTarget(target: VoiceNotificationTarget): Intent =
+    setData(Uri.fromParts("opents-voice", target.connectionToken, null))
+        .putExtra(CONNECTION_TAB, target.tabId)
+
+internal fun Intent.voiceNotificationTarget(): VoiceNotificationTarget? {
+    val token = data?.takeIf { it.scheme == "opents-voice" }?.schemeSpecificPart ?: return null
+    val tabId = getLongExtra(CONNECTION_TAB, 0)
+    return if (tabId > 0 && token.isNotBlank()) VoiceNotificationTarget(tabId, token) else null
 }

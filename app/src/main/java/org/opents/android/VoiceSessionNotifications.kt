@@ -19,23 +19,28 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 
+internal data class VoiceNotificationTarget(val tabId: Long, val connectionToken: String)
+
 internal data class VoiceConnectionStatus(
-    val tabId: Long,
+    val target: VoiceNotificationTarget,
     val server: String,
     val channel: String?,
     val reconnecting: Boolean,
     val connected: Boolean,
+    val connectedAtMillis: Long,
+    val hasTalkChannels: Boolean = false,
 )
 
 internal data class VoiceSessionStatus(val connections: List<VoiceConnectionStatus>)
 
 internal fun VoiceSessionStatus?.notificationConnection(): VoiceConnectionStatus? =
-    this?.connections?.let { connections ->
-        connections.firstOrNull { it.connected && !it.reconnecting } ?: connections.firstOrNull()
-    }
+    this?.connections?.firstOrNull()
 
-internal fun VoiceConnectionStatus?.canRequestLiveUpdate(apiLevel: Int): Boolean =
-    apiLevel >= 36 && this?.connected == true && !reconnecting
+internal fun VoiceConnectionStatus?.canUseOngoingCall(apiLevel: Int, enabled: Boolean, dismissed: Boolean = false): Boolean =
+    enabled && !dismissed && apiLevel >= 31 && this?.connected == true && !reconnecting && connectedAtMillis > 0
+
+internal fun VoiceConnectionStatus?.offersOpenTalk(): Boolean =
+    this?.connected == true && !reconnecting && hasTalkChannels
 
 @Composable
 internal fun VoiceSessionNotifications(hub: ConnectionHub) {
