@@ -139,6 +139,12 @@ internal fun TalkGroupPanel(
                 style = MaterialTheme.typography.titleMedium,
             )
             if (groups.groups.isNotEmpty()) {
+                IconButton(onClick = toggleFullScreen) {
+                    Icon(
+                        painterResource(R.drawable.ic_talk_fullscreen),
+                        stringResource(R.string.talk_enter_fullscreen),
+                    )
+                }
                 Box {
                     TextButton(onClick = {
                         groups.cancel(owner)
@@ -174,12 +180,6 @@ internal fun TalkGroupPanel(
                 IconButton(onClick = { clear = true }, enabled = !groups.held) {
                     Icon(painterResource(R.drawable.ic_talk_delete), stringResource(R.string.talk_clear))
                 }
-            }
-            IconButton(onClick = toggleFullScreen, enabled = groups.groups.isNotEmpty()) {
-                Icon(
-                    painterResource(R.drawable.ic_talk_fullscreen),
-                    stringResource(R.string.talk_enter_fullscreen),
-                )
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp),
