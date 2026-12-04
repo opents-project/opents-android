@@ -11,7 +11,7 @@ internal enum class ConnectionFailure(val title: Int, val advice: Int) {
     SERVER_REFUSED(R.string.connection_refused, R.string.connection_contact_admin),
     TIMEOUT(R.string.connection_timeout, R.string.connection_check_network),
     SERVER_PASSWORD(R.string.connection_server_password, R.string.connection_edit_server_password),
-    CHANNEL_PASSWORD(R.string.connection_channel_password, R.string.connection_edit_channel_password),
+    ROOM_PASSWORD(R.string.connection_room_password, R.string.connection_edit_room_password),
     NICKNAME_TOO_SHORT(R.string.connection_short_nickname, R.string.connection_lengthen_nickname),
     NICKNAME_IN_USE(R.string.connection_nickname_in_use, R.string.connection_edit_nickname),
     SERVER_FULL(R.string.connection_server_full, R.string.connection_wait_for_slot),
@@ -31,7 +31,7 @@ internal enum class ConnectionFailure(val title: Int, val advice: Int) {
                     error.startsWith("Failed to resolve address: Failed to parse port:") -> INVALID_ADDRESS
                 error.startsWith("Failed to connect to server at ") && error.endsWith(": []") -> UNRESOLVED
                 error == "Server connection timed out" || error.contains("Connect(TsProto(Timeout(") -> TIMEOUT
-                code.contains("channelinvalidpassword") -> CHANNEL_PASSWORD
+                code.contains("channelinvalidpassword") -> ROOM_PASSWORD
                 code.contains("serverinvalidpassword") || code.contains("clientinvalidpassword") -> SERVER_PASSWORD
                 error == "Server refused connection: ParameterInvalidSize" && nickname.hasShortNickname() -> NICKNAME_TOO_SHORT
                 code.contains("clientnicknameinuse") -> NICKNAME_IN_USE

@@ -33,7 +33,7 @@ internal fun ChatScreen(
     model: ConnectionModel, state: Snapshot, selection: String?, targetMessage: String?,
     onTargetOpened: () -> Unit, select: (String?) -> Unit,
 ) {
-    val current = state.currentChannel?.let { ChatScope.Channel(it) }
+    val current = state.currentRoom?.let { ChatScope.Room(it) }
     val threads = model.chatThreads
     val destination = selection ?: current?.draftKey() ?: return
     val members = remember(state.rooms) {
@@ -42,15 +42,15 @@ internal fun ChatScreen(
     val rooms = remember(state.rooms) { state.rooms.associateBy { it.id } }
     val thread = threads[destination]
     val directUid = destination.takeIf { it.startsWith("direct:") }?.removePrefix("direct:")
-    val channelId = destination.removePrefix("channel:").toULongOrNull()
+    val roomId = destination.removePrefix("channel:").toULongOrNull()
     val peer = members[directUid]
     val scope = when {
         directUid != null -> ChatScope.Direct(peer?.clientId ?: 0u, directUid)
-        channelId != null -> ChatScope.Channel(channelId)
+        roomId != null -> ChatScope.Room(roomId)
         else -> ChatScope.Server
     }
     val canSend = !state.reconnecting && when (scope) {
-        is ChatScope.Channel -> state.currentChannel == scope.id
+        is ChatScope.Room -> state.currentRoom == scope.id
         is ChatScope.Direct -> peer != null
         ChatScope.Server -> true
     }
@@ -66,7 +66,7 @@ internal fun ChatScreen(
 
     val title = stringResource(when (scope) {
         ChatScope.Server -> R.string.chat_server_to
-        is ChatScope.Channel -> R.string.chat_channel_to
+        is ChatScope.Room -> R.string.chat_room_to
         is ChatScope.Direct -> R.string.chat_direct_to
     }, name(destination))
     var menu by remember { mutableStateOf(false) }
@@ -108,7 +108,7 @@ internal fun ChatScreen(
                     }
                     entry(null, stringResource(R.string.chat_current))
                     entry("server", stringResource(R.string.server))
-                    listOf("channel:" to R.string.chat_channels, "direct:" to R.string.chat_directs).forEach { (prefix, heading) ->
+                    listOf("channel:" to R.string.chat_rooms, "direct:" to R.string.chat_directs).forEach { (prefix, heading) ->
                         val keys = threads.keys.filter { it.startsWith(prefix) && it != current?.draftKey() }.sortedBy { name(it).lowercase() }
                         if (keys.isNotEmpty()) {
                             HorizontalDivider()

@@ -32,7 +32,7 @@ internal data class VoiceDisconnectConfirmation(
     val duplicateServer: Boolean,
     val connectionNumber: Int,
     val nickname: String?,
-    val channel: String?,
+    val room: String?,
     val otherConnectedCount: Int,
 )
 
@@ -45,7 +45,7 @@ internal fun hasVoiceServerCollision(
 internal data class VoiceConnectionStatus(
     val target: VoiceNotificationTarget,
     val server: String,
-    val channel: String?,
+    val room: String?,
     val reconnecting: Boolean,
     val connected: Boolean,
     val connectedAtMillis: Long,

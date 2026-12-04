@@ -8,13 +8,13 @@ import uniffi.opents_core.TalkPowerFailure
 
 class OperationIssueTest {
     @Test
-    fun joinWrongPasswordAndFullChannelKeepServerCodes() {
+    fun joinWrongPasswordAndFullRoomKeepServerCodes() {
         assertEquals(
-            OperationIssue(R.string.connection_channel_password, serverCode = 0x030du),
+            OperationIssue(R.string.connection_room_password, serverCode = 0x030du),
             OperationIssue.fromJoin(JoinFailure.ServerRejected(0x030du, "ChannelInvalidPassword")),
         )
         assertEquals(
-            OperationIssue(R.string.operation_channel_full, serverCode = 0x0309u),
+            OperationIssue(R.string.operation_room_full, serverCode = 0x0309u),
             OperationIssue.fromJoin(JoinFailure.ServerRejected(0x0309u, "ChannelMaxclientsReached")),
         )
     }
@@ -52,19 +52,19 @@ class OperationIssueTest {
     }
 
     @Test
-    fun mapsLegacyChannelErrorsWithoutChangingTheCoreContract() {
-        val fallback = R.string.operation_channel_change_failed
+    fun mapsLegacyRoomErrorsWithoutChangingTheCoreContract() {
+        val fallback = R.string.operation_room_change_failed
         assertEquals(
             OperationIssue(R.string.operation_permission_denied, permission = 150u),
             OperationIssue.fromCore("PermissionsClientInsufficient (permission 150)", fallback),
         )
         assertEquals(
-            OperationIssue(R.string.operation_channel_name_in_use, serverCode = 0x0303u),
+            OperationIssue(R.string.operation_room_name_in_use, serverCode = 0x0303u),
             OperationIssue.fromCore("ChannelNameInuse", fallback),
         )
         assertEquals(
-            OperationIssue(R.string.operation_channel_not_confirmed),
-            OperationIssue.fromCore("No confirmation. Check the channel list before retrying.", fallback),
+            OperationIssue(R.string.operation_room_not_confirmed),
+            OperationIssue.fromCore("No confirmation. Check the room list before retrying.", fallback),
         )
         assertEquals(
             OperationIssue(R.string.operation_invalid_topic),
@@ -79,7 +79,7 @@ class OperationIssueTest {
             OperationIssue.fromTalkPower(TalkPowerFailure.MemberUnavailable),
         )
         assertEquals(
-            OperationIssue(R.string.operation_channel_unavailable),
+            OperationIssue(R.string.operation_room_unavailable),
             OperationIssue.fromSubscription(SubscriptionFailure.Unavailable),
         )
         assertEquals(
@@ -95,8 +95,8 @@ class OperationIssueTest {
             OperationIssue.fromJoin(JoinFailure.ServerRejected(0xffffu, "Unexpected code")),
         )
         assertEquals(
-            OperationIssue(R.string.operation_channel_change_failed, details = "Unknown core rejection"),
-            OperationIssue.fromCore("Unknown core rejection", R.string.operation_channel_change_failed),
+            OperationIssue(R.string.operation_room_change_failed, details = "Unknown core rejection"),
+            OperationIssue.fromCore("Unknown core rejection", R.string.operation_room_change_failed),
         )
     }
 }

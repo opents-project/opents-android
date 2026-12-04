@@ -9,12 +9,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class ChannelFileShareCacheTest {
+class RoomFileShareCacheTest {
     @get:Rule val files = TemporaryFolder()
 
     @Test fun shareCopiesAreIndependentOfExportSourceAndEachOther() {
         val source = files.newFile()
-        val cache = ChannelFileShareCache(files.root)
+        val cache = RoomFileShareCache(files.root)
         source.writeText("one")
         val first = cache.stage(source, "report.csv")
         source.writeText("two")
@@ -32,7 +32,7 @@ class ChannelFileShareCacheTest {
 
     @Test fun oldShareCopiesExpireAndNamesCannotCreateRelativePaths() {
         val source = files.newFile()
-        val cache = ChannelFileShareCache(files.root)
+        val cache = RoomFileShareCache(files.root)
         val old = cache.stage(source, "file.csv")
         assertTrue(old.parentFile!!.setLastModified(1L))
         val current = cache.stage(source, "name.with/child")
@@ -42,8 +42,8 @@ class ChannelFileShareCacheTest {
     }
 
     @Test fun recognizesOnlyTheTwoUploadQuotaErrors() {
-        assertEquals(R.string.channel_file_server_upload_quota, uploadQuotaMessage("FileTransferServerQuotaExceeded"))
-        assertEquals(R.string.channel_file_client_upload_quota, uploadQuotaMessage("FileTransferClientQuotaExceeded"))
+        assertEquals(R.string.room_file_server_upload_quota, uploadQuotaMessage("FileTransferServerQuotaExceeded"))
+        assertEquals(R.string.room_file_client_upload_quota, uploadQuotaMessage("FileTransferClientQuotaExceeded"))
         assertNull(uploadQuotaMessage("FileTransferLimitReached"))
         assertNull(uploadQuotaMessage(null))
     }

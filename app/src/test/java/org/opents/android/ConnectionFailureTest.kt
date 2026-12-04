@@ -10,7 +10,7 @@ class ConnectionFailureTest {
     fun distinguishesLoginFailures() {
         val failures = mapOf(
             "Server refused connection: ServerInvalidPassword" to ConnectionFailure.SERVER_PASSWORD,
-            "Server refused connection: ChannelInvalidPassword" to ConnectionFailure.CHANNEL_PASSWORD,
+            "Server refused connection: ChannelInvalidPassword" to ConnectionFailure.ROOM_PASSWORD,
             "Server refused connection: ClientNicknameInUse" to ConnectionFailure.NICKNAME_IN_USE,
             "Server refused connection: ClientTooManyClonesConnected" to ConnectionFailure.IDENTITY_IN_USE,
             "The server needs an identity of level 10" to ConnectionFailure.IDENTITY_REJECTED,

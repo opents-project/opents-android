@@ -7,11 +7,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class ChannelDownloadStoreTest {
+class RoomDownloadStoreTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun store(server: String = "server", identity: String = "user", channel: ULong = 1uL) =
-        ChannelDownloadStore(temporary.root, server, identity, channel)
+    private fun store(server: String = "server", identity: String = "user", room: ULong = 1uL) =
+        RoomDownloadStore(temporary.root, server, identity, room)
 
     private val version = DownloadVersion(6uL, 123)
     private val path = "/directory/file"
@@ -44,7 +44,7 @@ class ChannelDownloadStoreTest {
         assertEquals(DownloadState.CHANGED, store().state(path, version.copy(size = 2uL)))
         assertEquals(DownloadState.NONE, store(server = "another").state(path, version))
         assertEquals(DownloadState.NONE, store(identity = "another").state(path, version))
-        assertEquals(DownloadState.NONE, store(channel = 2uL).state(path, version))
+        assertEquals(DownloadState.NONE, store(room = 2uL).state(path, version))
         assertEquals(DownloadState.NONE, store().state("/other/file", version))
         store().acquire(path).use { it.invalidate() }
         assertEquals(DownloadState.CHANGED, store().state(path, version))

@@ -1,12 +1,12 @@
 <resources>
-    <string name="channel_tree">Channel tree</string>
-    <string name="tree_joined">Current channel</string>
+    <string name="room_tree">Room tree</string>
+    <string name="tree_joined">Current room</string>
     <string name="tree_expand_all">Expand all</string>
     <string name="tree_collapse_all">Collapse all</string>
     <string name="tree_expand">Expand %1$s</string>
     <string name="tree_collapse">Collapse %1$s</string>
-    <string name="tree_locate">Show current channel</string>
-    <string name="tree_options">Channel tree options</string>
+    <string name="tree_locate">Show current room</string>
+    <string name="tree_options">Room tree options</string>
     <string name="tree_away">Away</string>
     <string name="tree_mic_muted">Microphone off</string>
     <string name="tree_talk_power_required">Talk power required</string>
@@ -22,7 +22,7 @@
         <item quantity="one">%d member</item>
         <item quantity="other">%d members</item>
     </plurals>
-    <string name="tree_locate_named">Show current channel: %1$s</string>
+    <string name="tree_locate_named">Show current room: %1$s</string>
     <string name="tree_row_details">Details</string>
-    <string name="tree_join_channel">Join channel</string>
+    <string name="tree_join_room">Join room</string>
 </resources>

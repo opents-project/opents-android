@@ -26,32 +26,32 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import uniffi.opents_core.ChannelCapacity
-import uniffi.opents_core.ChannelChange
-import uniffi.opents_core.ChannelLifetime
+import uniffi.opents_core.RoomCapacity
+import uniffi.opents_core.RoomChange
+import uniffi.opents_core.RoomLifetime
 import uniffi.opents_core.ManagedCodec
 import uniffi.opents_core.Room
 import uniffi.opents_core.Snapshot
 
-enum class ChannelEditorAction(val label: Int) {
-    CREATE(R.string.create_channel), EDIT(R.string.edit_channel),
-    MOVE(R.string.move_channel), DELETE(R.string.delete_channel),
+enum class RoomEditorAction(val label: Int) {
+    CREATE(R.string.create_room), EDIT(R.string.edit_room),
+    MOVE(R.string.move_room), DELETE(R.string.delete_room),
 }
 
-data class ChannelEditorTarget(val room: Room?, val action: ChannelEditorAction)
+data class RoomEditorTarget(val room: Room?, val action: RoomEditorAction)
 
 @Composable
-fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditorTarget, close: () -> Unit) {
+fun RoomEditor(model: ConnectionModel, state: Snapshot, target: RoomEditorTarget, close: () -> Unit) {
     val room = target.room?.let { targetRoom -> state.rooms.firstOrNull { it.id == targetRoom.id } ?: targetRoom }
-    val creating = target.action == ChannelEditorAction.CREATE
-    val editing = target.action == ChannelEditorAction.EDIT
+    val creating = target.action == RoomEditorAction.CREATE
+    val editing = target.action == RoomEditorAction.EDIT
     var name by remember { mutableStateOf(if (editing) room?.name.orEmpty() else "") }
     var topic by remember { mutableStateOf(if (editing) room?.topic.orEmpty() else "") }
     var description by remember { mutableStateOf(if (editing) room?.description.orEmpty() else "") }
     var descriptionEdited by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var replacePassword by remember { mutableStateOf(false) }
-    var lifetime by remember { mutableStateOf<ChannelLifetime?>(null) }
+    var lifetime by remember { mutableStateOf<RoomLifetime?>(null) }
     var codec by remember { mutableStateOf<ManagedCodec?>(null) }
     var capacity by remember { mutableStateOf("") }
     var unlimited by remember { mutableStateOf(false) }
@@ -65,8 +65,8 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
         if (error != null) formScroll.scrollTo(0)
     }
     val capacityChoice = when {
-        unlimited -> ChannelCapacity.Unlimited
-        capacity.isNotBlank() -> capacity.toIntOrNull()?.let { ChannelCapacity.Limited(it.toUInt()) }
+        unlimited -> RoomCapacity.Unlimited
+        capacity.isNotBlank() -> capacity.toIntOrNull()?.let { RoomCapacity.Limited(it.toUInt()) }
         else -> null
     }
     val invalidCapacity = !unlimited && capacity.isNotBlank() && capacityChoice == null
@@ -75,25 +75,25 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
     }
     LaunchedEffect(Unit) {
         if (editing && room != null && room.description == null) {
-            model.changeChannel(ChannelChange.ReadDescription(room.id))
+            model.changeRoom(RoomChange.ReadDescription(room.id))
         }
     }
 
-    fun change(): ChannelChange = when (target.action) {
-        ChannelEditorAction.CREATE -> ChannelChange.Create(
-            room?.id ?: 0uL, name.trim(), lifetime ?: ChannelLifetime.TEMPORARY, codec,
+    fun change(): RoomChange = when (target.action) {
+        RoomEditorAction.CREATE -> RoomChange.Create(
+            room?.id ?: 0uL, name.trim(), lifetime ?: RoomLifetime.TEMPORARY, codec,
             password, topic, description, capacityChoice,
         )
-        ChannelEditorAction.EDIT -> {
+        RoomEditorAction.EDIT -> {
             val original = checkNotNull(room)
-            ChannelChange.Edit(
+            RoomChange.Edit(
                 original.id, name.trim().takeUnless { it == original.name }, lifetime, codec,
                 password.takeIf { replacePassword }, topic.takeUnless { it == original.topic.orEmpty() },
                 description.takeIf { descriptionEdited }, capacityChoice,
             )
         }
-        ChannelEditorAction.MOVE -> ChannelChange.Move(checkNotNull(room).id, parent, predecessor)
-        ChannelEditorAction.DELETE -> ChannelChange.Delete(checkNotNull(room).id)
+        RoomEditorAction.MOVE -> RoomChange.Move(checkNotNull(room).id, parent, predecessor)
+        RoomEditorAction.DELETE -> RoomChange.Delete(checkNotNull(room).id)
     }
 
     AlertDialog(
@@ -119,29 +119,29 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                             descriptionEdited = true
                         }, label = { Text(stringResource(R.string.description)) }, maxLines = 5)
                         if (editing) {
-                            ChannelEditorCheckbox(R.string.replace_password, replacePassword) { replacePassword = it }
+                            RoomEditorCheckbox(R.string.replace_password, replacePassword) { replacePassword = it }
                         }
                         if (creating || replacePassword) {
-                            Field(stringResource(R.string.channel_password), password, secret = true) { password = it }
+                            Field(stringResource(R.string.room_password), password, secret = true) { password = it }
                         }
                         val default = stringResource(if (editing) R.string.keep_existing else R.string.server_default)
-                        Text(stringResource(R.string.channel_lifetime))
+                        Text(stringResource(R.string.room_lifetime))
                         TextButton(onClick = {
                             lifetime = when (lifetime) {
-                                null -> ChannelLifetime.TEMPORARY
-                                ChannelLifetime.TEMPORARY -> ChannelLifetime.SEMI_PERMANENT
-                                ChannelLifetime.SEMI_PERMANENT -> ChannelLifetime.PERMANENT
-                                ChannelLifetime.PERMANENT -> null
+                                null -> RoomLifetime.TEMPORARY
+                                RoomLifetime.TEMPORARY -> RoomLifetime.SEMI_PERMANENT
+                                RoomLifetime.SEMI_PERMANENT -> RoomLifetime.PERMANENT
+                                RoomLifetime.PERMANENT -> null
                             }
                         }) {
                             Text(when (lifetime) {
                                 null -> default
-                                ChannelLifetime.TEMPORARY -> stringResource(R.string.temporary)
-                                ChannelLifetime.SEMI_PERMANENT -> stringResource(R.string.semi_permanent)
-                                ChannelLifetime.PERMANENT -> stringResource(R.string.permanent)
+                                RoomLifetime.TEMPORARY -> stringResource(R.string.temporary)
+                                RoomLifetime.SEMI_PERMANENT -> stringResource(R.string.semi_permanent)
+                                RoomLifetime.PERMANENT -> stringResource(R.string.permanent)
                             })
                         }
-                        Text(stringResource(R.string.channel_codec))
+                        Text(stringResource(R.string.room_codec))
                         TextButton(onClick = {
                             codec = when (codec) {
                                 null -> ManagedCodec.VOICE
@@ -155,7 +155,7 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                                 ManagedCodec.MUSIC -> "Opus Music"
                             })
                         }
-                        ChannelEditorCheckbox(R.string.unlimited_capacity, unlimited) { unlimited = it }
+                        RoomEditorCheckbox(R.string.unlimited_capacity, unlimited) { unlimited = it }
                         if (!unlimited) OutlinedTextField(
                             capacity,
                             onValueChange = { if (it.all(Char::isDigit)) capacity = it },
@@ -171,7 +171,7 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                             ),
                         )
                     }
-                    target.action == ChannelEditorAction.MOVE -> {
+                    target.action == RoomEditorAction.MOVE -> {
                         Text(stringResource(R.string.choose_parent))
                         TextButton(onClick = { parent = 0uL; predecessor = 0uL }) {
                             Text(markSelected(parent == 0uL, stringResource(R.string.top_level)))
@@ -191,7 +191,7 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                             }
                         }
                     }
-                    else -> Text(stringResource(R.string.delete_channel_prompt, room?.name.orEmpty()))
+                    else -> Text(stringResource(R.string.delete_room_prompt, room?.name.orEmpty()))
                 }
             }
         },
@@ -202,17 +202,17 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
                 busy = true
                 scope.launch {
                     try {
-                        error = model.changeChannel(change())
+                        error = model.changeRoom(change())
                         if (error == null) close()
                     } catch (failure: CancellationException) {
                         throw failure
                     } catch (failure: Exception) {
-                        error = OperationIssue(R.string.operation_channel_change_failed, details = failure.javaClass.simpleName)
+                        error = OperationIssue(R.string.operation_room_change_failed, details = failure.javaClass.simpleName)
                     } finally {
                         busy = false
                     }
                 }
-            }) { Text(stringResource(if (target.action == ChannelEditorAction.DELETE) R.string.delete else R.string.save)) }
+            }) { Text(stringResource(if (target.action == RoomEditorAction.DELETE) R.string.delete else R.string.save)) }
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = close) { Text(stringResource(R.string.cancel)) }
@@ -221,7 +221,7 @@ fun ChannelEditor(model: ConnectionModel, state: Snapshot, target: ChannelEditor
 }
 
 @Composable
-private fun ChannelEditorCheckbox(label: Int, selected: Boolean, update: (Boolean) -> Unit) {
+private fun RoomEditorCheckbox(label: Int, selected: Boolean, update: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .toggleable(selected, role = Role.Checkbox, onValueChange = update),

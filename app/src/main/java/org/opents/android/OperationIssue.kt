@@ -36,7 +36,7 @@ internal data class OperationIssue(
         fun fromJoin(failure: JoinFailure): OperationIssue = when (failure) {
             is JoinFailure.PermissionDenied -> denied(failure.permission)
             is JoinFailure.ServerRejected -> rejected(failure.code)
-            is JoinFailure.Other -> fromCore(failure.message, R.string.channel_join_failed)
+            is JoinFailure.Other -> fromCore(failure.message, R.string.room_join_failed)
         }
 
         fun fromTalkPower(failure: TalkPowerFailure): OperationIssue = when (failure) {
@@ -45,7 +45,7 @@ internal data class OperationIssue(
             TalkPowerFailure.NotConfirmed -> OperationIssue(R.string.operation_not_confirmed)
             TalkPowerFailure.Interrupted -> OperationIssue(R.string.operation_interrupted)
             TalkPowerFailure.Busy -> OperationIssue(R.string.operation_busy)
-            TalkPowerFailure.ChannelChanged -> OperationIssue(R.string.operation_channel_changed)
+            TalkPowerFailure.RoomChanged -> OperationIssue(R.string.operation_room_changed)
             TalkPowerFailure.MemberUnavailable -> OperationIssue(R.string.member_unavailable)
             is TalkPowerFailure.Other -> fromCore(failure.message, R.string.operation_failed)
         }
@@ -66,7 +66,7 @@ internal data class OperationIssue(
             SubscriptionFailure.NotConfirmed -> OperationIssue(R.string.operation_not_confirmed)
             SubscriptionFailure.Interrupted -> OperationIssue(R.string.operation_interrupted)
             SubscriptionFailure.Busy -> OperationIssue(R.string.operation_busy)
-            SubscriptionFailure.Unavailable -> OperationIssue(R.string.operation_channel_unavailable)
+            SubscriptionFailure.Unavailable -> OperationIssue(R.string.operation_room_unavailable)
             is SubscriptionFailure.Other -> fromCore(failure.message, R.string.operation_failed)
         }
 
@@ -84,18 +84,18 @@ internal data class OperationIssue(
                 "Currently not connected", "Connection does not exist anymore" -> R.string.operation_interrupted
                 "Server denied permission", "You lack permission to poke this member." -> R.string.operation_permission_denied
                 "You lack permission to send this message." -> R.string.chat_send_permission_denied
-                "Your current channel has changed." -> R.string.operation_channel_changed
+                "Your current room has changed." -> R.string.operation_room_changed
                 "The recipient is no longer available." -> R.string.member_unavailable
                 "The server did not allow this nickname change." -> R.string.operation_permission_denied
-                "Channel change timed out" -> R.string.operation_join_not_confirmed
-                "No confirmation. Check the channel list before retrying." -> R.string.operation_channel_not_confirmed
-                "Unable to queue the channel change.", "Unable to queue the message." -> R.string.operation_busy
-                "Channel is unavailable." -> R.string.operation_channel_unavailable
-                "The parent channel is unavailable." -> R.string.operation_parent_unavailable
-                "The selected channel position is unavailable." -> R.string.operation_position_unavailable
-                "A channel cannot be moved inside itself." -> R.string.operation_channel_own_parent
-                "The member is already in this channel." -> R.string.operation_member_already_in_channel
-                "Enter a channel name." -> R.string.operation_channel_name_required
+                "Room change timed out" -> R.string.operation_join_not_confirmed
+                "No confirmation. Check the room list before retrying." -> R.string.operation_room_not_confirmed
+                "Unable to queue the room change.", "Unable to queue the message." -> R.string.operation_busy
+                "Room is unavailable." -> R.string.operation_room_unavailable
+                "The parent room is unavailable." -> R.string.operation_parent_unavailable
+                "The selected room position is unavailable." -> R.string.operation_position_unavailable
+                "A room cannot be moved inside itself." -> R.string.operation_room_own_parent
+                "The member is already in this room." -> R.string.operation_member_already_in_room
+                "Enter a room name." -> R.string.operation_room_name_required
                 "Enter a single-line topic of up to 255 UTF-8 bytes." -> R.string.operation_invalid_topic
                 "Enter a whole number from 0 to 2,147,483,647." -> R.string.operation_invalid_capacity
                 else -> return OperationIssue(fallback, details = message.take(240))
@@ -117,16 +117,16 @@ internal data class OperationIssue(
 private enum class ProtocolIssue(val coreName: String, val code: UInt, val label: Int) {
     CLIENT_INVALID_ID("ClientInvalidId", 0x0200u, R.string.member_unavailable),
     CLIENT_IS_FLOODING("ClientIsFlooding", 0x020cu, R.string.operation_rate_limited),
-    CHANNEL_INVALID_ID("ChannelInvalidId", 0x0300u, R.string.operation_channel_unavailable),
-    CHANNEL_ALREADY_IN("ChannelAlreadyIn", 0x0302u, R.string.operation_member_already_in_channel),
-    CHANNEL_NAME_IN_USE("ChannelNameInuse", 0x0303u, R.string.operation_channel_name_in_use),
-    CHANNEL_NOT_EMPTY("ChannelNotEmpty", 0x0304u, R.string.operation_channel_not_empty),
-    CHANNEL_DELETE_DEFAULT("ChannelCanNotDeleteDefault", 0x0305u, R.string.operation_delete_default_channel),
-    CHANNEL_DEFAULT_PERMANENT("ChannelDefaultRequirePermanent", 0x0306u, R.string.operation_default_channel_permanent),
-    CHANNEL_PARENT_PERMANENT("ChannelParentNotPermanent", 0x0308u, R.string.operation_parent_not_permanent),
-    CHANNEL_FULL("ChannelMaxclientsReached", 0x0309u, R.string.operation_channel_full),
-    CHANNEL_FAMILY_FULL("ChannelMaxfamilyReached", 0x030au, R.string.operation_channel_full),
-    CHANNEL_INVALID_ORDER("ChannelInvalidOrder", 0x030bu, R.string.operation_position_unavailable),
-    CHANNEL_INVALID_PASSWORD("ChannelInvalidPassword", 0x030du, R.string.connection_channel_password),
-    CHANNEL_PRIVATE("ChannelIsPrivateChannel", 0x030eu, R.string.operation_private_channel),
+    ROOM_INVALID_ID("ChannelInvalidId", 0x0300u, R.string.operation_room_unavailable),
+    ROOM_ALREADY_IN("ChannelAlreadyIn", 0x0302u, R.string.operation_member_already_in_room),
+    ROOM_NAME_IN_USE("ChannelNameInuse", 0x0303u, R.string.operation_room_name_in_use),
+    ROOM_NOT_EMPTY("ChannelNotEmpty", 0x0304u, R.string.operation_room_not_empty),
+    ROOM_DELETE_DEFAULT("ChannelCanNotDeleteDefault", 0x0305u, R.string.operation_delete_default_room),
+    ROOM_DEFAULT_PERMANENT("ChannelDefaultRequirePermanent", 0x0306u, R.string.operation_default_room_permanent),
+    ROOM_PARENT_PERMANENT("ChannelParentNotPermanent", 0x0308u, R.string.operation_parent_not_permanent),
+    ROOM_FULL("ChannelMaxclientsReached", 0x0309u, R.string.operation_room_full),
+    ROOM_FAMILY_FULL("ChannelMaxfamilyReached", 0x030au, R.string.operation_room_full),
+    ROOM_INVALID_ORDER("ChannelInvalidOrder", 0x030bu, R.string.operation_position_unavailable),
+    ROOM_INVALID_PASSWORD("ChannelInvalidPassword", 0x030du, R.string.connection_room_password),
+    ROOM_PRIVATE("ChannelIsPrivateChannel", 0x030eu, R.string.operation_private_room),
 }

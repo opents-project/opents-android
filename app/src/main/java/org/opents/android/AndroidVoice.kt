@@ -158,7 +158,7 @@ internal class AndroidVoice(
     fun talkHistory(finish: Boolean) = voice.takeTalkHistory(finish)
     fun clearTalkHistory() = voice.clearTalkHistory()
     fun filterTalkSenders(uids: Set<String>) = voice.setFilteredTalkSenders(uids.toList())
-    fun suppressChannel(suppressed: Boolean) = voice.setChannelCaptureSuppressed(suppressed)
+    fun suppressRoom(suppressed: Boolean) = voice.setRoomCaptureSuppressed(suppressed)
     fun beginGroupWhisper(targets: WhisperTargets) = voice.beginGroupWhisper(targets)
     fun groupWhisperActive(token: ULong) = voice.groupWhisperActive(token)
     fun groupWhisperHasSent(token: ULong) = voice.groupWhisperHasSent(token)

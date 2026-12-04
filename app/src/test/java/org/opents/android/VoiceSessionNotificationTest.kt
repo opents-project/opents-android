@@ -11,7 +11,7 @@ class VoiceSessionNotificationTest {
     fun onlyAnEstablishedVoiceConnectionWithAStartTimeGetsCallStyle() {
         val connecting = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "First", null,
             reconnecting = false, connected = false, connectedAtMillis = 0)
-        val connected = connecting.copy(channel = "General", connected = true, connectedAtMillis = 20)
+        val connected = connecting.copy(room = "General", connected = true, connectedAtMillis = 20)
         assertFalse(connected.canUseOngoingCall(30, enabled = true))
         assertTrue(connected.canUseOngoingCall(31, enabled = true))
         assertTrue(connected.canUseOngoingCall(36, enabled = true))
@@ -42,7 +42,7 @@ class VoiceSessionNotificationTest {
 
     @Test
     fun talkActionRequiresAReadyConnectionAndConfiguredTalkChannels() {
-        val voice = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "Server", "Channel",
+        val voice = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "Server", "Room",
             reconnecting = false, connected = true, connectedAtMillis = 10)
         assertFalse(voice.offersOpenTalk())
         val configured = voice.copy(hasTalkChannels = true)

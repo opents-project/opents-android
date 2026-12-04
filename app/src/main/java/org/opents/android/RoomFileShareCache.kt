@@ -5,9 +5,9 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
-class ChannelFileShareProvider : FileProvider()
+class RoomFileShareProvider : FileProvider()
 
-internal class ChannelFileShareCache(cacheDirectory: File) {
+internal class RoomFileShareCache(cacheDirectory: File) {
     private val root = cacheDirectory.resolve("channel-file-shares")
 
     fun stage(source: File, displayName: String): File {

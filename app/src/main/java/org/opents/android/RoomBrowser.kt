@@ -38,19 +38,19 @@ import uniffi.opents_core.Snapshot
 private sealed interface TreeEntry {
     val depth: Int
     val key: String
-    data class Channel(val room: Room, override val depth: Int) : TreeEntry {
-        override val key get() = "channel:${room.id}"
+    data class RoomItem(val room: Room, override val depth: Int) : TreeEntry {
+        override val key get() = "room:${room.id}"
     }
     data class Member(val roomId: ULong, val member: RoomMember, override val depth: Int) : TreeEntry {
         override val key get() = "member:$roomId:${member.clientId}"
     }
 }
 
-private fun channelEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): List<TreeEntry> = buildList {
+private fun roomEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): List<TreeEntry> = buildList {
     var closedDepth = Int.MAX_VALUE
     for ((room, depth) in rooms) {
         if (depth > closedDepth) continue
-        add(TreeEntry.Channel(room, depth))
+        add(TreeEntry.RoomItem(room, depth))
         if (room.id in expanded) {
             closedDepth = Int.MAX_VALUE
             for (member in room.memberDetails.sortedByDescending { it.isSelf }) {
@@ -60,24 +60,24 @@ private fun channelEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): 
     }
 }
 
-internal enum class ChannelTreeAction(val label: Int) {
+internal enum class RoomTreeAction(val label: Int) {
     EXPAND_ALL(R.string.tree_expand_all),
     COLLAPSE_ALL(R.string.tree_collapse_all),
-    CREATE(R.string.create_channel),
+    CREATE(R.string.create_room),
 }
 
 @Composable
-internal fun ChannelTreeMenu(reconnecting: Boolean, onAction: (ChannelTreeAction) -> Unit) {
+internal fun RoomTreeMenu(reconnecting: Boolean, onAction: (RoomTreeAction) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { menu = true }) {
-            HomeIcon(R.drawable.ic_channel_tree_options, stringResource(R.string.tree_options))
+            HomeIcon(R.drawable.ic_room_tree_options, stringResource(R.string.tree_options))
         }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
-            ChannelTreeAction.entries.forEach { action ->
+            RoomTreeAction.entries.forEach { action ->
                 DropdownMenuItem(
                     text = { Text(stringResource(action.label)) },
-                    enabled = action != ChannelTreeAction.CREATE || !reconnecting,
+                    enabled = action != RoomTreeAction.CREATE || !reconnecting,
                     onClick = { menu = false; onAction(action) },
                 )
             }
@@ -86,25 +86,25 @@ internal fun ChannelTreeMenu(reconnecting: Boolean, onAction: (ChannelTreeAction
 }
 
 @Composable
-internal fun ChannelBrowser(
+internal fun RoomBrowser(
     model: ConnectionModel,
     state: Snapshot,
     locateRequest: Int,
     sidebarConnections: (@Composable () -> Unit)?,
-    treeAction: ChannelTreeAction?,
+    treeAction: RoomTreeAction?,
     onTreeActionHandled: () -> Unit,
-    openChannel: (Room) -> Unit,
-    joinChannel: (Room) -> Unit,
-    copyChannelInvite: (Room) -> Unit,
+    openRoom: (Room) -> Unit,
+    joinRoom: (Room) -> Unit,
+    copyRoomInvite: (Room) -> Unit,
     openMemberChat: (RoomMember) -> Unit,
     editNickname: (RoomMember) -> Unit,
     openMember: (RoomMember) -> Unit,
-    createChannel: () -> Unit,
+    createRoom: () -> Unit,
 ) {
     val ordered = remember(state.rooms) { orderedRooms(state.rooms) }
     val byId = remember(ordered) { ordered.associate { it.first.id to it.first } }
     val parents = remember(ordered) { ordered.map { it.first.parent }.toSet() }
-    val current = state.currentChannel
+    val current = state.currentRoom
     val server = state.serverKey ?: model.login.address
     val prefs = LocalContext.current.getSharedPreferences("channel_expansion", 0)
     var saved by remember(server) {
@@ -125,24 +125,24 @@ internal fun ChannelBrowser(
     }
     suspend fun locate() {
         revealed = revealed + path
-        val index = channelEntries(ordered, saved + revealed).indexOfFirst { it.key == "channel:$current" }
+        val index = roomEntries(ordered, saved + revealed).indexOfFirst { it.key == "room:$current" }
         if (index >= 0) {
             val headerOffset = if (sidebarConnections != null && (index > 0 || locateRequest > 0)) 1 else 0
             list.scrollToItem(index + headerOffset)
         }
     }
     LaunchedEffect(server, current, path, locateRequest) { if (path.isNotEmpty()) locate() }
-    val entries = remember(ordered, expanded) { channelEntries(ordered, expanded) }
+    val entries = remember(ordered, expanded) { roomEntries(ordered, expanded) }
     val compactIndent = LocalDensity.current.fontScale >= 1.3f
-    fun handleTreeAction(action: ChannelTreeAction) {
+    fun handleTreeAction(action: RoomTreeAction) {
         when (action) {
-            ChannelTreeAction.EXPAND_ALL ->
+            RoomTreeAction.EXPAND_ALL ->
                 save(byId.values.filter { it.id in parents || it.memberDetails.isNotEmpty() }.map { it.id }.toSet())
-            ChannelTreeAction.COLLAPSE_ALL -> {
+            RoomTreeAction.COLLAPSE_ALL -> {
                 revealed = emptySet()
                 save(emptySet())
             }
-            ChannelTreeAction.CREATE -> if (!state.reconnecting) createChannel()
+            RoomTreeAction.CREATE -> if (!state.reconnecting) createRoom()
         }
     }
     LaunchedEffect(treeAction) {
@@ -162,7 +162,7 @@ internal fun ChannelBrowser(
             items(entries, key = { it.key }) { entry ->
                 val indent = if (compactIndent) (entry.depth.coerceAtMost(5) * 8).dp else (entry.depth.coerceAtMost(7) * 14).dp
                 when (entry) {
-                    is TreeEntry.Channel -> {
+                    is TreeEntry.RoomItem -> {
                         val room = entry.room
                         val active = room.id == current
                         var showMenu by remember(room.id) { mutableStateOf(false) }
@@ -178,31 +178,31 @@ internal fun ChannelBrowser(
                             .background(if (active) colors.secondaryContainer else Color.Transparent)
                             .padding(start = indent), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).combinedClickable(
-                                onClickLabel = stringResource(R.string.open_channel_details), role = Role.Button,
-                                onLongClickLabel = stringResource(R.string.channel_actions),
+                                onClickLabel = stringResource(R.string.open_room_details), role = Role.Button,
+                                onLongClickLabel = stringResource(R.string.room_actions),
                                 onLongClick = { showMenu = true },
-                                onClick = { openChannel(room) },
+                                onClick = { openRoom(room) },
                             ).heightIn(min = 48.dp)
                                 .semantics { if (status.isNotEmpty()) stateDescription = status }
                                 .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.tree_row_details)) },
-                                        onClick = { showMenu = false; openChannel(room) })
+                                        onClick = { showMenu = false; openRoom(room) })
                                     if (active) {
                                         if (!state.reconnecting && serverInviteUrl(model.login.address, room.id) != null) {
                                             DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.tree_copy_channel_invite)) },
-                                                onClick = { showMenu = false; copyChannelInvite(room) },
+                                                text = { Text(stringResource(R.string.tree_copy_room_invite)) },
+                                                onClick = { showMenu = false; copyRoomInvite(room) },
                                             )
                                         }
                                     } else DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.tree_join_channel)) },
+                                        text = { Text(stringResource(R.string.tree_join_room)) },
                                         enabled = !state.reconnecting,
-                                        onClick = { showMenu = false; joinChannel(room) },
+                                        onClick = { showMenu = false; joinRoom(room) },
                                     )
                                 }
-                                TreeIcon(if (active) R.drawable.ic_voice_current_channel else R.drawable.ic_tree_channel,
+                                TreeIcon(if (active) R.drawable.ic_voice_current_room else R.drawable.ic_tree_room,
                                     tint = if (active) colors.primary else colors.onSurfaceVariant)
                                 Text(room.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
@@ -271,7 +271,7 @@ private fun TreeMemberRow(
     }
     val quality = rememberMemberQuality(model, member, generation, roomId)
     val ready = model.snapshot?.let {
-        it.currentChannel != null && !it.reconnecting && it.audioGeneration == generation
+        it.currentRoom != null && !it.reconnecting && it.audioGeneration == generation
     } == true
     var showingQuality by remember(generation, member.clientId, member.databaseId, member.uid, ready) {
         mutableStateOf(false)
@@ -430,13 +430,13 @@ private fun TreeMemberBadges(
         if (contactIcon != null) TreeIcon(contactIcon, contactLabel, small = true)
         if (locallyMuted) TreeIcon(R.drawable.ic_voice_output_off, stringResource(R.string.tree_local_mute), small = true)
         val groups = member.serverGroups.filter { it.iconId != 0u }
-        val channelGroup = member.channelGroup?.takeIf { it.iconId != 0u }
+        val roomGroup = member.roomGroup?.takeIf { it.iconId != 0u }
         val talkPowerLabel = when {
             member.talkPowerRequest != null -> R.string.tree_talk_requested
             member.talkPowerGranted -> R.string.tree_talk_granted
             else -> null
         }
-        if (member.isSelf || groups.isNotEmpty() || channelGroup != null || talkPowerLabel != null || member.prioritySpeaker) {
+        if (member.isSelf || groups.isNotEmpty() || roomGroup != null || talkPowerLabel != null || member.prioritySpeaker) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -448,8 +448,8 @@ private fun TreeMemberBadges(
                 if (groups.isNotEmpty()) {
                     GroupBadge("S", groups.map { it.name }, MaterialTheme.colorScheme.primary)
                 }
-                if (channelGroup != null) {
-                    GroupBadge("C", listOf(channelGroup.name), MaterialTheme.colorScheme.tertiary)
+                if (roomGroup != null) {
+                    GroupBadge("C", listOf(roomGroup.name), MaterialTheme.colorScheme.tertiary)
                 }
                 if (talkPowerLabel != null) {
                     val icon = if (member.talkPowerRequest != null) R.drawable.ic_tree_request else R.drawable.ic_tree_mic_add

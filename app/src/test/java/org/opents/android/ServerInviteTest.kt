@@ -9,7 +9,7 @@ class ServerInviteTest {
     fun loadsOptionsWithTeamSpeakPrecedence() {
         val invite = parseServerInvite("ts3server://[::1]:9987/fallback?port=9991&channel=ignored&cid=7&nickname=Android%20QA&token=a+b")!!
         assertEquals("[::1]:9991", invite.login.address)
-        assertEquals("/7", invite.login.channel)
+        assertEquals("/7", invite.login.room)
         assertEquals("Android QA", invite.login.nickname)
         assertEquals("a+b", invite.privilegeKey)
     }

@@ -13,7 +13,7 @@ class ChatHistoryStoreTest {
     private val disk = mutableMapOf<String, MutableMap<String, String>>()
     private val account = ChatHistoryAccount("server", "identity")
     private val direct = ChatScope.Direct(3u, "peer")
-    private val channel = ChatScope.Channel(42uL)
+    private val room = ChatScope.Room(42uL)
 
     private fun store() = ChatHistoryStore(
         read = { disk[it].orEmpty() },
@@ -28,10 +28,10 @@ class ChatHistoryStoreTest {
     fun editsMergeWithinAccountAndReloadWithoutCrossingAccountBoundaries() {
         val store = store()
         val directKey = direct.draftKey()
-        val channelKey = channel.draftKey()
+        val roomKey = room.draftKey()
         store.editDraft(account, directKey, "private draft", "Earlier name")
         store.receive(account, listOf(line(direct, "hello")), null, emptyMap(), receivedAtMillis = 12)
-        store.editDraft(account, channelKey, " room draft ", "Room")
+        store.editDraft(account, roomKey, " room draft ", "Room")
         val secondServer = ChatHistoryAccount("other", account.identity)
         val secondIdentity = ChatHistoryAccount(account.server, "other")
         store.editDraft(secondServer, directKey, "another server", null)
@@ -45,7 +45,7 @@ class ChatHistoryStoreTest {
         assertEquals("private draft", directThread.draft)
         assertEquals(1, directThread.unread)
         assertEquals(12L, directThread.messages.single().receivedAtMillis)
-        assertEquals(" room draft ", restored.threads(account).getValue(channelKey).draft)
+        assertEquals(" room draft ", restored.threads(account).getValue(roomKey).draft)
         assertEquals("another server", restored.threads(secondServer).getValue(directKey).draft)
         assertEquals("another identity", restored.threads(secondIdentity).getValue(directKey).draft)
     }
@@ -54,22 +54,22 @@ class ChatHistoryStoreTest {
     fun readingAConversationPreservesOtherThreadsAndNewDrafts() {
         val store = store()
         val directKey = direct.draftKey()
-        val channelKey = channel.draftKey()
+        val roomKey = room.draftKey()
         store.editDraft(account, directKey, "first draft", "Peer")
         store.receive(account, listOf(line(direct, "first draft", outgoing = true)), null, emptyMap())
         assertEquals("first draft", store.threads(account).getValue(directKey).draft)
         store.editDraft(account, directKey, "replacement", "Peer")
         store.receive(account, listOf(line(direct, "first draft", outgoing = true),
-            line(direct, "incoming"), line(channel, "channel")), channelKey, mapOf(channelKey to "Room"))
+            line(direct, "incoming"), line(room, "room")), roomKey, mapOf(roomKey to "Room"))
         val threads = store.threads(account)
         assertEquals(1, threads.getValue(directKey).unread)
-        assertEquals(0, threads.getValue(channelKey).unread)
+        assertEquals(0, threads.getValue(roomKey).unread)
         assertNotEquals(threads.getValue(directKey).messages[0].id, threads.getValue(directKey).messages[1].id)
 
         store.markRead(account, directKey)
         assertEquals(0, store.threads(account).getValue(directKey).unread)
         assertEquals("replacement", store.threads(account).getValue(directKey).draft)
-        assertEquals(threads[channelKey], store.threads(account)[channelKey])
+        assertEquals(threads[roomKey], store.threads(account)[roomKey])
     }
 
     @Test
@@ -78,7 +78,7 @@ class ChatHistoryStoreTest {
         val key = direct.draftKey()
         val otherAccount = account.copy(identity = "other")
         store.editDraft(account, key, "same text", null)
-        store.editDraft(account, channel.draftKey(), "same text", null)
+        store.editDraft(account, room.draftKey(), "same text", null)
         store.editDraft(otherAccount, key, "same text", null)
         val firstSend = store.draftForSend(account, key, "same text")
         assertNotNull(firstSend)
@@ -95,16 +95,16 @@ class ChatHistoryStoreTest {
         assertNotNull(secondSend)
         store.finishDraftSend(secondSend, succeeded = true)
         assertEquals("", store.threads(account).getValue(key).draft)
-        assertEquals("same text", store.threads(account).getValue(channel.draftKey()).draft)
+        assertEquals("same text", store.threads(account).getValue(room.draftKey()).draft)
         assertEquals("same text", store.threads(otherAccount).getValue(key).draft)
     }
 
     @Test
     fun oldMessagesAreCappedAndUnreadTracksTheWholeBatch() {
         val store = store()
-        val lines = List(501) { line(channel, it.toString()) }
+        val lines = List(501) { line(room, it.toString()) }
         store.receive(account, lines, null, emptyMap())
-        val thread = store.threads(account).getValue(channel.draftKey())
+        val thread = store.threads(account).getValue(room.draftKey())
         assertEquals(500, thread.messages.size)
         assertEquals("1", thread.messages.first().text)
         assertEquals(501, thread.unread)
@@ -117,17 +117,17 @@ class ChatHistoryStoreTest {
         store.editDraft(account, direct.draftKey(), "pending", "Peer")
         assertEquals("invalid", disk[account.storageKey]?.get(direct.draftKey()))
         assertTrue(store.threads(account).containsKey(direct.draftKey()))
-        store.editDraft(account, channel.draftKey(), "still writable", "Room")
+        store.editDraft(account, room.draftKey(), "still writable", "Room")
         val restored = store()
         restored.open(account)
-        assertEquals("still writable", restored.threads(account).getValue(channel.draftKey()).draft)
+        assertEquals("still writable", restored.threads(account).getValue(room.draftKey()).draft)
     }
 
     @Test
     fun backgroundWriterCoalescesEditsAndPersistsEachChangedThreadInOrder() {
         val jobs = mutableListOf<Runnable>()
         val directKey = direct.draftKey()
-        val channelKey = channel.draftKey()
+        val roomKey = room.draftKey()
         val writtenKeys = mutableListOf<Set<String>>()
         lateinit var history: ChatHistoryStore
         history = ChatHistoryStore(
@@ -143,14 +143,14 @@ class ChatHistoryStoreTest {
         )
         history.editDraft(account, directKey, "first", null)
         history.editDraft(account, directKey, "second", null)
-        history.editDraft(account, channelKey, "channel", null)
+        history.editDraft(account, roomKey, "room", null)
         assertEquals("second", history.threads(account).getValue(directKey).draft)
         assertTrue(writtenKeys.isEmpty())
         jobs.single().run()
-        assertEquals(listOf(setOf(directKey, channelKey), setOf(directKey)), writtenKeys)
+        assertEquals(listOf(setOf(directKey, roomKey), setOf(directKey)), writtenKeys)
         val restored = store()
         restored.open(account)
         assertEquals("changed during write", restored.threads(account).getValue(directKey).draft)
-        assertEquals("channel", restored.threads(account).getValue(channelKey).draft)
+        assertEquals("room", restored.threads(account).getValue(roomKey).draft)
     }
 }

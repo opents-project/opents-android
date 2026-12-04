@@ -14,7 +14,7 @@ import uniffi.opents_core.WhisperTargets
 
 class VoiceAvailabilityTest {
     @Test
-    fun channelTalkPowerRequiresEnoughPowerOrExplicitGrant() {
+    fun roomTalkPowerRequiresEnoughPowerOrExplicitGrant() {
         val local = member(1u, "local", self = true)
         val moderated = room(1uL, local).copy(neededTalkPower = 30)
         assertFalse(moderated.copy(memberDetails = listOf(local.copy(talkPower = 29))).mayTransmit())
@@ -29,12 +29,12 @@ class VoiceAvailabilityTest {
     }
 
     @Test
-    fun missingEndpointsCannotResolveToAnOrdinaryChannelRoute() {
+    fun missingEndpointsCannotResolveToAnOrdinaryRoomRoute() {
         val local = member(1u, "local", self = true)
         val peer = member(2u, "peer")
         val before = snapshot(room(1uL, local), room(2uL, peer))
         val after = snapshot(room(1uL, local))
-        val targets = listOf(target(TalkTargetKind.CHANNEL, "2"), target(TalkTargetKind.MEMBER, "peer"))
+        val targets = listOf(target(TalkTargetKind.ROOM, "2"), target(TalkTargetKind.MEMBER, "peer"))
         assertEquals(WhisperTargets(listOf(2uL), listOf("peer")), before.resolveTalkTargets(targets).wire)
         assertNull(after.resolveTalkTargets(targets).wire)
         assertTrue(after.resolveTalkTargets(targets).failed)
@@ -45,18 +45,18 @@ class VoiceAvailabilityTest {
     @Test
     fun mixedGroupsDeduplicateAndRejectServersAboveTheCombinedProtocolLimit() {
         val serverGroup = ListedGroup(GroupKind.SERVER, 3uL, "Server group", 0u)
-        val channelGroup = ListedGroup(GroupKind.CHANNEL, 4uL, "Channel group", 0u)
-        val alice = member(2u, "alice").copy(serverGroups = listOf(serverGroup), channelGroup = channelGroup)
+        val roomGroup = ListedGroup(GroupKind.ROOM, 4uL, "Room group", 0u)
+        val alice = member(2u, "alice").copy(serverGroups = listOf(serverGroup), roomGroup = roomGroup)
         val extra = (3..33).map { member(it.toUShort(), "extra-$it").copy(serverGroups = listOf(serverGroup)) }
         val state = snapshot(room(1uL, alice, *extra.toTypedArray()))
-        val targets = listOf(target(TalkTargetKind.CHANNEL, "1"), target(TalkTargetKind.MEMBER, "alice"),
-            target(TalkTargetKind.SERVER_GROUP, "3"), target(TalkTargetKind.CHANNEL_GROUP, "4"))
+        val targets = listOf(target(TalkTargetKind.ROOM, "1"), target(TalkTargetKind.MEMBER, "alice"),
+            target(TalkTargetKind.SERVER_GROUP, "3"), target(TalkTargetKind.ROOM_GROUP, "4"))
         val overflow = state.resolveTalkTargets(targets)
         assertNull(overflow.wire)
         assertTrue(overflow.opened.isEmpty())
         assertTrue(overflow.failed)
         val withinLimit = snapshot(room(1uL, alice, *extra.dropLast(1).toTypedArray())).resolveTalkTargets(targets)
-        assertEquals(listOf(1uL), withinLimit.wire?.channels)
+        assertEquals(listOf(1uL), withinLimit.wire?.rooms)
         assertEquals(31, withinLimit.wire?.clientUids?.distinct()?.size)
         assertTrue("alice" in withinLimit.wire!!.clientUids)
         assertEquals(targets, withinLimit.opened)
@@ -65,20 +65,20 @@ class VoiceAvailabilityTest {
     }
 
     @Test
-    fun activeChannelCaptureRequiresOriginalChannelGenerationAndPower() {
+    fun activeRoomCaptureRequiresOriginalRoomGenerationAndPower() {
         val local = member(1u, "local", self = true)
         val original = room(1uL, local)
         val state = snapshot(original, room(2uL))
-        val channelTalk = ActiveTransmission(1uL, 1uL)
-        assertTrue(channelTalk.stillAvailable(state))
-        for (changed in listOf(state.copy(currentChannel = 2uL), state.copy(audioGeneration = 2uL),
+        val roomTalk = ActiveTransmission(1uL, 1uL)
+        assertTrue(roomTalk.stillAvailable(state))
+        for (changed in listOf(state.copy(currentRoom = 2uL), state.copy(audioGeneration = 2uL),
             state.copy(reconnecting = true), state.copy(rooms = listOf(original.copy(neededTalkPower = 4))))) {
-            assertFalse(channelTalk.stillAvailable(changed))
+            assertFalse(roomTalk.stillAvailable(changed))
         }
     }
 
     @Test
-    fun migratesLegacyTargetsUsingStableServerChannelAndMemberIdentifiers() {
+    fun migratesLegacyTargetsUsingStableServerRoomAndMemberIdentifiers() {
         val peer = member(9u, "stable-peer")
         val state = snapshot(room(1uL), room(ULong.MAX_VALUE, peer))
         val account = checkNotNull(state.connectedChatAccount())
@@ -133,12 +133,12 @@ class VoiceAvailabilityTest {
     @Test
     fun targetPickerSearchesNamesServersIdentityAliasesAndKindsWithoutMatchingRawIds() {
         val member = target(TalkTargetKind.MEMBER, "raw-member").copy(name = "Alice")
-        val channel = target(TalkTargetKind.CHANNEL, "7").copy(name = "Ops")
-        val available = listOf(member, channel)
+        val room = target(TalkTargetKind.ROOM, "7").copy(name = "Ops")
+        val available = listOf(member, room)
         val identities = mapOf(member.account to "Work")
-        val labels = mapOf(TalkTargetKind.CHANNEL to "TS Channel", TalkTargetKind.MEMBER to "Member")
+        val labels = mapOf(TalkTargetKind.ROOM to "TS Room", TalkTargetKind.MEMBER to "Member")
         assertEquals(listOf(member), searchTalkTargets(available, "  ALICE work ", identities, labels))
-        assertEquals(listOf(channel), searchTalkTargets(available, "Fixture TS", identities, labels))
+        assertEquals(listOf(room), searchTalkTargets(available, "Fixture TS", identities, labels))
         assertTrue(searchTalkTargets(available, "raw-member", identities, labels).isEmpty())
     }
 
@@ -221,8 +221,8 @@ class VoiceAvailabilityTest {
         reconnecting = false,
         audioGeneration = 1uL,
         rooms = rooms.toList(),
-        channelGroups = emptyList(),
-        currentChannel = 1uL,
+        roomGroups = emptyList(),
+        currentRoom = 1uL,
         peerIds = emptyList(),
         identityUid = "local",
         error = null,
@@ -232,7 +232,7 @@ class VoiceAvailabilityTest {
         id = id,
         parent = 0uL,
         predecessor = 0uL,
-        name = "Channel $id",
+        name = "Room $id",
         iconId = 0u,
         codec = "Opus Voice",
         audioSupported = true,
@@ -262,12 +262,12 @@ class VoiceAvailabilityTest {
         prioritySpeaker = false,
         isRecording = false,
         serverGroups = emptyList(),
-        channelGroup = null,
+        roomGroup = null,
         clientVersion = null,
         opentsVersion = null,
         clientPlatform = null,
         connectedSeconds = null,
-        inheritedChannelGroupFrom = null,
+        inheritedRoomGroupFrom = null,
         microphoneEnabled = true,
         microphoneMuted = false,
         outputEnabled = true,

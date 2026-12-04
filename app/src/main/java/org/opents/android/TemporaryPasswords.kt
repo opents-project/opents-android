@@ -23,7 +23,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun TemporaryPasswords(model: ConnectionModel, currentChannel: ULong?, close: () -> Unit) {
+fun TemporaryPasswords(model: ConnectionModel, currentRoom: ULong?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf(emptyList<TemporaryServerPassword>()) }
     var busy by remember { mutableStateOf(false) }
@@ -33,8 +33,8 @@ fun TemporaryPasswords(model: ConnectionModel, currentChannel: ULong?, close: ()
     var password by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("30") }
-    var restrictToChannel by remember { mutableStateOf(false) }
-    var channelPassword by remember { mutableStateOf("") }
+    var restrictToRoom by remember { mutableStateOf(false) }
+    var roomPassword by remember { mutableStateOf("") }
     val duration = minutes.toUIntOrNull()?.takeIf { it in 1u..(UInt.MAX_VALUE / 60u) }?.times(60u)
 
     suspend fun refresh() {
@@ -73,13 +73,13 @@ fun TemporaryPasswords(model: ConnectionModel, currentChannel: ULong?, close: ()
                     Field(stringResource(R.string.server_password), password, secret = true) { password = it }
                     Field(stringResource(R.string.description), description) { description = it }
                     Field(stringResource(R.string.validity_minutes), minutes) { minutes = it }
-                    if (currentChannel != null) {
+                    if (currentRoom != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(restrictToChannel, onCheckedChange = { restrictToChannel = it })
-                            Text(stringResource(R.string.restrict_current_channel))
+                            Checkbox(restrictToRoom, onCheckedChange = { restrictToRoom = it })
+                            Text(stringResource(R.string.restrict_current_room))
                         }
-                        if (restrictToChannel) Field(stringResource(R.string.channel_password), channelPassword, secret = true) {
-                            channelPassword = it
+                        if (restrictToRoom) Field(stringResource(R.string.room_password), roomPassword, secret = true) {
+                            roomPassword = it
                         }
                     }
                 } else {
@@ -107,11 +107,11 @@ fun TemporaryPasswords(model: ConnectionModel, currentChannel: ULong?, close: ()
                 TextButton(enabled = !busy && password.isNotBlank() && duration != null, onClick = {
                     run {
                         status = model.changeTemporaryPassword(password, description, checkNotNull(duration),
-                            if (restrictToChannel) currentChannel ?: 0uL else 0uL, channelPassword)
+                            if (restrictToRoom) currentRoom ?: 0uL else 0uL, roomPassword)
                         if (status == null) {
                             creating = false
                             password = ""
-                            channelPassword = ""
+                            roomPassword = ""
                             refresh()
                         }
                     }

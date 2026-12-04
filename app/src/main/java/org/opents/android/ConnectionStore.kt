@@ -21,8 +21,8 @@ data class Login(
     val address: String = "",
     val nickname: String = "",
     val password: String = "",
-    val channel: String = "",
-    val channelPassword: String = "",
+    val room: String = "",
+    val roomPassword: String = "",
     val identityUid: String? = null,
 )
 
@@ -182,8 +182,8 @@ class ConnectionStore private constructor(private val context: Context) {
                     address = entry.getString("address"),
                     nickname = entry.getString("nickname"),
                     password = entry.optString("password").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
-                    channel = entry.optString("channel"),
-                    channelPassword = entry.optString("channelPassword").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
+                    room = entry.optString("channel"),
+                    roomPassword = entry.optString("channelPassword").takeIf(String::isNotEmpty)?.let(::decrypt).orEmpty(),
                     identityUid = entry.bookmarkIdentityUid(),
                 ),
                 folder = entry.optString("folder"),
@@ -218,10 +218,10 @@ class ConnectionStore private constructor(private val context: Context) {
                 if (folder.isNotBlank()) put("folder", folder)
                 put("address", login.address)
                 put("nickname", login.nickname)
-                put("channel", login.channel)
+                put("channel", login.room)
                 put("identityUid", login.identityUid ?: JSONObject.NULL)
                 if (login.password.isNotEmpty()) put("password", encrypt(login.password))
-                if (login.channelPassword.isNotEmpty()) put("channelPassword", encrypt(login.channelPassword))
+                if (login.roomPassword.isNotEmpty()) put("channelPassword", encrypt(login.roomPassword))
             })
         }
         check(preferences.edit()

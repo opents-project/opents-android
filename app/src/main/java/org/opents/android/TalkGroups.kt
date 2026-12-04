@@ -24,7 +24,9 @@ import uniffi.opents_core.GroupWhisperReceipt
 import uniffi.opents_core.Snapshot
 import uniffi.opents_core.WhisperTargets
 
-internal enum class TalkTargetKind { MEMBER, CHANNEL, SERVER_GROUP, CHANNEL_GROUP }
+internal enum class TalkTargetKind(val storageKey: String) {
+    MEMBER("MEMBER"), ROOM("CHANNEL"), SERVER_GROUP("SERVER_GROUP"), ROOM_GROUP("CHANNEL_GROUP");
+}
 
 internal data class TalkTarget(
     val server: String, val identityUid: String, val serverName: String,
@@ -55,10 +57,10 @@ internal fun Snapshot.talkTargets(): List<TalkTarget> {
         TalkTarget(account.server, account.identity, server, kind, id.toString(), name)
     return (members.mapNotNull { member -> member.uid?.takeIf(String::isNotBlank)?.let {
         target(TalkTargetKind.MEMBER, it, member.name)
-    } } + rooms.map { target(TalkTargetKind.CHANNEL, it.id, it.name) } +
+    } } + rooms.map { target(TalkTargetKind.ROOM, it.id, it.name) } +
         members.flatMap { it.serverGroups }.map { target(TalkTargetKind.SERVER_GROUP, it.id, it.name) } +
-        channelGroups.map { target(TalkTargetKind.CHANNEL_GROUP, it.id, it.name) } +
-        members.mapNotNull { it.channelGroup }.map { target(TalkTargetKind.CHANNEL_GROUP, it.id, it.name) })
+        roomGroups.map { target(TalkTargetKind.ROOM_GROUP, it.id, it.name) } +
+        members.mapNotNull { it.roomGroup }.map { target(TalkTargetKind.ROOM_GROUP, it.id, it.name) })
         .distinctBy { it.key }
 }
 
@@ -72,16 +74,16 @@ internal data class ResolvedTalkTargets(
 internal fun Snapshot.resolveTalkTargets(targets: List<TalkTarget>): ResolvedTalkTargets {
     val account = connectedChatAccount() ?: return ResolvedTalkTargets(null, emptyList(), targets)
     val people = rooms.flatMap { it.memberDetails }.filterNot { it.isSelf }
-    val channels = linkedSetOf<ULong>()
+    val roomIds = linkedSetOf<ULong>()
     val uids = linkedSetOf<String>()
     val opened = mutableListOf<TalkTarget>()
     val membersByTarget = mutableMapOf<TalkTarget, Map<String, String>>()
     for (target in targets) {
         if (target.account != account) continue
         val id = target.id.toULongOrNull()
-        if (target.kind == TalkTargetKind.CHANNEL) {
+        if (target.kind == TalkTargetKind.ROOM) {
             if (id != null && rooms.any { it.id == id }) {
-                channels.add(id)
+                roomIds.add(id)
                 opened += target
             }
             continue
@@ -90,8 +92,8 @@ internal fun Snapshot.resolveTalkTargets(targets: List<TalkTarget>): ResolvedTal
             when (target.kind) {
                 TalkTargetKind.MEMBER -> it.uid == target.id
                 TalkTargetKind.SERVER_GROUP -> it.serverGroups.any { group -> group.id == id }
-                TalkTargetKind.CHANNEL_GROUP -> it.channelGroup?.id == id
-                TalkTargetKind.CHANNEL -> false
+                TalkTargetKind.ROOM_GROUP -> it.roomGroup?.id == id
+                TalkTargetKind.ROOM -> false
             }
         }.mapNotNull { member -> member.uid?.takeIf(String::isNotBlank)?.let { it to member.name } }
             .toMap().toSortedMap()
@@ -101,8 +103,8 @@ internal fun Snapshot.resolveTalkTargets(targets: List<TalkTarget>): ResolvedTal
             membersByTarget[target] = matches
         }
     }
-    if (channels.size + uids.size > 32) return ResolvedTalkTargets(null, emptyList(), targets)
-    val wire = if (channels.isEmpty() && uids.isEmpty()) null else WhisperTargets(channels.toList(), uids.toList())
+    if (roomIds.size + uids.size > 32) return ResolvedTalkTargets(null, emptyList(), targets)
+    val wire = if (roomIds.isEmpty() && uids.isEmpty()) null else WhisperTargets(roomIds.toList(), uids.toList())
     return ResolvedTalkTargets(wire, opened, targets - opened.toSet(), membersByTarget)
 }
 
@@ -115,13 +117,13 @@ internal fun openedTalkTargets(
     membersByTarget: Map<TalkTarget, Map<String, String>>,
     receipt: GroupWhisperReceipt,
 ): TalkRouteResult {
-    val channels = receipt.channels.toSet()
+    val rooms = receipt.rooms.toSet()
     val uids = receipt.clientUids.toSet()
     val sent = mutableListOf<TalkTarget>()
     val missing = linkedMapOf<TalkTarget, List<String>>()
     for (target in targets) {
-        if (target.kind == TalkTargetKind.CHANNEL) {
-            if (target.id.toULongOrNull() in channels) sent += target else missing[target] = emptyList()
+        if (target.kind == TalkTargetKind.ROOM) {
+            if (target.id.toULongOrNull() in rooms) sent += target else missing[target] = emptyList()
         } else {
             val expected = membersByTarget[target].orEmpty()
             val hasRecipient = expected.keys.any { it in uids }
@@ -143,7 +145,7 @@ internal fun decodeLegacyTalkTargets(account: ChatHistoryAccount, serverName: St
             TalkTarget(account.server, account.identity, serverName, kind, it, data.getString(it))
         }.toList()
     }
-    return entries("channels", TalkTargetKind.CHANNEL) + entries("members", TalkTargetKind.MEMBER)
+    return entries("channels", TalkTargetKind.ROOM) + entries("members", TalkTargetKind.MEMBER)
 }
 
 internal fun decodeTalkGroups(text: String): List<TalkGroup> {
@@ -154,7 +156,7 @@ internal fun decodeTalkGroups(text: String): List<TalkGroup> {
         TalkGroup(group.getString("id"), group.getString("name"), (0 until targets.length()).map {
             val target = targets.getJSONObject(it)
             TalkTarget(target.getString("server"), target.optString("identityUid"), target.getString("serverName"),
-                TalkTargetKind.valueOf(target.getString("kind")), target.getString("id"), target.getString("name"))
+                TalkTargetKind.entries.first { it.storageKey == target.getString("kind") }, target.getString("id"), target.getString("name"))
         }, group.optBoolean("allowsContinuous"))
     }
 }
@@ -164,7 +166,7 @@ internal fun encodeTalkGroups(value: List<TalkGroup>): String = JSONArray(value.
         .put("allowsContinuous", group.allowsContinuous).put("targets", JSONArray(group.targets.map {
         JSONObject().put("server", it.server).put("serverName", it.serverName)
             .put("identityUid", it.identityUid)
-            .put("kind", it.kind.name).put("id", it.id).put("name", it.name)
+            .put("kind", it.kind.storageKey).put("id", it.id).put("name", it.name)
     }))
 }).toString()
 
@@ -201,7 +203,7 @@ internal class TalkGroups(
     )
 
     private class Hold(
-        val owner: ConnectionModel, val group: TalkGroup, val channel: ULong,
+        val owner: ConnectionModel, val group: TalkGroup, val room: ULong,
         val generation: ULong, val historyRevision: Long,
     ) {
         val press = TalkPress()
@@ -283,14 +285,14 @@ internal class TalkGroups(
     fun begin(group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>): TalkPress? {
         if (hold != null || !owner.canStartTalkGroup) return null
         val state = owner.currentTalkSnapshot() ?: return null
-        val channel = state.currentChannel ?: return null
-        val request = Hold(owner, group, channel, state.audioGeneration, history.revision)
+        val room = state.currentRoom ?: return null
+        val request = Hold(owner, group, room, state.audioGeneration, history.revision)
         hold = request
         models.mapNotNull { it.talkAudio }.distinct().forEach {
-            it.suppressChannel(true)
+            it.suppressRoom(true)
             request.suppressed += it
         }
-        owner.pauseChannelCapture()
+        owner.pauseRoomCapture()
         val previous = capture
         capture = scope.launch {
             try {
@@ -489,13 +491,13 @@ internal class TalkGroups(
         hold = null
         capture?.cancel()
         finishTemporaryReturns(request)
-        request.suppressed.forEach { it.suppressChannel(false) }
-        request.owner.resumeChannelCapture()
+        request.suppressed.forEach { it.suppressRoom(false) }
+        request.owner.resumeRoomCapture()
     }
 
     fun ownerStateChanged(owner: ConnectionModel, state: Snapshot) {
         val request = hold ?: return
-        if (request.owner === owner && (state.reconnecting || state.currentChannel != request.channel ||
+        if (request.owner === owner && (state.reconnecting || state.currentRoom != request.room ||
                 state.audioGeneration != request.generation)) {
             end()
             return

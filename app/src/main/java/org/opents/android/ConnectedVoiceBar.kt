@@ -49,15 +49,15 @@ private fun LocalAudioButtons(model: ConnectionModel) {
 internal fun ConnectedVoiceBar(
     model: ConnectionModel,
     snapshot: Snapshot,
-    locateChannel: () -> Unit,
+    locateRoom: () -> Unit,
     showThreshold: () -> Unit,
     showRecordings: () -> Unit,
     showDiagnostics: () -> Unit,
 ) {
-    val room = snapshot.rooms.firstOrNull { it.id == snapshot.currentChannel }
+    val room = snapshot.rooms.firstOrNull { it.id == snapshot.currentRoom }
     val unavailable = when {
         snapshot.reconnecting -> R.string.reconnecting
-        room == null -> R.string.voice_no_channel
+        room == null -> R.string.voice_no_room
         !room.audioSupported -> R.string.unsupported_codec
         model.microphoneMuted -> R.string.tree_mic_muted
         model.outputMuted -> R.string.voice_output_paused
@@ -74,7 +74,7 @@ internal fun ConnectedVoiceBar(
         onDispose { model.setVoiceControlsVisible(false) }
     }
 
-    DisposableEffect(model, snapshot.currentChannel, snapshot.audioGeneration, unavailable) {
+    DisposableEffect(model, snapshot.currentRoom, snapshot.audioGeneration, unavailable) {
         onDispose { model.voiceControlsDismissed() }
     }
 
@@ -82,9 +82,9 @@ internal fun ConnectedVoiceBar(
         // A long press near the gesture handle can invoke the system assistant even with a hidden navigation bar.
         val gestureSpace = WindowInsets.safeGestures.only(WindowInsetsSides.Bottom)
         Column(Modifier.fillMaxWidth().windowInsetsPadding(gestureSpace).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            val toolbar: @Composable (Boolean) -> Unit = { showChannelName ->
-                CurrentChannelControl(
-                    room?.name, showChannelName, model.manuallyAway || snapshot.confirmedTalkAway, locateChannel,
+            val toolbar: @Composable (Boolean) -> Unit = { showRoomName ->
+                CurrentRoomControl(
+                    room?.name, showRoomName, model.manuallyAway || snapshot.confirmedTalkAway, locateRoom,
                 )
                 LocalAudioButtons(model)
                 Box {
@@ -140,16 +140,16 @@ internal fun ConnectedVoiceBar(
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stack = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f
-                val showChannelName = maxWidth >= 460.dp
+                val showRoomName = maxWidth >= 460.dp
                 if (stack) {
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically) { toolbar(showChannelName) }
+                            verticalAlignment = Alignment.CenterVertically) { toolbar(showRoomName) }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = actions)
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        toolbar(showChannelName)
+                        toolbar(showRoomName)
                         Spacer(Modifier.width(8.dp))
                         actions()
                     }
@@ -160,10 +160,10 @@ internal fun ConnectedVoiceBar(
 }
 
 @Composable
-private fun CurrentChannelControl(name: String?, showName: Boolean, away: Boolean, onClick: () -> Unit) {
+private fun CurrentRoomControl(name: String?, showName: Boolean, away: Boolean, onClick: () -> Unit) {
     val description = if (name == null) stringResource(R.string.tree_locate)
     else stringResource(R.string.tree_locate_named, name)
-    val icon = if (away) R.drawable.ic_tree_away else R.drawable.ic_voice_current_channel
+    val icon = if (away) R.drawable.ic_tree_away else R.drawable.ic_voice_current_room
     val awayStatus = stringResource(R.string.tree_away)
     val status = Modifier.semantics {
         contentDescription = description

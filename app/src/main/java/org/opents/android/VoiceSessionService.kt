@@ -206,7 +206,7 @@ class VoiceSessionService : Service() {
     private fun connectionDetail(connection: VoiceConnectionStatus): String = when {
         connection.reconnecting -> getString(R.string.reconnecting)
         !connection.connected -> getString(R.string.connecting)
-        !connection.channel.isNullOrBlank() -> connection.channel
+        !connection.room.isNullOrBlank() -> connection.room
         else -> getString(R.string.voice_session_active)
     }
 

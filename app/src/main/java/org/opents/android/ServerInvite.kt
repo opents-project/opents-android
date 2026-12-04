@@ -31,31 +31,31 @@ internal fun parseServerInvite(value: String): ServerInvite? = runCatching {
     }
     val port = fields["port"] ?: authorityPort
     if (port != null) require(port.matches(numberPattern) && port.toInt() in 1..65535)
-    val channel = fields["cid"]?.let {
+    val room = fields["cid"]?.let {
         require(it.matches(numberPattern))
         val id = it.toULong()
         require(id != 0uL)
         "/$id"
     } ?: fields["channel"] ?: uri.path.orEmpty().removePrefix("/")
-    require(channel.none(Char::isISOControl))
+    require(room.none(Char::isISOControl))
     val key = fields["token"]?.ifEmpty { null }
     if (key != null) require(key.none(Char::isWhitespace))
     val login = Login(
         address = if (port == null) host else "$host:$port",
         nickname = fields["nickname"].orEmpty(),
         password = fields["password"].orEmpty(),
-        channel = channel,
-        channelPassword = if (channel.isEmpty()) "" else fields["channelpassword"].orEmpty(),
+        room = room,
+        roomPassword = if (room.isEmpty()) "" else fields["channelpassword"].orEmpty(),
     )
     ServerInvite(login, key)
 }.getOrNull()
 
-internal fun serverInviteUrl(address: String, channel: ULong? = null): String? {
+internal fun serverInviteUrl(address: String, room: ULong? = null): String? {
     val trimmed = address.trim()
     val authority = if (trimmed.count { it == ':' } > 1 && !trimmed.startsWith("[")) {
         "[$trimmed]"
     } else trimmed
-    val url = "ts3server://$authority" + if (channel != null) "?cid=$channel" else ""
+    val url = "ts3server://$authority" + if (room != null) "?cid=$room" else ""
     val uri = runCatching { URI(url) }.getOrNull()
     if (uri?.rawAuthority != authority || !uri.rawPath.isNullOrEmpty()) return null
     return url.takeIf { parseServerInvite(it) != null }

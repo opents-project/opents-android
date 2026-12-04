@@ -63,8 +63,8 @@ internal data class BookmarkLibrary(
                 address = changed(before.address, after.address, stored.address),
                 nickname = changed(before.nickname, after.nickname, stored.nickname),
                 password = changed(before.password, after.password, stored.password),
-                channel = changed(before.channel, after.channel, stored.channel),
-                channelPassword = changed(before.channelPassword, after.channelPassword, stored.channelPassword),
+                room = changed(before.room, after.room, stored.room),
+                roomPassword = changed(before.roomPassword, after.roomPassword, stored.roomPassword),
                 identityUid = changed(before.identityUid, after.identityUid, stored.identityUid),
             ),
         ), original.id)

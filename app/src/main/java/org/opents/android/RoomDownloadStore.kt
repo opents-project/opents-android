@@ -16,11 +16,11 @@ internal data class DownloadVersion(val size: ULong, val modifiedAt: Long)
 
 internal enum class DownloadState { NONE, PARTIAL, COMPLETE, CHANGED }
 
-internal class ChannelDownloadStore(
+internal class RoomDownloadStore(
     private val root: File,
     private val server: String,
     private val identity: String,
-    private val channel: ULong,
+    private val room: ULong,
 ) {
     fun state(path: String, version: DownloadVersion): DownloadState =
         stateIn(folder(path), version)
@@ -46,7 +46,7 @@ internal class ChannelDownloadStore(
         require(path.startsWith('/') && path.drop(1).split('/').all {
             it.isNotEmpty() && it != "." && it != ".." && '\\' !in it && it.none(Char::isISOControl)
         }) { "Invalid download path." }
-        val key = listOf(server, identity, channel.toString(), path).joinToString("") {
+        val key = listOf(server, identity, room.toString(), path).joinToString("") {
             "${it.encodeToByteArray().size}.$it"
         }
         val digest = MessageDigest.getInstance("SHA-256").digest(key.encodeToByteArray())

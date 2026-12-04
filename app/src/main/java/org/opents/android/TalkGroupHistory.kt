@@ -274,14 +274,14 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
 }
 
 internal fun encodeTalkFailedTargets(targets: List<TalkFailedTarget>): JSONArray = JSONArray(targets.map {
-    JSONObject().put("name", it.name).put("kind", it.kind.name).put("server", it.server.orEmpty())
+    JSONObject().put("name", it.name).put("kind", it.kind.storageKey).put("server", it.server.orEmpty())
         .put("members", JSONArray(it.missingMembers))
 })
 
 internal fun decodeTalkFailedTargets(entries: JSONArray?): List<TalkFailedTarget> =
     if (entries == null) emptyList() else (0 until entries.length()).mapNotNull {
         val target = entries.optJSONObject(it) ?: return@mapNotNull null
-        val kind = TalkTargetKind.entries.firstOrNull { kind -> kind.name == target.optString("kind") } ?: return@mapNotNull null
+        val kind = TalkTargetKind.entries.firstOrNull { kind -> kind.storageKey == target.optString("kind") } ?: return@mapNotNull null
         val members = target.optJSONArray("members")?.let { names -> List(names.length(), names::getString) }.orEmpty()
         TalkFailedTarget(target.optString("name"), kind, target.optString("server").takeIf(String::isNotBlank), members)
     }

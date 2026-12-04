@@ -8,8 +8,8 @@
     <string name="connection_check_network">Check the server address, port, and network, then try again.</string>
     <string name="connection_server_password">Incorrect server password</string>
     <string name="connection_edit_server_password">Check the server password in Connection options.</string>
-    <string name="connection_channel_password">Incorrect channel password</string>
-    <string name="connection_edit_channel_password">Check the default channel password in Connection options.</string>
+    <string name="connection_room_password">Incorrect room password</string>
+    <string name="connection_edit_room_password">Check the default room password in Connection options.</string>
     <string name="connection_nickname_in_use">Nickname already in use</string>
     <string name="connection_edit_nickname">Edit the connection and choose a different nickname.</string>
     <string name="connection_server_full">Server is full</string>

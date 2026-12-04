@@ -6,7 +6,7 @@ import org.junit.Test
 
 class BookmarkLibraryTest {
     private val login = Login(address = "example.invalid", nickname = "Tester", password = "server secret",
-        channel = "Lobby", channelPassword = "channel secret")
+        room = "Lobby", roomPassword = "room secret")
     private val first = Bookmark("First", login, id = "first")
     private val second = Bookmark("Second", login, id = "second")
 

@@ -9,7 +9,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 
-internal data class MemberGroupAccess(val server: Boolean, val channel: Boolean)
+internal data class MemberGroupAccess(val server: Boolean, val room: Boolean)
 
 internal class MemberGroupAccessCache<Key : Any>(
     private val scope: CoroutineScope,

@@ -71,11 +71,11 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         get() {
             val state = snapshot ?: return null
             val server = state.serverKey ?: return null
-            if (state.currentChannel == null || state.reconnecting || state.selfMember() == null) return null
+            if (state.currentRoom == null || state.reconnecting || state.selfMember() == null) return null
             return AwayTarget(notificationConnection, server, state.audioGeneration)
         }
-    private val cues = ChannelCueTracker()
-    private val sounds by lazy { ChannelSounds.get(application) }
+    private val cues = RoomCueTracker()
+    private val sounds by lazy { RoomSounds.get(application) }
     private var captureServer: String? = null
     private var calibrationJob: Job? = null
     var calibrating by mutableStateOf(false)
@@ -88,7 +88,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         get() = visible && !calibrating && !microphoneTest.busy && !recordingVoice &&
             transmissionMode == TransmissionMode.VOICE_ACTIVATION &&
             snapshot?.let { state ->
-                !state.reconnecting && state.rooms.any { it.id == state.currentChannel && it.audioSupported }
+                !state.reconnecting && state.rooms.any { it.id == state.currentRoom && it.audioSupported }
             } == true
     private val alerts by lazy { ClientNotifications(application) }
     internal var notificationConnection = UUID.randomUUID().toString()
@@ -135,7 +135,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var resumeContinuousAfterTalk: ActiveTransmission? = null
     private var continuousAfterPermission: ActiveTransmission? = null
     internal fun currentTalkSnapshot(): Snapshot? = session?.snapshot()?.takeIf {
-        !it.reconnecting && it.currentChannel != null && it.audioGeneration == audioGeneration
+        !it.reconnecting && it.currentRoom != null && it.audioGeneration == audioGeneration
     }
 
     var identityUids by mutableStateOf(emptyList<String>())
@@ -298,12 +298,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private suspend fun loadArtwork(
         key: String?,
         revision: String? = null,
-        download: suspend (uniffi.opents_core.ChannelFileJob, String) -> String?,
+        download: suspend (uniffi.opents_core.RoomFileJob, String) -> String?,
     ): Bitmap? {
         if (key == null) return null
         return artworkMutex.withLock {
             artworkCache.get(key)?.let { return@withLock it }
-            val job = channelFiles(0uL, "") ?: return@withLock null
+            val job = roomFiles(0uL, "") ?: return@withLock null
             val directory = getApplication<Application>().cacheDir
             val target = kotlin.io.path.createTempDirectory(directory.toPath(), "art-").toFile()
             val file = java.io.File(target, "image")
@@ -330,7 +330,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun changeAvatar(source: Uri?) {
         val current = session ?: return
         val state = snapshot ?: return
-        val job = channelFiles(0uL, "") ?: return
+        val job = roomFiles(0uL, "") ?: return
         viewModelScope.launch {
             report {
                 val app = getApplication<Application>()
@@ -359,17 +359,17 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun channelFiles(channel: ULong, password: String): uniffi.opents_core.ChannelFileJob? {
+    fun roomFiles(room: ULong, password: String): uniffi.opents_core.RoomFileJob? {
         val state = snapshot ?: return null
-        if (state.reconnecting || state.currentChannel == null) return null
-        return session?.channelFileJobForGeneration(channel, password, state.audioGeneration)
+        if (state.reconnecting || state.currentRoom == null) return null
+        return session?.roomFileJobForGeneration(room, password, state.audioGeneration)
     }
 
-    internal suspend fun readChannelFileQuota(
+    internal suspend fun readRoomFileQuota(
         server: String, identity: String, generation: ULong,
     ): uniffi.opents_core.ServerPropertiesResponse? {
         fun isCurrent(): Boolean = snapshot?.let {
-            !it.reconnecting && it.currentChannel != null && it.audioGeneration == generation &&
+            !it.reconnecting && it.currentRoom != null && it.audioGeneration == generation &&
                 it.serverKey == server && it.identityUid == identity
         } == true
         val current = session ?: return null
@@ -381,7 +381,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     suspend fun offlineMessage(action: uniffi.opents_core.OfflineMessageAction): uniffi.opents_core.OfflineMessageResponse {
         val state = snapshot
         val current = session
-        if (state == null || current == null || state.reconnecting || state.currentChannel == null) {
+        if (state == null || current == null || state.reconnecting || state.currentRoom == null) {
             return uniffi.opents_core.OfflineMessageResponse.Failed("Connection unavailable.")
         }
         val result = current.offlineMessage(action, state.audioGeneration)
@@ -395,7 +395,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val current = session ?: return null
         val state = snapshot ?: return null
         val scope = viewModelScope
-        if (!scope.isActive || state.reconnecting || state.currentChannel == null ||
+        if (!scope.isActive || state.reconnecting || state.currentRoom == null ||
             state.audioGeneration != generation || state.serverKey != account.server ||
             state.identityUid != account.identity) return null
         val drafts = OfflineDrafts.forAccount(getApplication<Application>(), account)
@@ -429,15 +429,15 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         password: String,
         description: String = "",
         seconds: UInt? = null,
-        channel: ULong = 0uL,
-        channelPassword: String = "",
+        room: ULong = 0uL,
+        roomPassword: String = "",
     ): String? {
         val current = session ?: return "Connection unavailable."
         val state = snapshot ?: return "Connection unavailable."
         if (state.reconnecting) return "Connection unavailable."
         return if (seconds == null) current.revokeTemporaryServerPassword(password, state.audioGeneration)
         else current.createTemporaryServerPassword(
-            password, description, seconds, channel, channelPassword, state.audioGeneration,
+            password, description, seconds, room, roomPassword, state.audioGeneration,
         )
     }
 
@@ -449,7 +449,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun startRecording() {
         val current = session ?: return
         val state = snapshot ?: return
-        val channel = state.currentChannel ?: return
+        val room = state.currentRoom ?: return
         if (state.reconnecting || outputMuted || !visible || recordingPending || recordingVoice || calibrating) return
         val output = audio?.takeIf { it.canRecord } ?: return
         val directory = recordingDirectory()
@@ -464,7 +464,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             try {
                 report {
                     val failure = current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(true),
-                        channel, state.audioGeneration)
+                        room, state.audioGeneration)
                     if (session !== current || snapshot?.audioGeneration != state.audioGeneration) return@report
                     if (failure != null) {
                         error = operationMessage(OperationIssue.fromRecordingStatus(failure))
@@ -484,7 +484,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         recordingVoice = true
                     } else {
                         current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false),
-                            channel, state.audioGeneration)
+                            room, state.audioGeneration)
                     }
                 }
             } finally {
@@ -500,17 +500,17 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         recordingPending = false
         audio?.setRecorder(null)
         recordingVoice = false
-        val channel = snapshot?.currentChannel ?: return
+        val room = snapshot?.currentRoom ?: return
         command { current, generation ->
-            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false), channel, generation)
+            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Recording(false), room, generation)
                 ?.let(OperationIssue::fromRecordingStatus)
         }
     }
 
     fun requestTalkPower(reason: String?) {
-        val channel = snapshot?.currentChannel ?: return
+        val room = snapshot?.currentRoom ?: return
         command { current, generation ->
-            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Request(reason), channel, generation)?.let(OperationIssue::fromTalkPower)
+            current.changeTalkPower(uniffi.opents_core.TalkPowerChange.Request(reason), room, generation)?.let(OperationIssue::fromTalkPower)
         }
     }
 
@@ -536,7 +536,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val actorRoom: ULong,
         val actorGroups: List<ULong>,
         val targetGroups: List<ULong>,
-        val channelCatalog: List<ULong>,
+        val roomCatalog: List<ULong>,
     )
 
     private val memberGroupAccess = MemberGroupAccessCache<MemberGroupContext>(
@@ -550,12 +550,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (session !== target.session) return null
         val current = state ?: return null
         val member = target.memberIn(current) ?: return null
-        val actorRoom = current.currentChannel ?: return null
+        val actorRoom = current.currentRoom ?: return null
         val actor = current.rooms.firstOrNull { it.id == actorRoom }?.memberDetails?.firstOrNull { it.isSelf } ?: return null
         fun groups(client: RoomMember): List<ULong> =
-            listOf(client.clientId.toULong(), client.databaseId, client.channelGroup?.id ?: 0uL,
-                client.inheritedChannelGroupFrom ?: 0uL) + client.serverGroups.map { it.id }.sorted()
-        return MemberGroupContext(target, actorRoom, groups(actor), groups(member), current.channelGroups.map { it.id }.sorted())
+            listOf(client.clientId.toULong(), client.databaseId, client.roomGroup?.id ?: 0uL,
+                client.inheritedRoomGroupFrom ?: 0uL) + client.serverGroups.map { it.id }.sorted()
+        return MemberGroupContext(target, actorRoom, groups(actor), groups(member), current.roomGroups.map { it.id }.sorted())
     }
 
     internal fun knownMemberGroupAccess(context: MemberGroupContext?): MemberGroupAccess? =
@@ -569,8 +569,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     liveGroupMember(context.target) != null
                 if (!isCurrent()) return@withLock null
                 val server = readMemberGroupOptions(GroupKind.SERVER, context.target).isNotEmpty()
-                val channel = readMemberGroupOptions(GroupKind.CHANNEL, context.target).isNotEmpty()
-                if (isCurrent()) MemberGroupAccess(server, channel) else null
+                val room = readMemberGroupOptions(GroupKind.ROOM, context.target).isNotEmpty()
+                if (isCurrent()) MemberGroupAccess(server, room) else null
             }
         }
     }
@@ -601,33 +601,33 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (liveGroupMember(target) == null) null else MemberGroupResult(options, issue)
     }
 
-    internal suspend fun canChangePrioritySpeaker(member: RoomMember, channel: ULong, generation: ULong): Boolean =
+    internal suspend fun canChangePrioritySpeaker(member: RoomMember, room: ULong, generation: ULong): Boolean =
         memberPermissionMutex.withLock {
             val current = session ?: return@withLock false
             fun targetIsCurrent(): Boolean {
                 val state = snapshot ?: return false
-                return session === current && !state.reconnecting && state.currentChannel == channel &&
-                    state.audioGeneration == generation && state.rooms.firstOrNull { it.id == channel }
+                return session === current && !state.reconnecting && state.currentRoom == room &&
+                    state.audioGeneration == generation && state.rooms.firstOrNull { it.id == room }
                         ?.memberDetails?.any {
                             it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == member.uid
                         } == true
             }
             targetIsCurrent() &&
-                current.canChangePrioritySpeaker(member.clientId, member.databaseId, channel, generation) &&
+                current.canChangePrioritySpeaker(member.clientId, member.databaseId, room, generation) &&
                 targetIsCurrent()
         }
 
     fun changeMemberTalkPower(member: RoomMember, priority: Boolean, enabled: Boolean) {
         val uid = member.uid ?: return
-        val channel = snapshot?.currentChannel ?: return
+        val room = snapshot?.currentRoom ?: return
         val change = if (priority) {
             uniffi.opents_core.TalkPowerChange.PrioritySpeaker(member.clientId, member.databaseId, uid, enabled)
         } else {
             uniffi.opents_core.TalkPowerChange.Member(member.clientId, member.databaseId, uid, enabled)
         }
         command { current, generation ->
-            if (priority && !canChangePrioritySpeaker(member, channel, generation)) return@command null
-            current.changeTalkPower(change, channel, generation)?.let(OperationIssue::fromTalkPower)
+            if (priority && !canChangePrioritySpeaker(member, room, generation)) return@command null
+            current.changeTalkPower(change, room, generation)?.let(OperationIssue::fromTalkPower)
         }
     }
 
@@ -639,7 +639,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     fun setSubscription(room: uniffi.opents_core.Room, subtree: Boolean) {
         command { session, generation ->
-            session.changeChannelSubscription(room.id, subtree, !room.subscribed, generation)?.let(OperationIssue::fromSubscription)
+            session.changeRoomSubscription(room.id, subtree, !room.subscribed, generation)?.let(OperationIssue::fromSubscription)
         }
     }
 
@@ -770,7 +770,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         roomId: ULong? = null,
     ): ConnectionQuality? {
         val state = snapshot ?: return null
-        if (state.reconnecting || state.currentChannel == null || state.audioGeneration != generation ||
+        if (state.reconnecting || state.currentRoom == null || state.audioGeneration != generation ||
             audioGeneration != generation) return null
         val latest = state.rooms.asSequence().filter { roomId == null || it.id == roomId }
             .flatMap { it.memberDetails.asSequence() }.firstOrNull {
@@ -791,7 +791,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private fun command(action: suspend (Session, ULong) -> OperationIssue?) {
         val current = session ?: return
         val state = snapshot ?: return
-        if (state.reconnecting || state.currentChannel == null) return
+        if (state.reconnecting || state.currentRoom == null) return
         viewModelScope.launch {
             report {
                 val failure = action(current, state.audioGeneration)
@@ -887,8 +887,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         val state = snapshot ?: return null
         val connection = attemptedConnection?.login ?: return null
         val uid = connectionChatIdentity?.takeIf { it.isNotBlank() } ?: return null
-        if (!active || state.reconnecting || state.currentChannel == null || state.error != null) return null
-        val nickname = state.rooms.firstOrNull { it.id == state.currentChannel }
+        if (!active || state.reconnecting || state.currentRoom == null || state.error != null) return null
+        val nickname = state.rooms.firstOrNull { it.id == state.currentRoom }
             ?.memberDetails?.firstOrNull { it.isSelf }?.name?.takeIf(String::isNotBlank)
             ?: connection.nickname
         return currentServerBookmark(state.server, connection.copy(nickname = nickname), uid)
@@ -966,7 +966,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 val resolved = androidServerAddress(address)
                 val connected = Session.withBlockedSenders(
                     resolved, connection.nickname.trim(), identity, BuildConfig.VERSION_NAME,
-                    LoginOptions(connection.password, connection.channel, connection.channelPassword), blockedUids.toList(),
+                    LoginOptions(connection.password, connection.room, connection.roomPassword), blockedUids.toList(),
                 )
                 sessionDisconnects.track(connected)
                 session = connected
@@ -978,7 +978,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     snapshot = visibleSnapshot(lastReady, state)
                     synchronizeAway()
                     memberGroupAccess.retain { memberGroupContext(it.target, state) == it }
-                    if (!state.reconnecting && state.currentChannel != null) {
+                    if (!state.reconnecting && state.currentRoom != null) {
                         val account = state.connectedChatAccount()
                         if (account != chatAccount) {
                             endTalk()
@@ -991,22 +991,22 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     if ((recordingVoice || recordingPending) && !state.reconnecting &&
-                        lastReady?.currentChannel != state.currentChannel) {
+                        lastReady?.currentRoom != state.currentRoom) {
                         stopRecording()
                     }
                     if (state.reconnecting || state.error != null) {
-                        updateChannelCues(null)
+                        updateRoomCues(null)
                     } else if (state.server.isNotEmpty()) {
-                        state.currentChannel?.let { channel ->
-                            updateChannelCues(ChannelPresence(channel, state.peerIds.toSet()))
+                        state.currentRoom?.let { room ->
+                            updateRoomCues(RoomPresence(room, state.peerIds.toSet()))
                         }
                     }
-                    if (!state.reconnecting && state.currentChannel != null) lastReady = state
+                    if (!state.reconnecting && state.currentRoom != null) lastReady = state
                     if (state.reconnecting || hostMessagePrompt?.generation?.let { it != state.audioGeneration } == true) {
                         hostMessagePrompt = null
                     }
                     val hostMessageServer = state.serverKey
-                    if (!state.reconnecting && state.currentChannel != null && hostMessageServer != null) {
+                    if (!state.reconnecting && state.currentRoom != null && hostMessageServer != null) {
                         connected.takeHostMessage(state.audioGeneration)?.let { message ->
                             val prompt = HostMessagePrompt(state.server, hostMessageServer, message, state.audioGeneration)
                             if (prompt !in hostMessagePreferences) hostMessagePrompt = prompt
@@ -1028,14 +1028,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         }
                         break
                     }
-                    if (!established && state.currentChannel == null &&
+                    if (!established && state.currentRoom == null &&
                         SystemClock.elapsedRealtime() >= initialDeadline) {
                         diagnostic.fail()
                         connectionFailure = ConnectionFailure.TIMEOUT
                         break
                     }
-                    diagnostic.observe(state.reconnecting, state.currentChannel != null, state.audioGeneration)
-                    if (state.reconnecting || state.currentChannel == null) {
+                    diagnostic.observe(state.reconnecting, state.currentRoom != null, state.audioGeneration)
+                    if (state.reconnecting || state.currentRoom == null) {
                         if (state.reconnecting) cancelCalibration()
                         releaseAudio()
                     } else if (audioGeneration != state.audioGeneration) {
@@ -1126,7 +1126,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         voiceConnectedAtMillis = 0
         notificationConnection = UUID.randomUUID().toString()
         cancelCalibration()
-        updateChannelCues(null)
+        updateRoomCues(null)
         captureServer = null
         releaseAudio()
         val current = session
@@ -1201,7 +1201,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             val selected = account == chatAccount
             val names = if (selected) buildMap {
                 for (line in batch) {
-                    if (line.scope is ChatScope.Channel || line.outgoing) {
+                    if (line.scope is ChatScope.Room || line.outgoing) {
                         chatScopeName(line.scope)?.let { put(line.scope.draftKey(), it) }
                     }
                 }
@@ -1219,12 +1219,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     private fun chatScopeName(scope: ChatScope): String? = when (scope) {
         ChatScope.Server -> null
-        is ChatScope.Channel -> snapshot?.rooms?.firstOrNull { it.id == scope.id }?.name
+        is ChatScope.Room -> snapshot?.rooms?.firstOrNull { it.id == scope.id }?.name
         is ChatScope.Direct -> snapshot?.rooms?.asSequence()?.flatMap { it.memberDetails.asSequence() }
             ?.firstOrNull { it.uid == scope.uid && !it.isSelf }?.name
     }
 
-    private fun updateChannelCues(presence: ChannelPresence?) {
+    private fun updateRoomCues(presence: RoomPresence?) {
         val changes = cues.update(presence)
         if (selected && !outputMuted) changes.forEach { cue -> sounds.play(cue) { selected && !outputMuted } }
     }
@@ -1258,9 +1258,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     internal fun startContinuousAfterPermission() {
         val state = currentTalkSnapshot() ?: return
-        val channel = state.currentChannel ?: return
+        val room = state.currentRoom ?: return
         if (!selected || microphoneMuted || outputMuted || manuallyAway || transmissionMode != TransmissionMode.CONTINUOUS) return
-        continuousAfterPermission = ActiveTransmission(channel, state.audioGeneration)
+        continuousAfterPermission = ActiveTransmission(room, state.audioGeneration)
         if (voiceApp.voiceActivityResumed) resumeForegroundVoice()
     }
 
@@ -1434,14 +1434,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    internal fun pauseChannelCapture() {
+    internal fun pauseRoomCapture() {
         resumeContinuousAfterTalk = transmission?.takeIf {
             transmissionMode == TransmissionMode.CONTINUOUS && sharingMicrophone
         }
         endTalk()
     }
 
-    internal fun resumeChannelCapture() {
+    internal fun resumeRoomCapture() {
         activationAttempted = false
     }
 
@@ -1465,7 +1465,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (talkGroups.held || !visible || !voiceApp.voiceActivityResumed || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted || manuallyAway ||
             state.confirmedTalkAway || state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture ||
             sharingMicrophone || !input.captureIdle ||
-            state.rooms.firstOrNull { it.id == state.currentChannel }?.mayTransmit() != true) return
+            state.rooms.firstOrNull { it.id == state.currentRoom }?.mayTransmit() != true) return
         val interrupted = resumeContinuousAfterTalk
         resumeContinuousAfterTalk = null
         if (interrupted != null && interrupted.stillAvailable(state) && transmissionMode == TransmissionMode.CONTINUOUS) {
@@ -1478,12 +1478,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun beginTalk(): Boolean {
         if (talkGroups.held || sharingMicrophone || calibrating || microphoneMuted || outputMuted || manuallyAway) return false
         val state = currentTalkSnapshot() ?: return false
-        val channel = state.currentChannel ?: return false
-        if (state.confirmedTalkAway || !visible || !voiceApp.voiceActivityResumed || state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
+        val room = state.currentRoom ?: return false
+        if (state.confirmedTalkAway || !visible || !voiceApp.voiceActivityResumed || state.rooms.firstOrNull { it.id == room }?.mayTransmit() != true) return false
         refreshMicrophoneAccess()
         val gate = if (transmissionMode == TransmissionMode.VOICE_ACTIVATION) VoiceActivity(voiceThreshold) else null
         if (audio?.talk(gate) { captureLevel = it } != true) return false
-        transmission = ActiveTransmission(channel, state.audioGeneration)
+        transmission = ActiveTransmission(room, state.audioGeneration)
         sharingMicrophone = true
         resumeForegroundVoice()
         return true
@@ -1499,33 +1499,33 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         voiceApp.releaseForegroundMicrophone(notificationConnection)
     }
 
-    internal suspend fun join(channel: ULong, password: String): OperationIssue? {
+    internal suspend fun join(room: ULong, password: String): OperationIssue? {
         val current = session ?: return OperationIssue(R.string.operation_connection_unavailable)
         val state = snapshot ?: return OperationIssue(R.string.operation_connection_unavailable)
         if (state.reconnecting) return OperationIssue(R.string.operation_connection_unavailable)
-        val failure = current.joinChannel(channel, password)
+        val failure = current.joinRoom(room, password)
         if (session !== current || snapshot?.audioGeneration != state.audioGeneration) {
             return OperationIssue(R.string.operation_interrupted)
         }
         return failure?.let(OperationIssue::fromJoin)
     }
 
-    internal suspend fun changeChannel(change: uniffi.opents_core.ChannelChange): OperationIssue? {
+    internal suspend fun changeRoom(change: uniffi.opents_core.RoomChange): OperationIssue? {
         val current = session ?: return OperationIssue(R.string.operation_connection_unavailable)
         val state = snapshot ?: return OperationIssue(R.string.operation_connection_unavailable)
-        if (state.reconnecting || state.currentChannel == null) {
+        if (state.reconnecting || state.currentRoom == null) {
             return OperationIssue(R.string.operation_connection_unavailable)
         }
-        val failure = current.changeChannel(change, state.audioGeneration)
+        val failure = current.changeRoom(change, state.audioGeneration)
         return if (session === current && snapshot?.audioGeneration == state.audioGeneration) {
-            failure?.let { OperationIssue.fromCore(it, R.string.operation_channel_change_failed) }
+            failure?.let { OperationIssue.fromCore(it, R.string.operation_room_change_failed) }
         } else OperationIssue(R.string.operation_interrupted)
     }
 
     fun send(scope: ChatScope, message: String) {
         val current = session ?: return
         val state = snapshot ?: return
-        if (state.reconnecting || state.currentChannel == null || isSending(scope)) return
+        if (state.reconnecting || state.currentRoom == null || isSending(scope)) return
         val key = scope.draftKey()
         val sentDraft = chatAccount?.takeIf { it.server == state.serverKey && it.identity == state.identityUid }
             ?.let { chatHistory.draftForSend(it, key, message) }
@@ -1569,7 +1569,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
 internal fun ChatScope.draftKey(): String = when (this) {
     ChatScope.Server -> "server"
-    is ChatScope.Channel -> "channel:$id"
+    is ChatScope.Room -> "channel:$id"
     is ChatScope.Direct -> "direct:$uid"
 }
 

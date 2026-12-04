@@ -390,9 +390,9 @@ internal fun BookmarkEditor(
                 Field(stringResource(R.string.server_password), login.password, secret = true) {
                     draft = draft.copy(login = login.copy(password = it))
                 }
-                Field(stringResource(R.string.default_channel), login.channel) { draft = draft.copy(login = login.copy(channel = it)) }
-                Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) {
-                    draft = draft.copy(login = login.copy(channelPassword = it))
+                Field(stringResource(R.string.default_room), login.room) { draft = draft.copy(login = login.copy(room = it)) }
+                Field(stringResource(R.string.room_password), login.roomPassword, secret = true) {
+                    draft = draft.copy(login = login.copy(roomPassword = it))
                 }
             }
         },

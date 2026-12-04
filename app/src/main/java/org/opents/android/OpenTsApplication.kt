@@ -114,7 +114,7 @@ class OpenTsApplication : Application() {
             VoiceMuteIntent(preferences.getBoolean("microphone", false), preferences.getBoolean("output", false)),
         ) { intent ->
             if (intent.blocksSending) talkGroups.end()
-            if (intent.output) ChannelSounds.get(this).stopAll()
+            if (intent.output) RoomSounds.get(this).stopAll()
             preferences.edit().putBoolean("microphone", intent.microphone).putBoolean("output", intent.output).apply()
         }
     }

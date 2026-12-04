@@ -126,23 +126,23 @@ class MainActivity : ComponentActivity() {
 
 private enum class ServerPanel {
     PROFILE, NICKNAME, INBOX, PRIVATE_CHAT, TALK,
-    SHOW_CURRENT_CHANNEL, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, SERVER_INVITE,
+    SHOW_CURRENT_ROOM, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, SERVER_INVITE,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
 
-private enum class ConnectedMenu { MAIN, CHANNEL_ACTIONS, BOOKMARKS, SERVER }
+private enum class ConnectedMenu { MAIN, ROOM_ACTIONS, BOOKMARKS, SERVER }
 
-private val channelManagementActions = listOf(
-    R.string.edit_channel to ChannelEditorAction.EDIT,
-    R.string.create_subchannel to ChannelEditorAction.CREATE,
-    R.string.move_channel to ChannelEditorAction.MOVE,
-    R.string.delete_channel to ChannelEditorAction.DELETE,
+private val roomManagementActions = listOf(
+    R.string.edit_room to RoomEditorAction.EDIT,
+    R.string.create_subroom to RoomEditorAction.CREATE,
+    R.string.move_room to RoomEditorAction.MOVE,
+    R.string.delete_room to RoomEditorAction.DELETE,
 )
 
-private fun ChannelTreeAction.panel() = when (this) {
-    ChannelTreeAction.EXPAND_ALL -> ServerPanel.TREE_EXPAND
-    ChannelTreeAction.COLLAPSE_ALL -> ServerPanel.TREE_COLLAPSE
-    ChannelTreeAction.CREATE -> ServerPanel.TREE_CREATE
+private fun RoomTreeAction.panel() = when (this) {
+    RoomTreeAction.EXPAND_ALL -> ServerPanel.TREE_EXPAND
+    RoomTreeAction.COLLAPSE_ALL -> ServerPanel.TREE_COLLAPSE
+    RoomTreeAction.CREATE -> ServerPanel.TREE_CREATE
 }
 
 @Composable
@@ -167,13 +167,13 @@ private fun OpenTS(hub: ConnectionHub) {
             ConnectionSplit(maxWidth, { hub.sidebarFraction }, hub::resizeSidebar, hub::saveSidebarWidth)
         } else null
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        OpenTSContent(hub, split, showChannelActionsInToolbar = maxWidth >= (390 * fontScale).dp)
+        OpenTSContent(hub, split, showRoomActionsInToolbar = maxWidth >= (390 * fontScale).dp)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChannelActionsInToolbar: Boolean) {
+private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomActionsInToolbar: Boolean) {
     val wide = split != null
     val selected = hub.selected
     val model = selected.model
@@ -298,13 +298,13 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                     actions = {
                         var menu by remember(selected.id) { mutableStateOf<ConnectedMenu?>(null) }
                         val state = model.snapshot
-                        val ready = state?.currentChannel != null && !state.reconnecting
-                        val hasChannelTree = state?.currentChannel != null || state?.rooms?.isNotEmpty() == true
+                        val ready = state?.currentRoom != null && !state.reconnecting
+                        val hasRoomTree = state?.currentRoom != null || state?.rooms?.isNotEmpty() == true
                         fun openPanel(panel: ServerPanel) {
                             menu = null
                             requestedPanel = panel
                         }
-                        if (state?.currentChannel != null) {
+                        if (state?.currentRoom != null) {
                             IconButton(enabled = ready, onClick = { requestedPanel = ServerPanel.PRIVATE_CHAT }) {
                                 HomeIcon(R.drawable.ic_private_chat, stringResource(R.string.chat_directs))
                             }
@@ -312,8 +312,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                         if (wide) IconButton(onClick = hub::openConnectionDraft) {
                             HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                         }
-                        if (hasChannelTree && showChannelActionsInToolbar) {
-                            ChannelTreeMenu(state?.reconnecting == true) { openPanel(it.panel()) }
+                        if (hasRoomTree && showRoomActionsInToolbar) {
+                            RoomTreeMenu(state?.reconnecting == true) { openPanel(it.panel()) }
                         }
                         val away = model.manuallyAway
                         IconButton(onClick = {
@@ -335,11 +335,11 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                             DropdownMenu(menu != null, onDismissRequest = { menu = null }) {
                                 when (menu) {
                                     ConnectedMenu.MAIN -> {
-                                        ConnectedMenuItem(R.string.tree_locate, enabled = state?.currentChannel != null) {
-                                            openPanel(ServerPanel.SHOW_CURRENT_CHANNEL)
+                                        ConnectedMenuItem(R.string.tree_locate, enabled = state?.currentRoom != null) {
+                                            openPanel(ServerPanel.SHOW_CURRENT_ROOM)
                                         }
-                                        if (hasChannelTree && !showChannelActionsInToolbar) {
-                                            ConnectedMenuItem(R.string.tree_options) { menu = ConnectedMenu.CHANNEL_ACTIONS }
+                                        if (hasRoomTree && !showRoomActionsInToolbar) {
+                                            ConnectedMenuItem(R.string.tree_options) { menu = ConnectedMenu.ROOM_ACTIONS }
                                         }
                                         HorizontalDivider()
                                         ConnectedMenuItem(R.string.bookmarks) { menu = ConnectedMenu.BOOKMARKS }
@@ -355,7 +355,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                                         ConnectedMenuItem(R.string.change_nickname, enabled = ready) {
                                             openPanel(ServerPanel.NICKNAME)
                                         }
-                                        ConnectedMenuItem(R.string.my_status, enabled = state?.currentChannel != null) {
+                                        ConnectedMenuItem(R.string.my_status, enabled = state?.currentRoom != null) {
                                             openPanel(ServerPanel.PROFILE)
                                         }
                                         ConnectedMenuItem(R.string.contacts) {
@@ -374,10 +374,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                                             showClientDiagnostics = true
                                         }
                                     }
-                                    ConnectedMenu.CHANNEL_ACTIONS -> {
+                                    ConnectedMenu.ROOM_ACTIONS -> {
                                         ConnectedMenuBack { menu = ConnectedMenu.MAIN }
-                                        ChannelTreeAction.entries.forEach { action ->
-                                            ConnectedMenuItem(action.label, enabled = action != ChannelTreeAction.CREATE || ready) {
+                                        RoomTreeAction.entries.forEach { action ->
+                                            ConnectedMenuItem(action.label, enabled = action != RoomTreeAction.CREATE || ready) {
                                                 openPanel(action.panel())
                                             }
                                         }
@@ -490,7 +490,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (confirmation.duplicateServer) {
                             val number = stringResource(R.string.connection_tab, confirmation.connectionNumber)
-                            Text(listOfNotNull(number, confirmation.nickname, confirmation.channel).joinToString(" · "))
+                            Text(listOfNotNull(number, confirmation.nickname, confirmation.room).joinToString(" · "))
                         }
                         val others = confirmation.otherConnectedCount
                         if (others > 0) {
@@ -557,10 +557,10 @@ private fun CompactConnectionMenu(
                     val state = model.snapshot
                     val selected = tab.id == current.id
                     val displayLabel = connectionSwitcherLabel(tabs, index)
-                    val currentChannel = state?.currentChannel
+                    val currentRoom = state?.currentRoom
                     val status = when {
                         state?.reconnecting == true -> stringResource(R.string.reconnecting)
-                        currentChannel != null -> state.rooms.firstOrNull { it.id == currentChannel }
+                        currentRoom != null -> state.rooms.firstOrNull { it.id == currentRoom }
                             ?.name?.takeIf { it.isNotBlank() }
                         model.active -> stringResource(R.string.connecting)
                         model.connectionFailure != null -> stringResource(R.string.diagnostics_connection_failed)
@@ -774,8 +774,8 @@ private fun ConnectionLoginFields(
     }
     if (advanced || missingIdentity) {
         Field(stringResource(R.string.server_password), login.password, secret = true) { update(login.copy(password = it)) }
-        Field(stringResource(R.string.default_channel), login.channel) { update(login.copy(channel = it)) }
-        Field(stringResource(R.string.channel_password), login.channelPassword, secret = true) { update(login.copy(channelPassword = it)) }
+        Field(stringResource(R.string.default_room), login.room) { update(login.copy(room = it)) }
+        Field(stringResource(R.string.room_password), login.roomPassword, secret = true) { update(login.copy(roomPassword = it)) }
         IdentityPicker(model, login.identityUid, selectIdentity)
     }
     Button(onClick = connect, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -960,7 +960,7 @@ private fun Connected(
 ) {
     val wide = split != null
     val state = model.snapshot
-    if (state == null || (state.currentChannel == null && state.rooms.isEmpty())) {
+    if (state == null || (state.currentRoom == null && state.rooms.isEmpty())) {
         BackHandler(onBack = disconnect)
         Row(Modifier.fillMaxSize()) {
             if (split != null) {
@@ -977,7 +977,7 @@ private fun Connected(
         }
         return
     }
-    var tab by rememberSaveable("channels_and_chat") { mutableIntStateOf(0) }
+    var tab by rememberSaveable("rooms_and_chat") { mutableIntStateOf(0) }
     val chatAlongside = split != null && split.detailWidth >= 740.dp
     var locateRequest by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration) { mutableStateOf<String?>(null) }
@@ -986,7 +986,7 @@ private fun Connected(
         mutableStateOf<Pair<Room, String>?>(null)
     }
     var quickJoin by remember(state.audioGeneration) { mutableStateOf<ULong?>(null) }
-    var channelEdit by remember(state.audioGeneration, state.reconnecting) { mutableStateOf<ChannelEditorTarget?>(null) }
+    var roomEdit by remember(state.audioGeneration, state.reconnecting) { mutableStateOf<RoomEditorTarget?>(null) }
     var memberKey by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration, state.reconnecting) {
         mutableStateOf<String?>(null)
     }
@@ -1022,7 +1022,7 @@ private fun Connected(
     var nicknameDraft by remember(model, state.audioGeneration, state.reconnecting) {
         mutableStateOf<String?>(null)
     }
-    fun showCurrentChannel() {
+    fun showCurrentRoom() {
         tab = 0
         selected = null
         memberKey = null
@@ -1030,9 +1030,9 @@ private fun Connected(
         locateRequest++
     }
     val treeAction = when (panel) {
-        ServerPanel.TREE_EXPAND -> ChannelTreeAction.EXPAND_ALL
-        ServerPanel.TREE_COLLAPSE -> ChannelTreeAction.COLLAPSE_ALL
-        ServerPanel.TREE_CREATE -> ChannelTreeAction.CREATE
+        ServerPanel.TREE_EXPAND -> RoomTreeAction.EXPAND_ALL
+        ServerPanel.TREE_COLLAPSE -> RoomTreeAction.COLLAPSE_ALL
+        ServerPanel.TREE_CREATE -> RoomTreeAction.CREATE
         else -> null
     }
     LaunchedEffect(panel) {
@@ -1050,7 +1050,7 @@ private fun Connected(
                 privateChatOrigin = null
                 files = null
                 quickJoin = null
-                channelEdit = null
+                roomEdit = null
                 offlineRecipient = null
                 showTemporaryPasswords = false
                 showTalkRequest = false
@@ -1064,7 +1064,7 @@ private fun Connected(
                 nicknameDraft = null
                 tab = 2
             }
-            ServerPanel.SHOW_CURRENT_CHANNEL -> showCurrentChannel()
+            ServerPanel.SHOW_CURRENT_ROOM -> showCurrentRoom()
             ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
             ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true
             ServerPanel.SERVER_INVITE -> serverInviteUrl(model.login.address)?.let { shareInvite(context, it) }
@@ -1084,14 +1084,14 @@ private fun Connected(
         }
     }
     var newNickname by rememberSaveable { mutableStateOf("") }
-    fun showChannel(room: Room) {
+    fun showRoom(room: Room) {
         memberKey = null
         selected = room.id.toString()
         privateChatOrigin = null
         if (!(tab == 1 && chatAlongside)) tab = 0
     }
     fun liveSnapshot(): Snapshot? = model.snapshot?.takeIf {
-        !it.reconnecting && it.currentChannel != null && it.audioGeneration == state.audioGeneration
+        !it.reconnecting && it.currentRoom != null && it.audioGeneration == state.audioGeneration
     }
     fun liveMember(recipient: RoomMember): RoomMember? = liveSnapshot()?.rooms
         ?.asSequence()?.flatMap { it.memberDetails.asSequence() }
@@ -1109,22 +1109,22 @@ private fun Connected(
         tab = 1
     }
     val tree: @Composable () -> Unit = {
-        ChannelBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide && multipleConnections },
+        RoomBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide && multipleConnections },
             treeAction = treeAction, onTreeActionHandled = onPanelOpened,
-            openChannel = ::showChannel,
-            joinChannel = { room ->
+            openRoom = ::showRoom,
+            joinRoom = { room ->
                 val live = liveSnapshot()
                 val target = live?.rooms?.firstOrNull { it.id == room.id }
-                if (live != null && target != null && target.id != live.currentChannel) {
+                if (live != null && target != null && target.id != live.currentRoom) {
                     quickJoin = target.id.takeUnless { target.passwordRequired }
-                    showChannel(target)
+                    showRoom(target)
                 }
             },
-            copyChannelInvite = { room ->
-                if (liveSnapshot()?.currentChannel == room.id) {
+            copyRoomInvite = { room ->
+                if (liveSnapshot()?.currentRoom == room.id) {
                     serverInviteUrl(model.login.address, room.id)?.let { invite ->
                         context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.tree_copy_channel_invite), invite))
+                            ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.tree_copy_room_invite), invite))
                     }
                 }
             },
@@ -1138,32 +1138,32 @@ private fun Connected(
                 privateChatOrigin = null
                 if (!(tab == 1 && chatAlongside)) tab = 0
             },
-            createChannel = { channelEdit = ChannelEditorTarget(null, ChannelEditorAction.CREATE) },
+            createRoom = { roomEdit = RoomEditorTarget(null, RoomEditorAction.CREATE) },
         )
     }
     val detail: @Composable () -> Unit = {
         val currentMember = member
-        val displayedRoom = room ?: if (wide) state.rooms.firstOrNull { it.id == state.currentChannel } else null
+        val displayedRoom = room ?: if (wide) state.rooms.firstOrNull { it.id == state.currentRoom } else null
         if (currentMember != null) key(memberKey) {
             MemberPlayback(model, currentMember, inline = wide, onChat = ::openMemberChat, onWriteOffline = { recipient ->
                 memberKey = null
                 offlineRecipient = recipient
             }) { memberKey = null }
         } else if (displayedRoom != null) {
-            ChannelDialog(
+            RoomDialog(
                 model = model,
                 snapshot = state,
                 inline = wide,
                 room = displayedRoom,
                 online = !state.reconnecting,
-                joined = displayedRoom.id == state.currentChannel,
+                joined = displayedRoom.id == state.currentRoom,
                 close = { selected = null },
                 details = { member -> memberKey = memberKeyOf(member); if (!wide) selected = null },
                 join = { model.join(displayedRoom.id, it) },
                 quickJoin = quickJoin == displayedRoom.id,
                 consumeQuickJoin = { quickJoin = null },
-                onJoined = { joinedChannel ->
-                    if (!wide && selected == joinedChannel.toString()) {
+                onJoined = { joinedRoom ->
+                    if (!wide && selected == joinedRoom.toString()) {
                         selected = null
                         memberKey = null
                         privateChatOrigin = null
@@ -1172,7 +1172,7 @@ private fun Connected(
                     }
                 },
                 edit = { action ->
-                    channelEdit = ChannelEditorTarget(displayedRoom, action)
+                    roomEdit = RoomEditorTarget(displayedRoom, action)
                     if (!wide) selected = null
                 },
                 subscription = { model.setSubscription(displayedRoom, it) },
@@ -1198,7 +1198,7 @@ private fun Connected(
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
-                    listOf(if (wide) R.string.connection_detail else R.string.channels, R.string.chat, R.string.talk_tab).forEachIndexed { index, label ->
+                    listOf(if (wide) R.string.connection_detail else R.string.rooms, R.string.chat, R.string.talk_tab).forEachIndexed { index, label ->
                         Tab(selected = index == tab, onClick = { if (tab != index) privateChatOrigin = null; tab = index }, text = {
                             val unread = if (index == 1) model.chatUnreadCount else 0
                             Text(if (unread == 0) stringResource(label) else stringResource(R.string.chat_unread_label, stringResource(label), unread))
@@ -1228,31 +1228,31 @@ private fun Connected(
         ConnectedVoiceBar(
             model = model,
             snapshot = state,
-            locateChannel = ::showCurrentChannel,
+            locateRoom = ::showCurrentRoom,
             showThreshold = { showThreshold = true },
             showRecordings = { showRecordings = true },
             showDiagnostics = { showAudioDiagnostics = true },
         )
     }
-    channelEdit?.let { target -> ChannelEditor(model, state, target) { channelEdit = null } }
+    roomEdit?.let { target -> RoomEditor(model, state, target) { roomEdit = null } }
     files?.let { (room, password) ->
         val server = state.serverKey
         if (server != null && state.identityUid.isNotEmpty()) {
-            ChannelFiles(stringResource(R.string.channel_files_title, room.name), server, state.identityUid, room.id,
-                createJob = { model.channelFiles(room.id, password) },
+            RoomFiles(stringResource(R.string.room_files_title, room.name), server, state.identityUid, room.id,
+                createJob = { model.roomFiles(room.id, password) },
                 isCurrent = {
                     model.snapshot?.let {
-                        !it.reconnecting && it.currentChannel != null && it.serverKey == server &&
+                        !it.reconnecting && it.currentRoom != null && it.serverKey == server &&
                             it.identityUid == state.identityUid && it.audioGeneration == state.audioGeneration
                     } == true
                 },
-                readQuota = { model.readChannelFileQuota(server, state.identityUid, state.audioGeneration) },
+                readQuota = { model.readRoomFileQuota(server, state.identityUid, state.audioGeneration) },
             ) { files = null }
         }
     }
     if (showTemporaryPasswords && !state.reconnecting) {
         key(state.audioGeneration) {
-            TemporaryPasswords(model, state.currentChannel) { showTemporaryPasswords = false }
+            TemporaryPasswords(model, state.currentRoom) { showTemporaryPasswords = false }
         }
     }
     if (showTalkRequest) {
@@ -1369,7 +1369,7 @@ private fun Connected(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ChannelDialog(
+private fun RoomDialog(
     model: ConnectionModel,
     snapshot: Snapshot,
     inline: Boolean,
@@ -1381,7 +1381,7 @@ private fun ChannelDialog(
     quickJoin: Boolean,
     consumeQuickJoin: () -> Unit,
     onJoined: (ULong) -> Unit,
-    edit: (ChannelEditorAction) -> Unit,
+    edit: (RoomEditorAction) -> Unit,
     details: (uniffi.opents_core.RoomMember) -> Unit,
     subscription: (Boolean) -> Unit,
     files: (String) -> Unit,
@@ -1405,7 +1405,7 @@ private fun ChannelDialog(
             } catch (failure: kotlinx.coroutines.CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                joinError = OperationIssue(R.string.channel_join_failed, details = failure.javaClass.simpleName)
+                joinError = OperationIssue(R.string.room_join_failed, details = failure.javaClass.simpleName)
             } finally {
                 joining = false
             }
@@ -1419,7 +1419,7 @@ private fun ChannelDialog(
         }
     }
 
-    ServerDetails(inline, stringResource(R.string.channel_details_pane, room.name), close) {
+    ServerDetails(inline, stringResource(R.string.room_details_pane, room.name), close) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1432,7 +1432,7 @@ private fun ChannelDialog(
                 )
                 if (joined) {
                     Text(
-                        stringResource(R.string.channel_joined),
+                        stringResource(R.string.room_joined),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelMedium,
                     )
@@ -1440,10 +1440,10 @@ private fun ChannelDialog(
             }
             Box {
                 IconButton(onClick = { showMenu = true }, enabled = online && !joining) {
-                    Icon(painterResource(R.drawable.ic_home_more), stringResource(R.string.channel_manage))
+                    Icon(painterResource(R.drawable.ic_home_more), stringResource(R.string.room_manage))
                 }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    channelManagementActions.forEach { (label, action) ->
+                    roomManagementActions.forEach { (label, action) ->
                         DropdownMenuItem(
                             text = { Text(stringResource(label)) },
                             enabled = online && !joining,
@@ -1476,14 +1476,14 @@ private fun ChannelDialog(
                 Text(listOf(lifetime, codec).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall)
                 room.topic?.takeIf { it.isNotBlank() }?.let {
-                    Text(stringResource(R.string.channel_topic_value, it), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.room_topic_value, it), style = MaterialTheme.typography.bodySmall)
                 }
                 room.description?.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (room.passwordRequired) {
                     Spacer(Modifier.height(12.dp))
-                    Field(stringResource(R.string.channel_password), password, secret = true) { password = it }
+                    Field(stringResource(R.string.room_password), password, secret = true) { password = it }
                 }
                 joinError?.let {
                     Text(
@@ -1501,7 +1501,7 @@ private fun ChannelDialog(
                         Button(enabled = online && !joining, onClick = ::beginJoin) { Text(stringResource(R.string.join)) }
                     }
                     OutlinedButton(enabled = online && !joining, onClick = { files(password) }) {
-                        Text(stringResource(R.string.channel_files))
+                        Text(stringResource(R.string.room_files))
                     }
                     OutlinedButton(enabled = online && !joining, onClick = { subscription(false) }) {
                         Text(stringResource(if (room.subscribed) R.string.unsubscribe else R.string.subscribe))
@@ -1516,7 +1516,7 @@ private fun ChannelDialog(
             }
             if (room.memberDetails.isNotEmpty()) item {
                 HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 12.dp))
-                Text(stringResource(R.string.channel_members), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.room_members), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             }
             items(room.memberDetails, key = { it.clientId.toString() }) { member ->
                 val away = member.awayMessage?.takeIf { it.isNotBlank() }

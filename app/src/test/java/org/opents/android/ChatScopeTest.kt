@@ -13,8 +13,8 @@ class ChatScopeTest {
     }
 
     @Test
-    fun channelDraftsAreIndependent() {
-        assertNotEquals(ChatScope.Channel(1uL).draftKey(), ChatScope.Channel(2uL).draftKey())
-        assertNotEquals(ChatScope.Channel(1uL).draftKey(), ChatScope.Server.draftKey())
+    fun roomDraftsAreIndependent() {
+        assertNotEquals(ChatScope.Room(1uL).draftKey(), ChatScope.Room(2uL).draftKey())
+        assertNotEquals(ChatScope.Room(1uL).draftKey(), ChatScope.Server.draftKey())
     }
 }

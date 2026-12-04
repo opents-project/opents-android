@@ -54,7 +54,7 @@ internal fun SettingsScreen(model: ConnectionModel, close: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     SettingsSection(R.string.notifications) { NotificationSettings() }
                     HorizontalDivider()
-                    SettingsSection(R.string.channel_sounds) { ChannelSoundSettings() }
+                    SettingsSection(R.string.room_sounds) { RoomSoundSettings() }
                     HorizontalDivider()
                     SettingsSection(R.string.away_settings) { AwaySettings(model) }
                     HorizontalDivider()

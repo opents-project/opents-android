@@ -38,7 +38,7 @@ internal data class ChatHistoryAccount(val server: String, val identity: String)
 
 internal fun Snapshot.connectedChatAccount(): ChatHistoryAccount? {
     val server = serverKey?.takeIf { it.isNotBlank() } ?: return null
-    if (reconnecting || currentChannel == null || identityUid.isBlank()) return null
+    if (reconnecting || currentRoom == null || identityUid.isBlank()) return null
     return ChatHistoryAccount(server, identityUid)
 }
 

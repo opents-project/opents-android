@@ -13,8 +13,8 @@ class MemberGroupAccessCacheTest {
     fun publishesBothPermissionsTogetherAndRetainsKnownStateWhileRefreshing() = runBlocking {
         var now = 0L
         val cache = MemberGroupAccessCache<String>(this) { now }
-        val known = MemberGroupAccess(server = true, channel = true)
-        val changed = MemberGroupAccess(server = false, channel = true)
+        val known = MemberGroupAccess(server = true, room = true)
+        val changed = MemberGroupAccess(server = false, room = true)
         assertEquals(known, cache.refresh("same") { known })
         assertEquals(known, cache.refresh("same") { error("fresh cache should be reused") })
         now = 30_000
@@ -34,7 +34,7 @@ class MemberGroupAccessCacheTest {
         val reply = CompletableDeferred<MemberGroupAccess>()
         val pending = async(start = CoroutineStart.UNDISPATCHED) { cache.refresh("old generation") { reply.await() } }
         cache.retain { it == "new generation" }
-        reply.complete(MemberGroupAccess(server = true, channel = true))
+        reply.complete(MemberGroupAccess(server = true, room = true))
         assertNull(pending.await())
         assertNull(cache.access("old generation"))
         assertNull(cache.access("new generation"))

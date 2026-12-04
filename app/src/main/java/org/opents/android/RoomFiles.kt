@@ -36,9 +36,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import uniffi.opents_core.ChannelFileJob
-import uniffi.opents_core.ChannelFileResult
-import uniffi.opents_core.RemoteChannelFile
+import uniffi.opents_core.RoomFileJob
+import uniffi.opents_core.RoomFileResult
+import uniffi.opents_core.RemoteRoomFile
 import uniffi.opents_core.ServerFileQuota
 import uniffi.opents_core.ServerPropertiesResponse
 import java.io.File
@@ -56,12 +56,12 @@ private val savedDownloadSaver = listSaver<SavedDownload?, String>(
 )
 
 @Composable
-fun ChannelFiles(
+fun RoomFiles(
     title: String,
     server: String,
     identity: String,
-    channel: ULong,
-    createJob: () -> ChannelFileJob?,
+    room: ULong,
+    createJob: () -> RoomFileJob?,
     isCurrent: () -> Boolean,
     readQuota: suspend () -> ServerPropertiesResponse?,
     onClose: () -> Unit,
@@ -69,30 +69,30 @@ fun ChannelFiles(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val resolver = context.contentResolver
-    val shareCache = remember(context.cacheDir) { ChannelFileShareCache(context.cacheDir) }
-    val shareLabel = stringResource(R.string.channel_file_share)
-    val unavailable = stringResource(R.string.channel_file_connection_unavailable)
-    val downloads = remember(server, identity, channel) {
-        ChannelDownloadStore(File(context.noBackupFilesDir, "channel-downloads-v1"), server, identity, channel)
+    val shareCache = remember(context.cacheDir) { RoomFileShareCache(context.cacheDir) }
+    val shareLabel = stringResource(R.string.room_file_share)
+    val unavailable = stringResource(R.string.room_file_connection_unavailable)
+    val downloads = remember(server, identity, room) {
+        RoomDownloadStore(File(context.noBackupFilesDir, "channel-downloads-v1"), server, identity, room)
     }
     var downloadStates by remember { mutableStateOf(emptyMap<String, DownloadState>()) }
     val changedMessage = stringResource(R.string.download_remote_changed)
-    val fileSaved = stringResource(R.string.channel_file_saved)
+    val fileSaved = stringResource(R.string.room_file_saved)
     var directory by remember { mutableStateOf("/") }
-    var entries by remember { mutableStateOf(emptyList<RemoteChannelFile>()) }
+    var entries by remember { mutableStateOf(emptyList<RemoteRoomFile>()) }
     var showQuota by remember { mutableStateOf(false) }
     var quotaRefresh by remember { mutableIntStateOf(0) }
     var quota by remember { mutableStateOf<ServerFileQuota?>(null) }
     var quotaError by remember { mutableStateOf<String?>(null) }
-    val missingQuota = stringResource(R.string.channel_file_quota_missing)
+    val missingQuota = stringResource(R.string.room_file_quota_missing)
     var work by remember { mutableStateOf<Job?>(null) }
     var sharing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Double?>(null) }
     var status by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf<RemoteChannelFile?>(null) }
+    var picked by remember { mutableStateOf<RemoteRoomFile?>(null) }
     var prompt by remember { mutableStateOf<FileOperation?>(null) }
     var fileName by remember { mutableStateOf("") }
-    var remote by remember { mutableStateOf<ChannelFileJob?>(null) }
+    var remote by remember { mutableStateOf<RoomFileJob?>(null) }
     var pendingDownload by rememberSaveable(stateSaver = savedDownloadSaver) { mutableStateOf(null) }
     val busy = work?.isCompleted == false || pendingDownload != null
 
@@ -110,7 +110,7 @@ fun ChannelFiles(
         }
     }
 
-    fun launchOperation(request: ChannelFileJob? = null, task: suspend () -> Unit) {
+    fun launchOperation(request: RoomFileJob? = null, task: suspend () -> Unit) {
         status = ""
         remote = request
         work = scope.launch {
@@ -129,7 +129,7 @@ fun ChannelFiles(
         }
     }
 
-    fun run(task: suspend (ChannelFileJob) -> Unit) {
+    fun run(task: suspend (RoomFileJob) -> Unit) {
         if (work?.isCompleted == false) return
         val request = if (isCurrent()) createJob() else null
         if (request == null) {
@@ -139,10 +139,10 @@ fun ChannelFiles(
         launchOperation(request) { task(request) }
     }
 
-    suspend fun list(remote: ChannelFileJob, path: String) {
+    suspend fun list(remote: RoomFileJob, path: String) {
         val result = remote.listFiles(path).requireSuccess()
         directory = path
-        entries = result.entries.sortedWith(compareByDescending<RemoteChannelFile> { it.directory }.thenBy { it.name.lowercase() })
+        entries = result.entries.sortedWith(compareByDescending<RemoteRoomFile> { it.directory }.thenBy { it.name.lowercase() })
         updateDownloadStates()
     }
 
@@ -187,7 +187,7 @@ fun ChannelFiles(
         }
     }
 
-    suspend fun prepareDownload(request: ChannelFileJob, entry: RemoteChannelFile): SavedDownload {
+    suspend fun prepareDownload(request: RoomFileJob, entry: RemoteRoomFile): SavedDownload {
         val selected = SavedDownload(pathFor(entry.name), entry.downloadVersion())
         validateRemoteDownload(request, selected, changedMessage)
         withContext(Dispatchers.IO) {
@@ -211,7 +211,7 @@ fun ChannelFiles(
         return selected
     }
 
-    fun saveDownload(entry: RemoteChannelFile) = run { request ->
+    fun saveDownload(entry: RemoteRoomFile) = run { request ->
         try {
             pendingDownload = prepareDownload(request, entry)
             try {
@@ -225,7 +225,7 @@ fun ChannelFiles(
         }
     }
 
-    fun shareDownload(entry: RemoteChannelFile) = run { request ->
+    fun shareDownload(entry: RemoteRoomFile) = run { request ->
         var staged: File? = null
         var handedOff = false
         sharing = true
@@ -326,7 +326,7 @@ fun ChannelFiles(
                 LazyColumn(Modifier.heightIn(max = 315.dp)) {
                     item {
                         TextButton(onClick = { showQuota = !showQuota }) {
-                            Text(stringResource(if (showQuota) R.string.channel_file_quota_hide else R.string.channel_file_quota_show))
+                            Text(stringResource(if (showQuota) R.string.room_file_quota_hide else R.string.room_file_quota_show))
                         }
                         if (showQuota) {
                             val value = quota
@@ -334,8 +334,8 @@ fun ChannelFiles(
                             when {
                                 error != null -> Text(error)
                                 value != null -> {
-                                    QuotaUsage(R.string.channel_file_quota_downloads, value.downloadedThisMonth, value.downloadLimitMib)
-                                    QuotaUsage(R.string.channel_file_quota_uploads, value.uploadedThisMonth, value.uploadLimitMib)
+                                    QuotaUsage(R.string.room_file_quota_downloads, value.downloadedThisMonth, value.downloadLimitMib)
+                                    QuotaUsage(R.string.room_file_quota_uploads, value.uploadedThisMonth, value.uploadLimitMib)
                                 }
                                 else -> LinearProgressIndicator()
                             }
@@ -436,10 +436,10 @@ private fun QuotaUsage(label: Int, used: ULong, limitMib: ULong?) {
     val context = LocalContext.current
     val usage = Formatter.formatFileSize(context, used.coerceAtMost(Long.MAX_VALUE.toULong()).toLong())
     val detail = if (limitMib == null) {
-        stringResource(R.string.channel_file_quota_unlimited, usage)
+        stringResource(R.string.room_file_quota_unlimited, usage)
     } else {
         val limit = NumberFormat.getIntegerInstance().format(limitMib.toString().toBigInteger())
-        stringResource(R.string.channel_file_quota_limited, usage, limit)
+        stringResource(R.string.room_file_quota_limited, usage, limit)
     }
     Text(stringResource(label, detail))
 }
@@ -453,21 +453,21 @@ private fun ContentResolver.filename(uri: Uri): String =
         if (it.moveToFirst()) it.getString(0) else null
     }?.takeIf { it.isNotBlank() } ?: error("The document has no filename.")
 
-private fun ChannelFileResult.requireSuccess(): ChannelFileResult {
+private fun RoomFileResult.requireSuccess(): RoomFileResult {
     error?.let { throw java.io.IOException(it) }
     return this
 }
 
 // Both TS3 command and transfer status failures reach Kotlin as the same error enum name.
 internal fun uploadQuotaMessage(error: String?): Int? = when (error) {
-    "FileTransferServerQuotaExceeded" -> R.string.channel_file_server_upload_quota
-    "FileTransferClientQuotaExceeded" -> R.string.channel_file_client_upload_quota
+    "FileTransferServerQuotaExceeded" -> R.string.room_file_server_upload_quota
+    "FileTransferClientQuotaExceeded" -> R.string.room_file_client_upload_quota
     else -> null
 }
 
-private fun RemoteChannelFile.downloadVersion() = DownloadVersion(size, modifiedAt)
+private fun RemoteRoomFile.downloadVersion() = DownloadVersion(size, modifiedAt)
 
-private suspend fun validateRemoteDownload(request: ChannelFileJob, saved: SavedDownload, message: String) {
+private suspend fun validateRemoteDownload(request: RoomFileJob, saved: SavedDownload, message: String) {
     val folder = saved.path.substringBeforeLast('/').ifEmpty { "/" }
     val name = saved.path.substringAfterLast('/')
     val latest = request.listFiles(folder).requireSuccess().entries.firstOrNull { !it.directory && it.name == name }

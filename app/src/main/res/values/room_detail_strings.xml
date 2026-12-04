@@ -1,0 +1,13 @@
+<resources>
+    <string name="room_joined">Joined</string>
+    <string name="room_manage">Manage room</string>
+    <string name="room_join_failed">Unable to join the room.</string>
+    <string name="room_members">Members</string>
+    <string name="poke_member_title">Poke %1$s</string>
+    <string name="room_files_title">Files in %1$s</string>
+    <string name="room_details_pane">Room details: %1$s</string>
+    <string name="member_details_pane">Member details: %1$s</string>
+    <string name="room_topic_value">Topic: %1$s</string>
+    <string name="open_room_details">Open room details</string>
+    <string name="open_member_details">Open member details</string>
+</resources>

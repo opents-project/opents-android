@@ -26,7 +26,7 @@ internal class TemporaryTalkReturn(val hold: Any, val target: AwayTarget) {
 }
 
 internal fun Snapshot.selfMember() =
-    rooms.firstOrNull { it.id == currentChannel }?.memberDetails?.firstOrNull { it.isSelf }
+    rooms.firstOrNull { it.id == currentRoom }?.memberDetails?.firstOrNull { it.isSelf }
 
 
 internal class AwayPreferences(private val preferences: SharedPreferences) {

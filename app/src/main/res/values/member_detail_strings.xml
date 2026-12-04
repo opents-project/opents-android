@@ -6,9 +6,9 @@
     <string name="member_client_version">Client version</string>
     <string name="member_platform">Platform</string>
     <string name="member_volume">Volume %1$d%%</string>
-    <string name="member_in_channel">Channel · %1$s</string>
+    <string name="member_in_room">Room · %1$s</string>
     <string name="member_server_groups">Server groups · %1$s</string>
-    <string name="member_channel_group">Channel group · %1$s</string>
+    <string name="member_room_group">Room group · %1$s</string>
     <string name="member_quality_details">Connection quality for %1$s</string>
     <string name="member_quality_this_client">This client</string>
     <string name="member_quality_owner">Connection owner</string>
@@ -23,7 +23,7 @@
     <string name="member_quality_field">%1$s · %2$s</string>
     <string name="member_quality_summary_loss">%1$s · Packet loss %2$s</string>
     <string name="member_assign_server_groups">Set server groups</string>
-    <string name="member_assign_channel_group">Set channel group</string>
+    <string name="member_assign_room_group">Set room group</string>
     <string name="member_group_confirming">Waiting for the server to confirm group membership…</string>
     <string name="member_group_pending">The server accepted the change. The membership update is still pending.</string>
     <string name="member_group_empty">No assignable groups.</string>

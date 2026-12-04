@@ -1,12 +1,12 @@
 <resources>
-    <string name="channel_tree">频道树</string>
-    <string name="tree_joined">当前频道</string>
+    <string name="room_tree">房间树</string>
+    <string name="tree_joined">当前房间</string>
     <string name="tree_expand_all">全部展开</string>
     <string name="tree_collapse_all">全部折叠</string>
     <string name="tree_expand">展开%1$s</string>
     <string name="tree_collapse">折叠%1$s</string>
-    <string name="tree_locate">定位到当前频道</string>
-    <string name="tree_options">频道树选项</string>
+    <string name="tree_locate">定位到当前房间</string>
+    <string name="tree_options">房间树选项</string>
     <string name="tree_away">离开</string>
     <string name="tree_mic_muted">麦克风已关闭</string>
     <string name="tree_talk_power_required">需要发言权</string>
@@ -21,7 +21,7 @@
     <plurals name="tree_member_count">
         <item quantity="other">%d 位成员</item>
     </plurals>
-    <string name="tree_locate_named">定位到当前频道：%1$s</string>
+    <string name="tree_locate_named">定位到当前房间：%1$s</string>
     <string name="tree_row_details">详情</string>
-    <string name="tree_join_channel">加入频道</string>
+    <string name="tree_join_room">加入房间</string>
 </resources>

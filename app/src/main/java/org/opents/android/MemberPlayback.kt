@@ -42,13 +42,13 @@ internal fun MemberPlayback(
     val connection = model.snapshot
     val generation = remember(model, member.clientId, member.databaseId, member.uid) { connection?.audioGeneration }
     val canAct = connection?.reconnecting == false && connection.audioGeneration == generation &&
-        connection.currentChannel != null
-    fun currentMember(requireCurrentChannel: Boolean = false): RoomMember? {
+        connection.currentRoom != null
+    fun currentMember(requireCurrentRoom: Boolean = false): RoomMember? {
         val snapshot = model.snapshot ?: return null
         if (!canAct || snapshot.reconnecting || snapshot.audioGeneration != generation ||
-            snapshot.currentChannel == null) return null
+            snapshot.currentRoom == null) return null
         return snapshot.rooms.asSequence()
-            .filter { !requireCurrentChannel || it.id == snapshot.currentChannel }
+            .filter { !requireCurrentRoom || it.id == snapshot.currentRoom }
             .flatMap { it.memberDetails.asSequence() }
             .firstOrNull { it.clientId == member.clientId && it.databaseId == member.databaseId && it.uid == member.uid }
     }
@@ -91,20 +91,20 @@ internal fun MemberPlayback(
     }
 
     val uid = member.uid
-    val sameChannel = uid != null && member.databaseId != 0uL && currentMember(requireCurrentChannel = true) != null
-    val targetChannel = connection?.currentChannel?.takeIf { sameChannel }
-    val actor = connection?.rooms?.firstOrNull { it.id == targetChannel }?.memberDetails?.firstOrNull { it.isSelf }
+    val sameRoom = uid != null && member.databaseId != 0uL && currentMember(requireCurrentRoom = true) != null
+    val targetRoom = connection?.currentRoom?.takeIf { sameRoom }
+    val actor = connection?.rooms?.firstOrNull { it.id == targetRoom }?.memberDetails?.firstOrNull { it.isSelf }
     val priorityPermissionKeys = arrayOf(
-        model, generation, targetChannel, connection?.identityUid, member.clientId, member.databaseId, uid,
-        actor?.clientId, actor?.serverGroups, actor?.channelGroup, actor?.inheritedChannelGroupFrom,
-        member.serverGroups, member.channelGroup, member.inheritedChannelGroupFrom,
+        model, generation, targetRoom, connection?.identityUid, member.clientId, member.databaseId, uid,
+        actor?.clientId, actor?.serverGroups, actor?.roomGroup, actor?.inheritedRoomGroupFrom,
+        member.serverGroups, member.roomGroup, member.inheritedRoomGroupFrom,
     )
     var canChangePriority by remember(*priorityPermissionKeys) { mutableStateOf(false) }
     LaunchedEffect(*priorityPermissionKeys) {
-        if (generation == null || targetChannel == null || actor == null) return@LaunchedEffect
+        if (generation == null || targetRoom == null || actor == null) return@LaunchedEffect
         while (true) {
             canChangePriority = false
-            canChangePriority = model.canChangePrioritySpeaker(member, targetChannel, generation)
+            canChangePriority = model.canChangePrioritySpeaker(member, targetRoom, generation)
             delay(30_000)
         }
     }
@@ -212,11 +212,11 @@ internal fun MemberPlayback(
                     Text(stringResource(R.string.member_connected), style = MaterialTheme.typography.bodySmall)
                 }
 
-                memberRoom?.let { Text(stringResource(R.string.member_in_channel, it.name)) }
+                memberRoom?.let { Text(stringResource(R.string.member_in_room, it.name)) }
                 if (member.serverGroups.isNotEmpty()) {
                     Text(stringResource(R.string.member_server_groups, member.serverGroups.joinToString { it.name }))
                 }
-                member.channelGroup?.let { Text(stringResource(R.string.member_channel_group, it.name)) }
+                member.roomGroup?.let { Text(stringResource(R.string.member_room_group, it.name)) }
                 if (!member.isSelf) {
                     MemberSection(R.string.member_playback)
                     MemberSlider(stringResource(R.string.member_volume, (100 * mix.gain).roundToInt()),
@@ -266,14 +266,14 @@ internal fun MemberPlayback(
                         Text(stringResource(R.string.member_assign_server_groups))
                     }
                 }
-                if (groupAccess?.channel == true) {
-                    TextButton(enabled = !openingGroupPicker, onClick = { openGroupPicker(GroupKind.CHANNEL) }) {
-                        Text(stringResource(R.string.member_assign_channel_group))
+                if (groupAccess?.room == true) {
+                    TextButton(enabled = !openingGroupPicker, onClick = { openGroupPicker(GroupKind.ROOM) }) {
+                        Text(stringResource(R.string.member_assign_room_group))
                     }
                 }
                 if (canChangePriority) {
                     TextButton(onClick = {
-                        currentMember(requireCurrentChannel = true)?.let {
+                        currentMember(requireCurrentRoom = true)?.let {
                             model.changeMemberTalkPower(it, priority = true, enabled = !it.prioritySpeaker)
                         }
                     }) {
@@ -281,8 +281,8 @@ internal fun MemberPlayback(
                     }
                 }
                 if (!member.isSelf) {
-                    TextButton(enabled = sameChannel, onClick = {
-                        currentMember(requireCurrentChannel = true)?.let {
+                    TextButton(enabled = sameRoom, onClick = {
+                        currentMember(requireCurrentRoom = true)?.let {
                             model.changeMemberTalkPower(it, priority = false, enabled = !it.talkPowerGranted)
                         }
                     }) {

@@ -28,7 +28,7 @@ internal fun rememberMemberQuality(
     roomId: ULong? = null,
 ): ConnectionQuality? {
     val state = model.snapshot
-    val ready = state != null && !state.reconnecting && state.currentChannel != null &&
+    val ready = state != null && !state.reconnecting && state.currentRoom != null &&
         state.audioGeneration == generation
     var sample by remember(model, generation, member.clientId, member.databaseId, member.uid, roomId, ready) {
         mutableStateOf<ConnectionQuality?>(null)

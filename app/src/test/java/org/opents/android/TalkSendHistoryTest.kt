@@ -11,7 +11,7 @@ class TalkSendHistoryTest {
     @Test
     fun noAudioFailureKeepsExactTargetsAndCountsSameServerOnlyOnce() {
         val alice = target("Fixture", "personal", TalkTargetKind.MEMBER, "Alice")
-        val dispatch = target("Fixture", "work", TalkTargetKind.CHANNEL, "Dispatch")
+        val dispatch = target("Fixture", "work", TalkTargetKind.ROOM, "Dispatch")
         val history = TalkSendHistory(TalkGroup("id", "Ops", listOf(alice, dispatch)), started = 123)
         history.markUnavailable(listOf(alice, dispatch))
         val entry = checkNotNull(history.finish())
@@ -19,7 +19,7 @@ class TalkSendHistoryTest {
         assertEquals(123L, entry.clip.time)
         assertEquals(listOf(
             TalkFailedTarget("Alice", TalkTargetKind.MEMBER, null),
-            TalkFailedTarget("Dispatch", TalkTargetKind.CHANNEL, null),
+            TalkFailedTarget("Dispatch", TalkTargetKind.ROOM, null),
         ), entry.clip.failedTargets)
         assertTrue(entry.samples.isEmpty())
     }

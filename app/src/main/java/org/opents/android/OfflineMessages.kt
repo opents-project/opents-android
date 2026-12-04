@@ -76,7 +76,7 @@ internal fun OfflineMessages(
     val generation = current?.audioGeneration
     fun connectionAvailable(): Boolean {
         val latest = model.snapshot ?: return false
-        return !latest.reconnecting && latest.currentChannel != null && latest.audioGeneration == generation &&
+        return !latest.reconnecting && latest.currentRoom != null && latest.audioGeneration == generation &&
             latest.serverKey == account.server && latest.identityUid == account.identity
     }
     val available = connectionAvailable()

@@ -47,7 +47,7 @@ internal data class MemberGroupTarget(
 ) {
     fun memberIn(snapshot: Snapshot?): RoomMember? =
         snapshot?.takeIf {
-            !it.reconnecting && it.currentChannel != null && it.audioGeneration == generation && it.identityUid == identity
+            !it.reconnecting && it.currentRoom != null && it.audioGeneration == generation && it.identityUid == identity
         }
             ?.rooms?.firstOrNull { it.id == roomId }?.memberDetails
             ?.firstOrNull { it.clientId == clientId && it.databaseId == databaseId && it.uid == uid }
@@ -67,16 +67,16 @@ internal sealed interface MemberGroupChange {
         ).error
     }
 
-    data class Channel(
+    data class Room(
         override val group: ListedGroup,
         val previous: ULong?,
         val inheritedFrom: ULong?,
     ) : MemberGroupChange {
-        override fun applied(member: RoomMember) = member.channelGroup?.id == group.id
+        override fun applied(member: RoomMember) = member.roomGroup?.id == group.id
         override fun unchanged(member: RoomMember) =
-            member.channelGroup?.id == previous && member.inheritedChannelGroupFrom == inheritedFrom
+            member.roomGroup?.id == previous && member.inheritedRoomGroupFrom == inheritedFrom
 
-        override suspend fun send(target: MemberGroupTarget) = target.session.setMemberChannelGroup(
+        override suspend fun send(target: MemberGroupTarget) = target.session.setMemberRoomGroup(
             group.id, target.clientId, target.databaseId, target.roomId, target.generation,
         ).error
     }
@@ -164,7 +164,7 @@ internal fun MemberGroupAssignmentDialog(
 
     if (member == null) return
     val available = catalog.orEmpty()
-    val assigned = if (kind == GroupKind.SERVER) member.serverGroups else listOfNotNull(member.channelGroup)
+    val assigned = if (kind == GroupKind.SERVER) member.serverGroups else listOfNotNull(member.roomGroup)
     val selectedIds = assigned.map { it.id }.toSet()
     val selectableIds = available.map { it.id }.toSet()
     val options = (available + assigned.filter { it.id !in selectableIds }).sortedBy { it.id }
@@ -176,15 +176,15 @@ internal fun MemberGroupAssignmentDialog(
             Text(stringResource(if (kind == GroupKind.SERVER) {
                 R.string.member_assign_server_groups
             } else {
-                R.string.member_assign_channel_group
+                R.string.member_assign_room_group
             }))
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(member.name, style = MaterialTheme.typography.titleSmall)
-                if (kind == GroupKind.CHANNEL) {
+                if (kind == GroupKind.ROOM) {
                     model.snapshot?.rooms?.firstOrNull { it.id == target.roomId }?.let {
-                        Text(stringResource(R.string.member_in_channel, it.name))
+                        Text(stringResource(R.string.member_in_room, it.name))
                     }
                 }
                 if (loading || saving) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -195,7 +195,7 @@ internal fun MemberGroupAssignmentDialog(
                 if (options.isEmpty() && catalog != null) Text(stringResource(R.string.member_group_empty))
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 340.dp).then(
-                        if (kind == GroupKind.CHANNEL) Modifier.selectableGroup() else Modifier,
+                        if (kind == GroupKind.ROOM) Modifier.selectableGroup() else Modifier,
                     ),
                 ) {
                     items(options, key = { it.id.toString() }) { group ->
@@ -206,11 +206,11 @@ internal fun MemberGroupAssignmentDialog(
                             if (kind == GroupKind.SERVER) {
                                 submit(MemberGroupChange.Server(group, chosen))
                             } else {
-                                submit(MemberGroupChange.Channel(group, member.channelGroup?.id, member.inheritedChannelGroupFrom))
+                                submit(MemberGroupChange.Room(group, member.roomGroup?.id, member.inheritedRoomGroupFrom))
                             }
                         }
                         GroupAssignmentRow(group, kind, chosen, editable,
-                            inherited = kind == GroupKind.CHANNEL && chosen && member.inheritedChannelGroupFrom != null,
+                            inherited = kind == GroupKind.ROOM && chosen && member.inheritedRoomGroupFrom != null,
                             onChoose = action)
                     }
                 }

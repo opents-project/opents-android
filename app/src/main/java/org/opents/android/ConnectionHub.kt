@@ -59,7 +59,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         draftMonitor = viewModelScope.launch {
             snapshotFlow {
                 draft.model.active && draft.model.snapshot?.let {
-                    it.currentChannel != null && !it.reconnecting && it.error == null
+                    it.currentRoom != null && !it.reconnecting && it.error == null
                 } == true
             }.first { it }
             if (draftTab !== draft) return@launch
@@ -157,9 +157,9 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
             VoiceConnectionStatus(
                 target = tab.voiceTarget(),
                 server = snapshot?.server.orEmpty(),
-                channel = snapshot?.let { state -> state.rooms.firstOrNull { it.id == state.currentChannel }?.name },
+                room = snapshot?.let { state -> state.rooms.firstOrNull { it.id == state.currentRoom }?.name },
                 reconnecting = snapshot?.reconnecting == true,
-                connected = snapshot?.currentChannel != null && !snapshot.reconnecting && snapshot.error == null,
+                connected = snapshot?.currentRoom != null && !snapshot.reconnecting && snapshot.error == null,
                 connectedAtMillis = tab.model.voiceConnectedAtMillis,
                 hasTalkChannels = tab.model.talkGroups.groups.isNotEmpty(),
                 audioGeneration = snapshot?.audioGeneration ?: 0u,
@@ -181,15 +181,15 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
             val request = pendingVoiceDisconnect ?: return null
             val tab = findVoiceNotificationTab(request.target) ?: return null
             val state = tab.model.snapshot ?: return null
-            val ready = !state.reconnecting && state.currentChannel != null && state.error == null
+            val ready = !state.reconnecting && state.currentRoom != null && state.error == null
             if (!request.matches(tab.voiceTarget(), state.audioGeneration, ready)) return null
             val other = tabs.filter { it !== tab && it.model.active }.mapNotNull { it.model.snapshot }
             val duplicate = hasVoiceServerCollision(state.serverKey, state.server, other.map { it.serverKey to it.server })
             return VoiceDisconnectConfirmation(
                 request, state.server.ifBlank { tab.model.connectingAddress }, duplicate, tabs.indexOf(tab) + 1,
                 state.selfMember()?.name?.takeIf(String::isNotBlank),
-                state.rooms.firstOrNull { it.id == state.currentChannel }?.name?.takeIf(String::isNotBlank),
-                other.count { !it.reconnecting && it.currentChannel != null && it.error == null },
+                state.rooms.firstOrNull { it.id == state.currentRoom }?.name?.takeIf(String::isNotBlank),
+                other.count { !it.reconnecting && it.currentRoom != null && it.error == null },
             )
         }
 
