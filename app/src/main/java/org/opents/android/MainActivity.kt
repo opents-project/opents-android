@@ -183,6 +183,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
+    var talkFullScreen by remember(selected.id, model.active) { mutableStateOf(false) }
     model.hostMessagePrompt?.takeUnless { it in model.hostMessagePreferences }?.let { prompt ->
         var ignore by remember(prompt.id) { mutableStateOf(false) }
         AlertDialog(
@@ -287,7 +288,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
-            Column {
+            if (!talkFullScreen) Column {
                 if (model.active) TopAppBar(
                     title = {
                         if (wide) {
@@ -418,7 +419,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
                     Connected(model, split, connectionRows, hub.tabs.size > 1, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
-                        chatEvent ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model }) { showContacts = true }
+                        chatEvent ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model },
+                        talkFullScreen, { talkFullScreen = it }) { showContacts = true }
                 } else Connections(
                     model, { showContacts = true }, { showUpdates = true }, hub::openConnectionDraft, connectionRows, split,
                     multipleConnections = hub.tabs.size > 1,
@@ -956,11 +958,13 @@ private fun Connected(
     model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
     multipleConnections: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
-    models: List<ConnectionModel>, contacts: () -> Unit,
+    models: List<ConnectionModel>, talkFullScreen: Boolean, setTalkFullScreen: (Boolean) -> Unit,
+    contacts: () -> Unit,
 ) {
     val wide = split != null
     val state = model.snapshot
     if (state == null || (state.currentRoom == null && state.rooms.isEmpty())) {
+        LaunchedEffect(talkFullScreen) { if (talkFullScreen) setTalkFullScreen(false) }
         BackHandler(onBack = disconnect)
         Row(Modifier.fillMaxSize()) {
             if (split != null) {
@@ -978,6 +982,11 @@ private fun Connected(
         return
     }
     var tab by rememberSaveable("rooms_and_chat") { mutableIntStateOf(0) }
+    val fullScreenTalk = talkFullScreen && tab == 2
+    BackHandler(enabled = fullScreenTalk) { setTalkFullScreen(false) }
+    LaunchedEffect(tab, talkFullScreen) {
+        if (talkFullScreen && tab != 2) setTalkFullScreen(false)
+    }
     val chatAlongside = split != null && split.detailWidth >= 740.dp
     var locateRequest by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable(state.serverKey, state.identityUid, state.audioGeneration) { mutableStateOf<String?>(null) }
@@ -1036,6 +1045,7 @@ private fun Connected(
         else -> null
     }
     LaunchedEffect(panel) {
+        if (panel != null && panel != ServerPanel.TALK && talkFullScreen) setTalkFullScreen(false)
         if (treeAction != null) {
             if (!wide) tab = 0
             return@LaunchedEffect
@@ -1190,14 +1200,14 @@ private fun Connected(
             Text(stringResource(R.string.reconnecting), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         Row(Modifier.weight(1f).fillMaxWidth()) {
-            if (split != null) {
+            if (!fullScreenTalk && split != null) {
                 Column(Modifier.width(split.sidebarWidth).fillMaxHeight()) {
                     tree()
                 }
                 ConnectionSplitHandle(split)
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
+                if (!fullScreenTalk) PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
                     listOf(if (wide) R.string.connection_detail else R.string.rooms, R.string.chat, R.string.talk_tab).forEachIndexed { index, label ->
                         Tab(selected = index == tab, onClick = { if (tab != index) privateChatOrigin = null; tab = index }, text = {
                             val unread = if (index == 1) model.chatUnreadCount else 0
@@ -1219,7 +1229,9 @@ private fun Connected(
                                     onNotificationOpened) { chatSelection = it }
                             }
                         }
-                        2 -> TalkGroupPanel(model, models)
+                        2 -> TalkGroupPanel(model, models, fullScreenTalk) {
+                            setTalkFullScreen(!fullScreenTalk)
+                        }
                     }
                 }
             }
@@ -1228,6 +1240,7 @@ private fun Connected(
         ConnectedVoiceBar(
             model = model,
             snapshot = state,
+            shown = !fullScreenTalk,
             locateRoom = ::showCurrentRoom,
             showThreshold = { showThreshold = true },
             showRecordings = { showRecordings = true },

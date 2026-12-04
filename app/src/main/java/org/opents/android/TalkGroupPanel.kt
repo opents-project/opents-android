@@ -11,8 +11,9 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -28,12 +29,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
@@ -51,7 +54,9 @@ private val talkEditorGroupSaver = Saver<TalkGroup?, String>(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel>) {
+internal fun TalkGroupPanel(
+    owner: ConnectionModel, models: List<ConnectionModel>, fullScreen: Boolean, toggleFullScreen: () -> Unit,
+) {
     val groups = owner.talkGroups
     val history = groups.history
     var editor by rememberSaveable(stateSaver = talkEditorGroupSaver) { mutableStateOf<TalkGroup?>(null) }
@@ -107,8 +112,12 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.talk_history), Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.talk_history), style = MaterialTheme.typography.titleMedium)
+                if (fullScreen) owner.snapshot?.server?.takeIf(String::isNotBlank)?.let { server ->
+                    Text(server, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (groups.groups.isNotEmpty()) {
                 Box {
                     TextButton(onClick = {
@@ -145,6 +154,12 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
                 IconButton(onClick = { clear = true }, enabled = !groups.held) {
                     Icon(painterResource(R.drawable.ic_talk_delete), stringResource(R.string.talk_clear))
                 }
+            }
+            IconButton(onClick = toggleFullScreen) {
+                Icon(
+                    painterResource(if (fullScreen) R.drawable.ic_talk_fullscreen_exit else R.drawable.ic_talk_fullscreen),
+                    stringResource(if (fullScreen) R.string.talk_exit_fullscreen else R.string.talk_enter_fullscreen),
+                )
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp),
@@ -186,10 +201,14 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    FlowRow(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (group in groups.groups) key(group.id) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 104.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = if (fullScreen) 304.dp else 204.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(groups.groups, key = { it.id }) { group ->
                             TalkHoldButton(group, owner, models, blockedNotice)
                         }
                     }
@@ -291,7 +310,7 @@ private fun TalkHoldButton(
             sending || latched -> colors.onErrorContainer
             else -> colors.onSecondaryContainer
         },
-        modifier = Modifier.widthIn(min = 88.dp, max = 220.dp).heightIn(min = 48.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)
             .then(holdGesture).androidTalkSemantics(enabled, label, actionLabel) {
                 if (groups.stopLatched(group, oldOwner)) true
                 else {
@@ -305,11 +324,20 @@ private fun TalkHoldButton(
                 }
             },
     ) {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (sending && !latched) label else group.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (latched) Text(label, style = MaterialTheme.typography.labelSmall)
-            }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                group.name, style = MaterialTheme.typography.labelLarge,
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            )
+            Text(
+                if (sending || latched) label else "", Modifier.clearAndSetSemantics { },
+                style = MaterialTheme.typography.labelSmall, minLines = 2, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            )
         }
     }
 }

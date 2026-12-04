@@ -49,6 +49,7 @@ private fun LocalAudioButtons(model: ConnectionModel) {
 internal fun ConnectedVoiceBar(
     model: ConnectionModel,
     snapshot: Snapshot,
+    shown: Boolean,
     locateRoom: () -> Unit,
     showThreshold: () -> Unit,
     showRecordings: () -> Unit,
@@ -69,14 +70,20 @@ internal fun ConnectedVoiceBar(
     }
     var showAudioMenu by remember { mutableStateOf(false) }
 
+    DisposableEffect(model, shown) {
+        if (shown) model.setVoiceControlsVisible(true)
+        else model.suspendRoomControlsForFullScreenTalk()
+        onDispose { }
+    }
     DisposableEffect(model) {
-        model.setVoiceControlsVisible(true)
         onDispose { model.setVoiceControlsVisible(false) }
     }
 
     DisposableEffect(model, snapshot.currentRoom, snapshot.audioGeneration, unavailable) {
         onDispose { model.voiceControlsDismissed() }
     }
+
+    if (!shown) return
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         // A long press near the gesture handle can invoke the system assistant even with a hidden navigation bar.

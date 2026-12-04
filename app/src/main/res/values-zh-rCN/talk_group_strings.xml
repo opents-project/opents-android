@@ -51,4 +51,6 @@
     <string name="talk_tap_or_hold">轻点或按住发话</string>
     <string name="talk_start_continuous">开始对讲</string>
     <string name="talk_stop_continuous">停止对讲</string>
+    <string name="talk_enter_fullscreen">全屏对讲</string>
+    <string name="talk_exit_fullscreen">退出全屏对讲</string>
 </resources>

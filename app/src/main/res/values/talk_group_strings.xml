@@ -51,4 +51,6 @@
     <string name="talk_tap_or_hold">Tap or hold to talk</string>
     <string name="talk_start_continuous">Start talking</string>
     <string name="talk_stop_continuous">Stop talking</string>
+    <string name="talk_enter_fullscreen">Open talk full screen</string>
+    <string name="talk_exit_fullscreen">Exit talk full screen</string>
 </resources>
