@@ -55,4 +55,11 @@
     <string name="talk_stop_continuous">Stop talking</string>
     <string name="talk_enter_fullscreen">Open talk full screen</string>
     <string name="talk_exit_fullscreen">Exit talk full screen</string>
+    <string name="talk_storage_unlimited">Unlimited</string>
+    <string name="talk_storage_limit">Talk history storage limit</string>
+    <string name="talk_storage_used">Used space</string>
+    <string name="talk_storage_explanation">When the limit is reached, the oldest messages are removed first.</string>
+    <string name="talk_storage_reduce">Reduce the storage limit?</string>
+    <string name="talk_storage_reduce_message">Reducing the limit to %1$s will remove the oldest saved messages.</string>
+    <string name="talk_storage_reduce_action">Reduce limit</string>
 </resources>

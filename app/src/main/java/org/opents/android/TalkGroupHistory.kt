@@ -33,7 +33,19 @@ internal data class TalkClip(
     val hasAudio: Boolean = true,
     val failedTargets: List<TalkFailedTarget> = emptyList(),
     val microphoneFailed: Boolean = false,
+    val audioBytes: Long = 0L,
+    val storageBytes: Long = 0L,
 )
+
+// History is ordered newest first. Keep the newest contiguous portion that fits.
+internal fun List<TalkClip>.withinStorageLimit(limit: Long): List<TalkClip> {
+    if (limit == TalkGroupHistory.unlimited) return this
+    var remaining = limit - 1 // The index adds two brackets and one comma between entries.
+    return takeWhile { clip ->
+        remaining -= clip.storageBytes + 1
+        remaining >= 0
+    }
+}
 
 internal data class TalkFailedTarget(
     val name: String, val kind: TalkTargetKind, val server: String?, val missingMembers: List<String> = emptyList(),
@@ -128,6 +140,16 @@ internal class TalkGroupHistory(
     private val scope: CoroutineScope,
     private val device: AndroidAudioDevice,
 ) {
+    companion object {
+        const val defaultLimit = 1_000_000_000L
+        const val unlimited = -1L
+        val limits = listOf(250_000_000L, 500_000_000L, defaultLimit, 2_000_000_000L, 5_000_000_000L, unlimited)
+    }
+    private val preferences = context.getSharedPreferences("talk_group_history", Context.MODE_PRIVATE)
+    var storageLimit by mutableStateOf(preferences.getLong("limitBytes", defaultLimit).takeIf { it in limits } ?: defaultLimit)
+        private set
+    var usedBytes by mutableStateOf(0L)
+        private set
     private val folder = File(context.noBackupFilesDir, "talk_group_history")
     private val index = AtomicFile(File(folder, "index.json"))
     private val lock = Mutex()
@@ -149,11 +171,13 @@ internal class TalkGroupHistory(
     fun add(clip: TalkClip, samples: ShortArray, expectedRevision: Long = revision) {
         if (expectedRevision != revision || samples.isEmpty() && clip.hasAudio) return
         update { previous ->
-            val saved = clip.copy(waveform = amplitudes(samples), durationMillis = samples.size * 1000L / 16_000)
             val path = file(clip.id)
+            if (previous.any { it.id == clip.id }) return@update previous
             try {
                 if (clip.hasAudio) writeAtomic(AtomicFile(path), wav(samples))
-                (previous + saved).sortedByDescending { it.time }.take(100)
+                val saved = clip.copy(waveform = amplitudes(samples), durationMillis = samples.size * 1000L / 16_000)
+                    .withStorageBytes()
+                (previous + saved).sortedByDescending { it.time }
             } catch (failure: Exception) {
                 path.delete()
                 throw failure
@@ -167,24 +191,58 @@ internal class TalkGroupHistory(
         update { emptyList() }
     }
 
-    private fun update(edit: (List<TalkClip>) -> List<TalkClip>) {
+    fun setStorageLimit(limit: Long, confirmRemoval: ((Long) -> Unit)? = null) {
+        if (limit !in limits) return
+        update(limit, confirmRemoval) { it }
+    }
+
+    private fun update(newLimit: Long? = null, confirmRemoval: ((Long) -> Unit)? = null,
+                       edit: (List<TalkClip>) -> List<TalkClip>) {
         scope.launch {
             lock.withLock {
                 try {
-                    clips = withContext(Dispatchers.IO) {
+                    val updated = withContext(Dispatchers.IO) {
                         folder.mkdirs()
-                        if (!initialized) {
+                        val firstLoad = !initialized
+                        if (firstLoad) {
                             records = read()
                             initialized = true
                         }
-                        val next = edit(records)
-                        if (next != records) {
-                            writeAtomic(index, encode(next).toByteArray())
+                        val edited = edit(records)
+                        val next = edited.withinStorageLimit(newLimit ?: storageLimit)
+                        if (confirmRemoval != null && next.size < edited.size) return@withContext null
+                        val previous = records
+                        if (next != previous) {
+                            try {
+                                writeAtomic(index, encode(next).toByteArray())
+                            } catch (failure: java.io.IOException) {
+                                val savedIds = previous.mapTo(hashSetOf()) { it.id }
+                                edited.filter { it.hasAudio && it.id !in savedIds }.forEach { file(it.id).delete() }
+                                throw failure
+                            }
                             records = next
                         }
-                        val known = records.map { "${it.id}.wav" }.toSet()
-                        folder.listFiles()?.filter { it.extension == "wav" && it.name !in known }?.forEach { it.delete() }
-                        records
+                        if (firstLoad) {
+                            val known = records.mapTo(hashSetOf()) { "${it.id}.wav" }
+                            folder.listFiles()?.filter { it.extension == "wav" && it.name !in known }?.forEach { it.delete() }
+                        } else if (next.size < edited.size || edited.size < previous.size) {
+                            val kept = next.mapTo(hashSetOf()) { it.id }
+                            (previous.asSequence() + edited.asSequence()).distinctBy { it.id }
+                                .filter { it.hasAudio && it.id !in kept }.forEach { file(it.id).delete() }
+                        }
+                        val used = if (records.isEmpty()) 0L else records.sumOf { it.audioBytes } + index.baseFile.length()
+                        records to used
+                    }
+                    if (updated == null) {
+                        newLimit?.let { confirmRemoval?.invoke(it) }
+                        return@withLock
+                    }
+                    clips = updated.first
+                    usedBytes = updated.second
+                    if (playing != null && clips.none { it.id == playing }) stop()
+                    if (newLimit != null) {
+                        storageLimit = newLimit
+                        preferences.edit().putLong("limitBytes", newLimit).apply()
                     }
                     failed = false
                 } catch (failure: java.io.IOException) {
@@ -246,9 +304,20 @@ internal class TalkGroupHistory(
 
     private fun file(id: String) = File(folder, "$id.wav")
 
-    private fun read(): List<TalkClip> = runCatching {
-        val entries = JSONArray(index.readFully().toString(Charsets.UTF_8))
-        (0 until entries.length()).mapNotNull {
+    private fun read(): List<TalkClip> {
+        val bytes = try { index.readFully() } catch (_: java.io.FileNotFoundException) { return emptyList() }
+        return try {
+            decode(bytes)
+        } catch (failure: org.json.JSONException) {
+            throw java.io.IOException("Invalid talk history index", failure)
+        } catch (failure: IllegalArgumentException) {
+            throw java.io.IOException("Invalid talk history record", failure)
+        }
+    }
+
+    private fun decode(bytes: ByteArray): List<TalkClip> {
+        val entries = JSONArray(bytes.toString(Charsets.UTF_8))
+        return (0 until entries.length()).mapNotNull {
             val item = entries.getJSONObject(it)
             val id = java.util.UUID.fromString(item.getString("id")).toString()
             val hasAudio = item.optBoolean("hasAudio", true)
@@ -263,18 +332,24 @@ internal class TalkGroupHistory(
                 item.optJSONArray("targetNames")?.let { names -> List(names.length(), names::getString) }.orEmpty(),
                 item.optJSONArray("servers")?.let { keys -> List(keys.length(), keys::getString) }.orEmpty(),
                 hasAudio, decodeTalkFailedTargets(item.optJSONArray("failedTargets")), item.optBoolean("microphoneFailed"))
+                .withStorageBytes()
         }
-    }.getOrDefault(emptyList())
+    }
 
-    private fun encode(values: List<TalkClip>) = JSONArray(values.map {
-        JSONObject().put("id", it.id).put("time", it.time).put("name", it.name)
+    private fun TalkClip.withStorageBytes(): TalkClip {
+        val audioBytes = if (hasAudio) file(id).length() else 0L
+        return copy(audioBytes = audioBytes, storageBytes = audioBytes + encodeClip(this).toString().toByteArray().size)
+    }
+
+    private fun encode(values: List<TalkClip>) = JSONArray(values.map(::encodeClip)).toString()
+
+    private fun encodeClip(it: TalkClip) = JSONObject().put("id", it.id).put("time", it.time).put("name", it.name)
             .put("detail", JSONArray(it.detail)).put("outgoing", it.outgoing)
             .put("sender", it.senderUid.orEmpty()).put("notPlayed", it.notPlayed)
             .put("wave", JSONArray(it.waveform)).put("durationMillis", it.durationMillis)
             .put("targetNames", JSONArray(it.targetNames)).put("servers", JSONArray(it.serverKeys))
             .put("hasAudio", it.hasAudio).put("failedTargets", encodeTalkFailedTargets(it.failedTargets))
             .put("microphoneFailed", it.microphoneFailed)
-    }).toString()
 
     private fun writeAtomic(file: AtomicFile, bytes: ByteArray) {
         val stream = file.startWrite()

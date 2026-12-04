@@ -55,4 +55,11 @@
     <string name="talk_stop_continuous">停止对讲</string>
     <string name="talk_enter_fullscreen">全屏对讲</string>
     <string name="talk_exit_fullscreen">退出全屏对讲</string>
+    <string name="talk_storage_unlimited">无上限</string>
+    <string name="talk_storage_limit">对讲历史上限</string>
+    <string name="talk_storage_used">已用空间</string>
+    <string name="talk_storage_explanation">超过上限时，先清理最早的语音。</string>
+    <string name="talk_storage_reduce">调低对讲历史上限？</string>
+    <string name="talk_storage_reduce_message">调低到 %1$s 会删除最早保存的对讲记录。</string>
+    <string name="talk_storage_reduce_action">调低上限</string>
 </resources>
