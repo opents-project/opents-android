@@ -31,7 +31,6 @@ internal fun HomeIcon(icon: Int, description: String? = null) {
 internal fun ConnectionLanding(
     model: ConnectionModel,
     split: ConnectionSplit?,
-    formTitle: Int,
     tabs: @Composable () -> Unit,
     compactTitle: (@Composable () -> Unit)?,
     multipleConnections: Boolean,
@@ -118,7 +117,7 @@ internal fun ConnectionLanding(
                             Column(Modifier.widthIn(max = 500.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(stringResource(formTitle), style = MaterialTheme.typography.headlineMedium)
+                                Text(stringResource(R.string.new_connection), style = MaterialTheme.typography.headlineMedium)
                                 form()
                             }
                         } else {
@@ -139,7 +138,7 @@ internal fun ConnectionLanding(
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(formTitle), style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.new_connection), style = MaterialTheme.typography.headlineSmall)
                     model.error?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
                     form()
                 }

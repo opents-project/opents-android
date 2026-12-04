@@ -146,6 +146,37 @@ private fun RoomTreeAction.panel() = when (this) {
 }
 
 @Composable
+private fun ConnectionMenuBookmarks(library: BookmarkLibrary, back: () -> Unit, connect: (Bookmark) -> Unit) {
+    var selectedFolder by remember { mutableStateOf<String?>(null) }
+    val choices = library.connectionChoices()
+    val folder = selectedFolder?.takeIf { it in choices.folders }
+    ConnectedMenuBack { if (folder == null) back() else selectedFolder = null }
+    if (folder != null) {
+        choices.members(folder).forEach { BookmarkMenuItem(it, connect) }
+    } else {
+        if (choices.root.isEmpty()) ConnectedMenuItem(R.string.empty_bookmarks, R.drawable.ic_menu_bookmark, enabled = false) {}
+        for (row in choices.root) when (row) {
+            is BookmarkRow.Server -> BookmarkMenuItem(row.bookmark, connect)
+            is BookmarkRow.Folder -> DropdownMenuItem(
+                text = { Text(row.name) },
+                leadingIcon = { HomeIcon(R.drawable.ic_bookmark_folder) },
+                trailingIcon = { HomeIcon(R.drawable.ic_menu_chevron) },
+                onClick = { selectedFolder = row.name },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookmarkMenuItem(bookmark: Bookmark, connect: (Bookmark) -> Unit) {
+    DropdownMenuItem(
+        text = { Text(bookmark.name) },
+        leadingIcon = { HomeIcon(R.drawable.ic_menu_bookmark) },
+        onClick = { connect(bookmark) },
+    )
+}
+
+@Composable
 private fun ConnectedMenuItem(
     label: Int, icon: Int, enabled: Boolean = true, opensSubmenu: Boolean = false,
     destructive: Boolean = false, onClick: () -> Unit,
@@ -444,17 +475,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                         }
                                     }
                                     ConnectedMenu.BOOKMARKS -> {
-                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
-                                        if (model.bookmarks.isEmpty()) ConnectedMenuItem(R.string.empty_bookmarks, R.drawable.ic_menu_bookmark, enabled = false) {}
-                                        model.bookmarks.forEach { bookmark ->
-                                            DropdownMenuItem(
-                                                text = { Text(bookmark.name) },
-                                                leadingIcon = { Icon(painterResource(R.drawable.ic_menu_bookmark), contentDescription = null) },
-                                                onClick = {
-                                                    menu = null
-                                                    hub.connectBookmark(bookmark)
-                                                },
-                                            )
+                                        ConnectionMenuBookmarks(model.bookmarkLibrary, back = { menu = ConnectedMenu.MAIN }) { bookmark ->
+                                            menu = null
+                                            hub.connectBookmark(bookmark)
                                         }
                                     }
                                     null -> Unit
@@ -677,7 +700,6 @@ private fun Connections(
 ) {
     val login = model.login
     var advanced by rememberSaveable { mutableStateOf(false) }
-    var bookmarkId by rememberSaveable { mutableStateOf<String?>(null) }
     var managingBookmarks by rememberSaveable { mutableStateOf(false) }
     var bookmarkName by rememberSaveable { mutableStateOf("") }
     var bookmarkFolder by rememberSaveable { mutableStateOf("") }
@@ -691,26 +713,11 @@ private fun Connections(
     val exportIdentity = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         uri?.let { model.exportIdentity(it, exportIdentityUid) }
     }
-    fun newBookmarkConnection() {
-        bookmarkId = null
-        bookmarkName = ""
-        bookmarkFolder = ""
-        advanced = false
-        model.showConnectionForm = true
-    }
-    val editBookmark: (Bookmark) -> Unit = { bookmark ->
-        bookmarkId = bookmark.id
-        bookmarkName = bookmark.name
-        bookmarkFolder = bookmark.folder
-        model.login = bookmark.login
-        model.showConnectionForm = true
-    }
-    ConnectionLanding(model, split, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
+    ConnectionLanding(model, split,
         newConnection = newConnection, tabs = tabs, compactTitle = compactTitle,
         multipleConnections = multipleConnections,
         openAudioSettings = { showMicrophone = true },
         editFailedConnection = {
-            bookmarkId = null
             bookmarkName = ""
             bookmarkFolder = ""
             advanced = true
@@ -726,18 +733,13 @@ private fun Connections(
         ConnectionLoginFields(model, login, advanced, { advanced = !advanced },
             update = { model.login = it }, selectIdentity = model::selectIdentity, connect = { connectLogin(login) })
         TextButton(onClick = {
-            if (bookmarkId == null) bookmarkName = suggestedBookmarkName(login.address)
-            editingBookmark = true
-        }, enabled = login.address.isNotBlank(),
-            modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(stringResource(if (bookmarkId == null) R.string.save_bookmark else R.string.edit_bookmark))
-        }
-        if (bookmarkId != null) TextButton(onClick = {
-            bookmarkId = null
             bookmarkName = suggestedBookmarkName(login.address)
             bookmarkFolder = ""
             editingBookmark = true
-        }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.save_new_bookmark)) }
+        }, enabled = login.address.isNotBlank(),
+            modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text(stringResource(R.string.save_bookmark))
+        }
     }
     if (showMicrophone) MicrophoneTestScreen(model) { showMicrophone = false }
     if (showIdentities) {
@@ -774,24 +776,15 @@ private fun Connections(
             dismissButton = { TextButton(onClick = { showIdentities = false }) { Text(stringResource(R.string.close)) } },
         )
     }
-    if (managingBookmarks && !model.showConnectionForm) {
-        BookmarkManagement(
-            model = model,
-            close = { managingBookmarks = false },
-            add = { model.login = model.newLogin(); newBookmarkConnection() },
-            edit = editBookmark,
-        )
-    }
+    if (managingBookmarks) BookmarkManagement(model, close = { managingBookmarks = false })
     if (editingBookmark) {
         BookmarkDetailsDialog(bookmarkName, bookmarkFolder, { bookmarkName = it }, { bookmarkFolder = it },
             close = { editingBookmark = false },
             save = {
                 val bookmark = Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim())
-                val existingId = bookmarkId
-                model.updateBookmarks { it.save(bookmark, existingId) }
+                model.updateBookmarks { it.save(bookmark, null) }
                 model.showConnectionForm = false
                 editingBookmark = false
-                bookmarkId = null
                 bookmarkName = ""
                 bookmarkFolder = ""
             })

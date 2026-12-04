@@ -33,8 +33,6 @@ import androidx.compose.ui.window.DialogProperties
 internal fun BookmarkManagement(
     model: ConnectionModel,
     close: () -> Unit,
-    add: (() -> Unit)? = null,
-    edit: ((Bookmark) -> Unit)? = null,
 ) {
     val library = model.bookmarkLibrary
     val reorder = rememberBookmarkReorderState()
@@ -55,7 +53,7 @@ internal fun BookmarkManagement(
     var removing by remember { mutableStateOf<BookmarkRow?>(null) }
     var editor by remember { mutableStateOf<Bookmark?>(null) }
     var isNew by remember { mutableStateOf(false) }
-    val openBookmark: (Bookmark) -> Unit = edit ?: { bookmark ->
+    val openBookmark: (Bookmark) -> Unit = { bookmark ->
         isNew = false
         editor = bookmark
     }
@@ -78,10 +76,10 @@ internal fun BookmarkManagement(
                         }
                     },
                     actions = {
-                        BookmarkCreateAction(R.drawable.ic_home_add, R.string.bookmark_new_bookmark, onClick = add ?: {
+                        BookmarkCreateAction(R.drawable.ic_home_add, R.string.bookmark_new_bookmark) {
                             isNew = true
                             editor = Bookmark("", model.newLogin())
-                        })
+                        }
                         BookmarkCreateAction(R.drawable.ic_bookmark_folder_add, R.string.bookmark_new_group) {
                             folderEditor(null)
                         }
@@ -368,6 +366,7 @@ internal fun BookmarkDetailsDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BookmarkEditor(
     model: ConnectionModel,
@@ -377,32 +376,37 @@ internal fun BookmarkEditor(
 ) {
     var draft by remember(bookmark.id) { mutableStateOf(bookmark) }
     val login = draft.login
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = close,
-        title = { Text(stringResource(R.string.bookmark)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field(stringResource(R.string.name), draft.name) { draft = draft.copy(name = it) }
-                Field(stringResource(R.string.bookmark_group), draft.folder) { draft = draft.copy(folder = it) }
-                Field(stringResource(R.string.address), login.address) { draft = draft.copy(login = login.copy(address = it)) }
-                Field(stringResource(R.string.nickname), login.nickname) { draft = draft.copy(login = login.copy(nickname = it)) }
-                IdentityPicker(model, login.identityUid) { draft = draft.copy(login = login.copy(identityUid = it)) }
-                Field(stringResource(R.string.server_password), login.password, secret = true) {
-                    draft = draft.copy(login = login.copy(password = it))
-                }
-                Field(stringResource(R.string.default_room), login.room) { draft = draft.copy(login = login.copy(room = it)) }
-                Field(stringResource(R.string.room_password), login.roomPassword, secret = true) {
-                    draft = draft.copy(login = login.copy(roomPassword = it))
-                }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        CenterAlignedTopAppBar(
+            title = { Text(stringResource(R.string.bookmark)) },
+            navigationIcon = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
+            actions = {
+                TextButton(enabled = draft.name.isNotBlank() && login.address.isNotBlank(), onClick = {
+                    save(draft.copy(name = draft.name.trim(), folder = draft.folder.trim()))
+                }) { Text(stringResource(R.string.save)) }
+            },
+            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        )
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Field(stringResource(R.string.name), draft.name) { draft = draft.copy(name = it) }
+            Field(stringResource(R.string.bookmark_group), draft.folder) { draft = draft.copy(folder = it) }
+            Field(stringResource(R.string.address), login.address) { draft = draft.copy(login = login.copy(address = it)) }
+            Field(stringResource(R.string.nickname), login.nickname) { draft = draft.copy(login = login.copy(nickname = it)) }
+            Field(stringResource(R.string.server_password), login.password, secret = true) {
+                draft = draft.copy(login = login.copy(password = it))
             }
-        },
-        confirmButton = {
-            TextButton(enabled = draft.name.isNotBlank() && login.address.isNotBlank(), onClick = {
-                save(draft.copy(name = draft.name.trim(), folder = draft.folder.trim()))
-            }) { Text(stringResource(R.string.save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
-        },
-    )
+            Field(stringResource(R.string.default_room), login.room) { draft = draft.copy(login = login.copy(room = it)) }
+            Field(stringResource(R.string.room_password), login.roomPassword, secret = true) {
+                draft = draft.copy(login = login.copy(roomPassword = it))
+            }
+            IdentityPicker(model, login.identityUid) { draft = draft.copy(login = login.copy(identityUid = it)) }
+        }
+    }
 }
