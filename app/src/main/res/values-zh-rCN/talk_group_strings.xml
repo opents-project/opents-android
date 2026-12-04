@@ -16,7 +16,6 @@
     <string name="talk_stop_replay">停止回听</string>
     <string name="talk_no_servers">连接服务器后可选择目标</string>
     <string name="talk_target_member">成员</string>
-    <string name="talk_target_ts_room">TS 房间</string>
     <string name="talk_target_server_group">服务器组</string>
     <string name="talk_target_room_group">房间组</string>
     <string name="talk_identity_unbound">%1$s · 请选择身份</string>

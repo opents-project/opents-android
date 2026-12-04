@@ -238,7 +238,7 @@ private val TalkTarget.listKey get() = "${account.storageKey}:${kind}:${id}"
 
 internal val TalkTargetKind.label get() = when (this) {
     TalkTargetKind.MEMBER -> R.string.talk_target_member
-    TalkTargetKind.ROOM -> R.string.talk_target_ts_room
+    TalkTargetKind.ROOM -> R.string.room
     TalkTargetKind.SERVER_GROUP -> R.string.talk_target_server_group
     TalkTargetKind.ROOM_GROUP -> R.string.talk_target_room_group
 }

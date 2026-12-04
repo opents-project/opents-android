@@ -16,7 +16,6 @@
     <string name="talk_stop_replay">Stop playback</string>
     <string name="talk_no_servers">Connect to a server to choose targets</string>
     <string name="talk_target_member">Member</string>
-    <string name="talk_target_ts_room">TS Room</string>
     <string name="talk_target_server_group">Server group</string>
     <string name="talk_target_room_group">Room group</string>
     <string name="talk_identity_unbound">%1$s · identity required</string>

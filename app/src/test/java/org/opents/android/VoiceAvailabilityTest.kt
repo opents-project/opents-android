@@ -136,9 +136,9 @@ class VoiceAvailabilityTest {
         val room = target(TalkTargetKind.ROOM, "7").copy(name = "Ops")
         val available = listOf(member, room)
         val identities = mapOf(member.account to "Work")
-        val labels = mapOf(TalkTargetKind.ROOM to "TS Room", TalkTargetKind.MEMBER to "Member")
+        val labels = mapOf(TalkTargetKind.ROOM to "Room", TalkTargetKind.MEMBER to "Member")
         assertEquals(listOf(member), searchTalkTargets(available, "  ALICE work ", identities, labels))
-        assertEquals(listOf(room), searchTalkTargets(available, "Fixture TS", identities, labels))
+        assertEquals(listOf(room), searchTalkTargets(available, "Fixture Room", identities, labels))
         assertTrue(searchTalkTargets(available, "raw-member", identities, labels).isEmpty())
     }
 
