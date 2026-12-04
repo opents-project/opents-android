@@ -146,13 +146,23 @@ private fun RoomTreeAction.panel() = when (this) {
 }
 
 @Composable
-private fun ConnectedMenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = enabled, onClick = onClick)
+private fun ConnectedMenuItem(
+    label: Int, icon: Int, enabled: Boolean = true, opensSubmenu: Boolean = false, onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
+        trailingIcon = if (opensSubmenu) {
+            { Icon(painterResource(R.drawable.ic_menu_chevron), contentDescription = null) }
+        } else null,
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun ConnectedMenuBack(onClick: () -> Unit) {
-    ConnectedMenuItem(R.string.connected_menu_back, onClick = onClick)
+    ConnectedMenuItem(R.string.connected_menu_back, R.drawable.ic_mail_back, onClick = onClick)
     HorizontalDivider()
 }
 
@@ -331,41 +341,41 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                             DropdownMenu(menu != null, onDismissRequest = { menu = null }) {
                                 when (menu) {
                                     ConnectedMenu.MAIN -> {
-                                        ConnectedMenuItem(R.string.tree_locate, enabled = state?.currentRoom != null) {
+                                        ConnectedMenuItem(R.string.tree_locate, R.drawable.ic_tree_locate, enabled = state?.currentRoom != null) {
                                             openPanel(ServerPanel.SHOW_CURRENT_ROOM)
                                         }
                                         if (hasRoomTree && !showRoomActionsInToolbar) {
-                                            ConnectedMenuItem(R.string.tree_options) { menu = ConnectedMenu.ROOM_ACTIONS }
+                                            ConnectedMenuItem(R.string.tree_options, R.drawable.ic_room_tree_options, opensSubmenu = true) { menu = ConnectedMenu.ROOM_ACTIONS }
                                         }
                                         HorizontalDivider()
-                                        ConnectedMenuItem(R.string.bookmarks) { menu = ConnectedMenu.BOOKMARKS }
-                                        ConnectedMenuItem(R.string.manage_bookmarks) {
+                                        ConnectedMenuItem(R.string.bookmarks, R.drawable.ic_menu_bookmark, opensSubmenu = true) { menu = ConnectedMenu.BOOKMARKS }
+                                        ConnectedMenuItem(R.string.manage_bookmarks, R.drawable.ic_bookmark_reorder) {
                                             menu = null
                                             manageConnectedBookmarks = true
                                         }
-                                        ConnectedMenuItem(R.string.save_current_connection_bookmark, enabled = ready) {
+                                        ConnectedMenuItem(R.string.save_current_connection_bookmark, R.drawable.ic_menu_bookmark_add, enabled = ready) {
                                             menu = null
                                             currentServerBookmark = model.currentConnectionBookmark()
                                         }
                                         HorizontalDivider()
-                                        ConnectedMenuItem(R.string.change_nickname, enabled = ready) {
+                                        ConnectedMenuItem(R.string.change_nickname, R.drawable.ic_mail_compose, enabled = ready) {
                                             openPanel(ServerPanel.NICKNAME)
                                         }
-                                        ConnectedMenuItem(R.string.my_status, enabled = state?.currentRoom != null) {
+                                        ConnectedMenuItem(R.string.my_status, R.drawable.ic_tree_person, enabled = state?.currentRoom != null) {
                                             openPanel(ServerPanel.PROFILE)
                                         }
-                                        ConnectedMenuItem(R.string.contacts) {
+                                        ConnectedMenuItem(R.string.contacts, R.drawable.ic_menu_contacts) {
                                             menu = null
                                             showContacts = true
                                         }
-                                        ConnectedMenuItem(R.string.offline_messages, enabled = ready) { openPanel(ServerPanel.INBOX) }
+                                        ConnectedMenuItem(R.string.offline_messages, R.drawable.ic_menu_envelope, enabled = ready) { openPanel(ServerPanel.INBOX) }
                                         HorizontalDivider()
-                                        ConnectedMenuItem(R.string.server_management) { menu = ConnectedMenu.SERVER }
-                                        ConnectedMenuItem(R.string.app_settings) {
+                                        ConnectedMenuItem(R.string.server_management, R.drawable.ic_home_server, opensSubmenu = true) { menu = ConnectedMenu.SERVER }
+                                        ConnectedMenuItem(R.string.app_settings, R.drawable.ic_menu_settings) {
                                             menu = null
                                             showSettings = true
                                         }
-                                        ConnectedMenuItem(R.string.client_diagnostics) {
+                                        ConnectedMenuItem(R.string.client_diagnostics, R.drawable.ic_menu_diagnostics) {
                                             menu = null
                                             showClientDiagnostics = true
                                         }
@@ -373,29 +383,38 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                     ConnectedMenu.ROOM_ACTIONS -> {
                                         ConnectedMenuBack { menu = ConnectedMenu.MAIN }
                                         RoomTreeAction.entries.forEach { action ->
-                                            ConnectedMenuItem(action.label, enabled = action != RoomTreeAction.CREATE || ready) {
+                                            val icon = when (action) {
+                                                RoomTreeAction.EXPAND_ALL -> R.drawable.ic_home_expand
+                                                RoomTreeAction.COLLAPSE_ALL -> R.drawable.ic_menu_collapse
+                                                RoomTreeAction.CREATE -> R.drawable.ic_home_add
+                                            }
+                                            ConnectedMenuItem(action.label, icon, enabled = action != RoomTreeAction.CREATE || ready) {
                                                 openPanel(action.panel())
                                             }
                                         }
                                     }
                                     ConnectedMenu.BOOKMARKS -> {
                                         ConnectedMenuBack { menu = ConnectedMenu.MAIN }
-                                        if (model.bookmarks.isEmpty()) ConnectedMenuItem(R.string.empty_bookmarks, enabled = false) {}
+                                        if (model.bookmarks.isEmpty()) ConnectedMenuItem(R.string.empty_bookmarks, R.drawable.ic_menu_bookmark, enabled = false) {}
                                         model.bookmarks.forEach { bookmark ->
-                                            DropdownMenuItem(text = { Text(bookmark.name) }, onClick = {
-                                                menu = null
-                                                hub.connectBookmark(bookmark)
-                                            })
+                                            DropdownMenuItem(
+                                                text = { Text(bookmark.name) },
+                                                leadingIcon = { Icon(painterResource(R.drawable.ic_menu_bookmark), contentDescription = null) },
+                                                onClick = {
+                                                    menu = null
+                                                    hub.connectBookmark(bookmark)
+                                                },
+                                            )
                                         }
                                     }
                                     ConnectedMenu.SERVER -> {
                                         ConnectedMenuBack { menu = ConnectedMenu.MAIN }
-                                        ConnectedMenuItem(R.string.privilege_key, enabled = ready) { openPanel(ServerPanel.PRIVILEGE_KEY) }
-                                        ConnectedMenuItem(R.string.temporary_passwords, enabled = ready) {
+                                        ConnectedMenuItem(R.string.privilege_key, R.drawable.ic_menu_key, enabled = ready) { openPanel(ServerPanel.PRIVILEGE_KEY) }
+                                        ConnectedMenuItem(R.string.temporary_passwords, R.drawable.ic_tree_lock, enabled = ready) {
                                             openPanel(ServerPanel.TEMPORARY_PASSWORDS)
                                         }
-                                        ConnectedMenuItem(R.string.share_invite, enabled = ready) { openPanel(ServerPanel.SERVER_INVITE) }
-                                        ConnectedMenuItem(R.string.disconnect) {
+                                        ConnectedMenuItem(R.string.share_invite, R.drawable.ic_diagnostics_share, enabled = ready) { openPanel(ServerPanel.SERVER_INVITE) }
+                                        ConnectedMenuItem(R.string.disconnect, R.drawable.ic_menu_disconnect) {
                                             menu = null
                                             closeTab(selected.id)
                                         }

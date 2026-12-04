@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -105,9 +106,21 @@ internal fun ConnectedVoiceBar(
                     }
                     DropdownMenu(expanded = showAudioMenu, onDismissRequest = { showAudioMenu = false }) {
                         for (mode in TransmissionMode.entries) {
+                            val icon = when (mode) {
+                                TransmissionMode.PUSH_TO_TALK -> R.drawable.ic_menu_press_key
+                                TransmissionMode.VOICE_ACTIVATION -> R.drawable.ic_tree_wave
+                                TransmissionMode.CONTINUOUS -> R.drawable.ic_tree_mic
+                            }
+                            val isSelected = model.transmissionMode == mode
                             DropdownMenuItem(
                                 text = { Text(stringResource(mode.label)) },
-                                trailingIcon = { RadioButton(selected = model.transmissionMode == mode, onClick = null) },
+                                leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
+                                trailingIcon = { RadioButton(selected = isSelected, onClick = null,
+                                    modifier = Modifier.clearAndSetSemantics { }) },
+                                modifier = Modifier.semantics {
+                                    role = Role.RadioButton
+                                    selected = isSelected
+                                },
                                 enabled = !snapshot.reconnecting && !model.calibrating,
                                 onClick = { showAudioMenu = false; model.changeTransmissionMode(mode) },
                             )
@@ -115,26 +128,34 @@ internal fun ConnectedVoiceBar(
                         if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.activation_threshold, model.voiceThreshold.roundToInt())) },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_menu_threshold), contentDescription = null) },
                                 onClick = { showAudioMenu = false; showThreshold() },
                             )
                         }
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text(stringResource(if (model.speakerRequested) R.string.system_audio_route else R.string.speaker_audio_route)) },
+                            leadingIcon = {
+                                val icon = if (model.speakerRequested) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output
+                                Icon(painterResource(icon), contentDescription = null)
+                            },
                             enabled = !snapshot.reconnecting,
                             onClick = { showAudioMenu = false; model.toggleSpeakerRoute() },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.audio_settings)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_voice_settings), contentDescription = null) },
                             onClick = { showAudioMenu = false; showAudioSettings = true },
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.voice_recordings)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_voice_record), contentDescription = null) },
                             onClick = { showAudioMenu = false; showRecordings() },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.voice_diagnostics)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_menu_diagnostics), contentDescription = null) },
                             onClick = { showAudioMenu = false; showDiagnostics() },
                         )
                     }
