@@ -46,4 +46,10 @@
     <string name="talk_failed_group_members">%1$s (missing: %2$s)</string>
     <string name="talk_microphone_muted">Microphone muted</string>
     <string name="talk_away">Away. Cannot speak.</string>
+    <string name="talk_allow_continuous">Allow continuous talk</string>
+    <string name="talk_continuous_sending">Continuous talk · Tap to stop</string>
+    <string name="talk_continuous_waiting">Preparing · Tap to stop</string>
+    <string name="talk_tap_or_hold">Tap or hold to talk</string>
+    <string name="talk_start_continuous">Start talking</string>
+    <string name="talk_stop_continuous">Stop talking</string>
 </resources>

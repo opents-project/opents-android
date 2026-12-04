@@ -36,7 +36,14 @@ internal data class TalkTarget(
         .filter(String::isNotBlank).joinToString(" · ")
 }
 
-internal data class TalkGroup(val id: String, val name: String, val targets: List<TalkTarget>)
+internal data class TalkGroup(
+    val id: String, val name: String, val targets: List<TalkTarget>, val allowsContinuous: Boolean = false,
+) {
+    fun keepsSendingAfterRelease(heldMillis: Long, longPressMillis: Long): Boolean =
+        allowsContinuous && heldMillis in 0L until longPressMillis
+}
+
+internal class TalkPress
 
 internal val Snapshot.confirmedTalkAway: Boolean
     get() = connectedChatAccount() != null && selfMember()?.awayMessage != null
@@ -148,12 +155,13 @@ internal fun decodeTalkGroups(text: String): List<TalkGroup> {
             val target = targets.getJSONObject(it)
             TalkTarget(target.getString("server"), target.optString("identityUid"), target.getString("serverName"),
                 TalkTargetKind.valueOf(target.getString("kind")), target.getString("id"), target.getString("name"))
-        })
+        }, group.optBoolean("allowsContinuous"))
     }
 }
 
 internal fun encodeTalkGroups(value: List<TalkGroup>): String = JSONArray(value.map { group ->
-    JSONObject().put("id", group.id).put("name", group.name).put("targets", JSONArray(group.targets.map {
+    JSONObject().put("id", group.id).put("name", group.name)
+        .put("allowsContinuous", group.allowsContinuous).put("targets", JSONArray(group.targets.map {
         JSONObject().put("server", it.server).put("serverName", it.serverName)
             .put("identityUid", it.identityUid)
             .put("kind", it.kind.name).put("id", it.id).put("name", it.name)
@@ -181,6 +189,7 @@ internal class TalkGroups(
     private var hold by mutableStateOf<Hold?>(null)
     private var capture: Job? = null
     val held get() = hold != null
+    val latchedGroupId get() = hold?.takeIf { it.latched }?.group?.id
 
     private data class Route(
         val audio: AndroidVoice, val token: ULong, val targets: List<TalkTarget>,
@@ -195,6 +204,8 @@ internal class TalkGroups(
         val owner: ConnectionModel, val group: TalkGroup, val channel: ULong,
         val generation: ULong, val historyRevision: Long,
     ) {
+        val press = TalkPress()
+        var latched by mutableStateOf(false)
         val suppressed = mutableListOf<AndroidVoice>()
         val routes = CopyOnWriteArrayList<Route>()
         val temporaryReturns = mutableSetOf<ConnectionModel>()
@@ -216,12 +227,16 @@ internal class TalkGroups(
 
     fun save(group: TalkGroup) {
         if (group.targets.isEmpty() || group.name.isBlank()) return
+        if (hold?.group?.id == group.id) end()
         val index = groups.indexOfFirst { it.id == group.id }
         val edited = group.copy(name = group.name.trim(), targets = group.targets.distinctBy { it.key })
         updateGroups(if (index < 0) groups + edited else groups.toMutableList().apply { set(index, edited) })
     }
 
-    fun delete(id: String) = updateGroups(groups.filterNot { it.id == id })
+    fun delete(id: String) {
+        if (hold?.group?.id == id) end()
+        updateGroups(groups.filterNot { it.id == id })
+    }
 
     fun migrate(account: ChatHistoryAccount, serverName: String) {
         val key = "legacy:${account.storageKey}"
@@ -265,10 +280,10 @@ internal class TalkGroups(
     }
 
     @SuppressLint("MissingPermission")
-    fun begin(group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>): Boolean {
-        if (hold != null || !owner.canStartTalkGroup) return false
-        val state = owner.currentTalkSnapshot() ?: return false
-        val channel = state.currentChannel ?: return false
+    fun begin(group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>): TalkPress? {
+        if (hold != null || !owner.canStartTalkGroup) return null
+        val state = owner.currentTalkSnapshot() ?: return null
+        val channel = state.currentChannel ?: return null
         val request = Hold(owner, group, channel, state.audioGeneration, history.revision)
         hold = request
         models.mapNotNull { it.talkAudio }.distinct().forEach {
@@ -306,8 +321,27 @@ internal class TalkGroups(
                 finishTemporaryReturns(request)
                 request.history.markUnavailable(request.disconnectedTargets)
                 publish(request, request.history.finish(request.routingAttempted))
+                if (hold === request && request.latched) end()
             }
         }
+        return request.press
+    }
+
+    fun latch(press: TalkPress): Boolean {
+        val request = hold ?: return false
+        if (request.press !== press || capture?.isActive != true) return false
+        request.latched = true
+        return true
+    }
+
+    fun release(press: TalkPress) {
+        if (hold?.press === press) end()
+    }
+
+    fun stopLatched(group: TalkGroup, owner: ConnectionModel): Boolean {
+        val request = hold ?: return false
+        if (request.group.id != group.id || request.owner !== owner || !request.latched) return false
+        end()
         return true
     }
 

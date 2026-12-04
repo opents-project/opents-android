@@ -5,7 +5,9 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -109,7 +111,10 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
                 style = MaterialTheme.typography.titleMedium)
             if (groups.groups.isNotEmpty()) {
                 Box {
-                    TextButton(onClick = { manage = true }, enabled = !groups.held) {
+                    TextButton(onClick = {
+                        groups.cancel(owner)
+                        manage = true
+                    }, enabled = !groups.held || groups.latchedGroupId != null) {
                         Text(stringResource(R.string.talk_manage_short))
                     }
                     DropdownMenu(expanded = manage, onDismissRequest = { manage = false }) {
@@ -232,55 +237,89 @@ private fun TalkHoldButton(
     val groups = owner.talkGroups
     val enabled = blocked == null
     val sending = enabled && groups.sending == group.id
-    val label = stringResource(blocked ?: if (sending) R.string.talk_sending else R.string.talk_hold)
-    fun begin(): Boolean {
-        if (oldOwner.microphoneMuted || oldOwner.outputMuted) return false
+    val latched = enabled && groups.latchedGroupId == group.id
+    val label = stringResource(blocked ?: when {
+        latched && sending -> R.string.talk_continuous_sending
+        latched -> R.string.talk_continuous_waiting
+        sending -> R.string.talk_sending
+        group.allowsContinuous -> R.string.talk_tap_or_hold
+        else -> R.string.talk_hold
+    })
+    val actionLabel = stringResource(if (latched) R.string.talk_stop_continuous else R.string.talk_start_continuous)
+    fun begin(): TalkPress? {
+        if (oldOwner.microphoneMuted || oldOwner.outputMuted || groups.held) return null
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
-            return false
+            return null
         }
         return groups.begin(group, oldOwner, peers)
     }
     val holdGesture = if (enabled) Modifier.pointerInput(group, owner) {
-        detectTapGestures(onPress = {
-            if (begin()) try {
-                tryAwaitRelease()
-            } finally {
-                groups.cancel(oldOwner)
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            down.consume()
+            if (groups.stopLatched(group, oldOwner)) {
+                waitForUpOrCancellation()?.consume()
+                return@awaitEachGesture
             }
-        })
+            val press = begin() ?: return@awaitEachGesture
+            var latchedOnRelease = false
+            try {
+                val up = waitForUpOrCancellation()
+                if (up != null) {
+                    up.consume()
+                    if (group.keepsSendingAfterRelease(up.uptimeMillis - down.uptimeMillis,
+                            viewConfiguration.longPressTimeoutMillis)) {
+                        latchedOnRelease = groups.latch(press)
+                    }
+                }
+            } finally {
+                if (!latchedOnRelease) groups.release(press)
+            }
+        }
     } else Modifier
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = when {
             !enabled -> colors.onSurface.copy(alpha = 0.12f)
-            sending -> colors.errorContainer
+            sending || latched -> colors.errorContainer
             else -> colors.secondaryContainer
         },
         contentColor = when {
             !enabled -> colors.onSurface.copy(alpha = 0.38f)
-            sending -> colors.onErrorContainer
+            sending || latched -> colors.onErrorContainer
             else -> colors.onSecondaryContainer
         },
         modifier = Modifier.widthIn(min = 88.dp, max = 220.dp).heightIn(min = 48.dp)
-            .then(holdGesture).androidTalkSemantics(enabled, label) {
-                if (groups.held) groups.cancel(oldOwner) else begin()
-                true
+            .then(holdGesture).androidTalkSemantics(enabled, label, actionLabel) {
+                if (groups.stopLatched(group, oldOwner)) true
+                else {
+                    val press = begin()
+                    if (press == null) false
+                    else if (groups.latch(press)) true
+                    else {
+                        groups.release(press)
+                        false
+                    }
+                }
             },
     ) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Text(if (sending) label else group.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (sending && !latched) label else group.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (latched) Text(label, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
 
-private fun Modifier.androidTalkSemantics(enabled: Boolean, label: String, action: () -> Boolean) =
+private fun Modifier.androidTalkSemantics(enabled: Boolean, label: String, actionLabel: String, action: () -> Boolean) =
     this.then(Modifier.semantics(mergeDescendants = true) {
         role = Role.Button
         stateDescription = label
         if (enabled) {
-            onClick(action = action)
+            onClick(label = actionLabel, action = action)
         } else {
             disabled()
         }

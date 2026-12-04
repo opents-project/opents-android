@@ -196,6 +196,23 @@ class VoiceAvailabilityTest {
             desiredAway(false, null, temporaryTalkReturn = false))
     }
 
+    @Test
+    fun talkPresetPersistenceDefaultsToHoldAndOnlyShortTapsCanLatch() {
+        val legacy = """[{"id":"legacy","name":"Dispatch","targets":[]}]"""
+        val disabled = decodeTalkGroups(legacy).single()
+        assertFalse(disabled.allowsContinuous)
+        assertFalse(disabled.keepsSendingAfterRelease(100L, 500L))
+
+        val enabled = disabled.copy(allowsContinuous = true)
+        val roundTrip = decodeTalkGroups(encodeTalkGroups(listOf(enabled))).single()
+        assertEquals(enabled, roundTrip)
+        assertTrue(roundTrip.keepsSendingAfterRelease(100L, 500L))
+        assertTrue(roundTrip.keepsSendingAfterRelease(499L, 500L))
+        assertFalse(roundTrip.keepsSendingAfterRelease(500L, 500L))
+        assertFalse(roundTrip.keepsSendingAfterRelease(2_000L, 500L))
+        assertFalse(roundTrip.keepsSendingAfterRelease(-1L, 500L))
+    }
+
     private fun target(kind: TalkTargetKind, id: String) = TalkTarget("fixture", "local", "Fixture", kind, id, id)
 
     private fun snapshot(vararg rooms: Room) = Snapshot(

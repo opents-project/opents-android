@@ -46,4 +46,10 @@
     <string name="talk_failed_group_members">%1$s（缺失：%2$s）</string>
     <string name="talk_microphone_muted">麦克风已静音</string>
     <string name="talk_away">离开状态，无法发话</string>
+    <string name="talk_allow_continuous">允许连续说话</string>
+    <string name="talk_continuous_sending">持续对讲 · 点按停止</string>
+    <string name="talk_continuous_waiting">准备对讲 · 点按停止</string>
+    <string name="talk_tap_or_hold">轻点或按住发话</string>
+    <string name="talk_start_continuous">开始对讲</string>
+    <string name="talk_stop_continuous">停止对讲</string>
 </resources>

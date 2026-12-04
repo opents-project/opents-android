@@ -31,10 +31,11 @@ internal fun TalkChannelEditor(
     var targets by rememberSaveable(group.id, stateSaver = talkSelectionSaver) {
         mutableStateOf(group.targets.associateBy { it.key })
     }
+    var continuous by rememberSaveable(group.id) { mutableStateOf(group.allowsContinuous) }
     var picker by rememberSaveable(group.id) { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val changed = name != group.name || targets.values.toList() != group.targets
+    val changed = name != group.name || targets.values.toList() != group.targets || continuous != group.allowsContinuous
     val availableByKey = available.associateBy { it.key }
     val accountLabels = talkAccountLabels(available + targets.values, identityNames)
     val closeEditor = { if (changed) discard = true else close() }
@@ -54,7 +55,7 @@ internal fun TalkChannelEditor(
                             title = {},
                             navigationIcon = { TextButton(onClick = closeEditor) { Text(stringResource(R.string.cancel)) } },
                             actions = {
-                                TextButton(onClick = { save(group.copy(name = name, targets = targets.values.toList())) },
+                                TextButton(onClick = { save(group.copy(name = name, targets = targets.values.toList(), allowsContinuous = continuous)) },
                                     enabled = name.isNotBlank() && targets.isNotEmpty()) { Text(stringResource(R.string.save)) }
                             },
                             windowInsets = WindowInsets(0, 0, 0, 0),
@@ -68,6 +69,16 @@ internal fun TalkChannelEditor(
                             item {
                                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
                                     label = { Text(stringResource(R.string.talk_name)) }, singleLine = true)
+                            }
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .toggleable(continuous, role = Role.Switch, onValueChange = { continuous = it }),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(stringResource(R.string.talk_allow_continuous), Modifier.weight(1f))
+                                    Switch(checked = continuous, onCheckedChange = null)
+                                }
                             }
                             item {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
