@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -139,12 +140,6 @@ internal fun TalkGroupPanel(
                 style = MaterialTheme.typography.titleMedium,
             )
             if (groups.groups.isNotEmpty()) {
-                IconButton(onClick = toggleFullScreen) {
-                    Icon(
-                        painterResource(R.drawable.ic_talk_fullscreen),
-                        stringResource(R.string.talk_enter_fullscreen),
-                    )
-                }
                 Box {
                     TextButton(onClick = {
                         groups.cancel(owner)
@@ -170,11 +165,25 @@ internal fun TalkGroupPanel(
                         }
                     }
                 }
+                IconButton(onClick = toggleFullScreen) {
+                    Icon(
+                        painterResource(R.drawable.ic_talk_fullscreen),
+                        stringResource(R.string.talk_enter_fullscreen),
+                    )
+                }
             }
-            FilledTonalIconButton(onClick = { filter = true }, enabled = !groups.held) {
+            val filtered = groups.hasSenderFilters
+            IconButton(
+                onClick = { filter = true },
+                enabled = !groups.held,
+                modifier = Modifier.semantics { selected = filtered },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = if (filtered) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor = if (filtered) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            ) {
                 Icon(painterResource(R.drawable.ic_talk_filter),
-                    stringResource(R.string.talk_filter),
-                    tint = if (!groups.hasSenderFilters) LocalContentColor.current else MaterialTheme.colorScheme.primary)
+                    stringResource(R.string.talk_filter))
             }
             if (history.clips.isNotEmpty()) {
                 IconButton(onClick = { clear = true }, enabled = !groups.held) {
