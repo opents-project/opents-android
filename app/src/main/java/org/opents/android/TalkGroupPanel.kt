@@ -393,14 +393,20 @@ private fun TalkClipBubble(clip: TalkClip, soleServer: Pair<String, String>?, pl
                             FilledTonalIconButton(onClick = play, modifier = Modifier.size(48.dp)) {
                                 Icon(painterResource(if (playing) R.drawable.ic_talk_stop else R.drawable.ic_talk_play), label)
                             }
-                            Canvas(Modifier.weight(1f).height(24.dp)) {
-                                val step = size.width / clip.waveform.size.coerceAtLeast(1)
-                                val width = minOf(2.dp.toPx(), step / 2)
-                                clip.waveform.forEachIndexed { index, peak ->
-                                    val amplitude = (peak / 32768f).coerceIn(0.06f, 1f) * size.height / 2
+                            val heights = remember(clip.waveform) { talkWaveformHeights(clip.waveform) }
+                            Canvas(Modifier.weight(1f).height(28.dp)) {
+                                val step = size.width / heights.size.coerceAtLeast(1)
+                                val stroke = minOf(3.dp.toPx(), step * 0.6f)
+                                val center = size.height / 2
+                                val extent = (size.height - stroke).coerceAtLeast(0f) / 2
+                                heights.forEachIndexed { index, height ->
                                     val x = step * (index + 0.5f)
-                                    drawLine(content, Offset(x, size.height / 2 - amplitude),
-                                        Offset(x, size.height / 2 + amplitude), width, StrokeCap.Round)
+                                    if (height == 0f) {
+                                        drawCircle(content, stroke / 2, Offset(x, center))
+                                    } else {
+                                        drawLine(content, Offset(x, center - height * extent),
+                                            Offset(x, center + height * extent), stroke, StrokeCap.Round)
+                                    }
                                 }
                             }
                             if (clip.durationMillis > 0) Text(duration, style = MaterialTheme.typography.labelMedium)

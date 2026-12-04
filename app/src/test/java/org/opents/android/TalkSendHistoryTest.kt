@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TalkSendHistoryTest {
+    @Test
+    fun quietSpeechHasVisibleVariationEvenWithOneClippedPeak() {
+        val heights = talkWaveformHeights(listOf(0, 16, 128, 512, 2048, 32768))
+        assertEquals(listOf(0f, 0f), heights.take(2))
+        assertTrue(heights[2] in 0.1f..0.2f)
+        assertTrue(heights[3] - heights[2] > 0.15f)
+        assertTrue(heights[4] - heights[3] > 0.3f)
+        assertEquals(1f, heights.last(), 0f)
+        assertTrue(talkWaveformHeights(emptyList()).isEmpty())
+    }
+
     private fun target(server: String, identity: String, kind: TalkTargetKind, name: String) =
         TalkTarget(server, identity, server, kind, name, name)
 

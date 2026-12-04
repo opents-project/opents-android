@@ -19,6 +19,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 internal data class TalkClip(
     val id: String, val time: Long, val name: String, val detail: List<String>,
@@ -107,6 +108,18 @@ internal fun TalkClip.visibleSource(soleServer: Pair<String, String>?): String? 
 
 internal fun TalkClip.matchesSenderFilter(excluded: Set<String>, showOwn: Boolean): Boolean =
     if (outgoing) showOwn else senderUid !in excluded
+
+// Stored values are absolute 16-bit PCM peaks. Scale at display time so old clips benefit too.
+internal fun talkWaveformHeights(peaks: List<Int>): List<Float> {
+    if (peaks.isEmpty()) return emptyList()
+    // An isolated transient should not flatten the rest of the clip. Limit gain on near-silence.
+    val reference = peaks.sorted()[((peaks.size - 1) * 9) / 10].coerceIn(4096, 32768)
+    val noiseFloor = 32
+    return peaks.map { peak ->
+        val signal = peak.coerceIn(noiseFloor, reference) - noiseFloor
+        sqrt(signal.toFloat() / (reference - noiseFloor))
+    }
+}
 
 internal class TalkGroupHistory(context: Context, private val scope: CoroutineScope) {
     private val folder = File(context.noBackupFilesDir, "talk_group_history")
