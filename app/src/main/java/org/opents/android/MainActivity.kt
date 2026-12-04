@@ -702,7 +702,6 @@ private fun Connections(
     var advanced by rememberSaveable { mutableStateOf(false) }
     var managingBookmarks by rememberSaveable { mutableStateOf(false) }
     var bookmarkName by rememberSaveable { mutableStateOf("") }
-    var bookmarkFolder by rememberSaveable { mutableStateOf("") }
     var editingBookmark by rememberSaveable { mutableStateOf(false) }
     var showIdentities by rememberSaveable { mutableStateOf(false) }
     var showMicrophone by rememberSaveable { mutableStateOf(false) }
@@ -719,7 +718,6 @@ private fun Connections(
         openAudioSettings = { showMicrophone = true },
         editFailedConnection = {
             bookmarkName = ""
-            bookmarkFolder = ""
             advanced = true
             model.editFailedConnection()
         },
@@ -734,7 +732,6 @@ private fun Connections(
             update = { model.login = it }, selectIdentity = model::selectIdentity, connect = { connectLogin(login) })
         TextButton(onClick = {
             bookmarkName = suggestedBookmarkName(login.address)
-            bookmarkFolder = ""
             editingBookmark = true
         }, enabled = login.address.isNotBlank(),
             modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -778,15 +775,14 @@ private fun Connections(
     }
     if (managingBookmarks) BookmarkManagement(model, close = { managingBookmarks = false })
     if (editingBookmark) {
-        BookmarkDetailsDialog(bookmarkName, bookmarkFolder, { bookmarkName = it }, { bookmarkFolder = it },
+        BookmarkDetailsDialog(bookmarkName, { bookmarkName = it },
             close = { editingBookmark = false },
             save = {
-                val bookmark = Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim())
+                val bookmark = Bookmark(bookmarkName.trim(), login)
                 model.updateBookmarks { it.save(bookmark, null) }
                 model.showConnectionForm = false
                 editingBookmark = false
                 bookmarkName = ""
-                bookmarkFolder = ""
             })
     }
 }
@@ -843,7 +839,6 @@ private fun NewConnectionDraft(
     var advanced by rememberSaveable { mutableStateOf(false) }
     var savingBookmark by remember { mutableStateOf(false) }
     var bookmarkName by remember { mutableStateOf("") }
-    var bookmarkFolder by remember { mutableStateOf("") }
     val content: @Composable () -> Unit = {
         val failure = model.connectionFailure
         if (model.active) {
@@ -869,7 +864,6 @@ private fun NewConnectionDraft(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(enabled = login.address.isNotBlank(), onClick = {
                         bookmarkName = suggestedBookmarkName(login.address)
-                        bookmarkFolder = ""
                         savingBookmark = true
                     }) { Text(stringResource(R.string.save_bookmark)) }
                     TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
@@ -896,10 +890,10 @@ private fun NewConnectionDraft(
         }
     }
     if (savingBookmark) {
-        BookmarkDetailsDialog(bookmarkName, bookmarkFolder, { bookmarkName = it }, { bookmarkFolder = it },
+        BookmarkDetailsDialog(bookmarkName, { bookmarkName = it },
             close = { savingBookmark = false },
             save = {
-                saveBookmark(Bookmark(bookmarkName.trim(), login, bookmarkFolder.trim()))
+                saveBookmark(Bookmark(bookmarkName.trim(), login))
                 close()
             })
     }

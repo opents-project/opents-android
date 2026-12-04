@@ -182,7 +182,6 @@
     <string name="enter_server_address">Enter server address</string>
     <string name="continue_connection">Continue</string>
     <string name="connection_duplicate_label">%1$d · %2$s</string>
-    <string name="bookmark_group">Group (optional)</string>
     <string name="notifications_blocked_by_system">Android is blocking OpenTS notifications.</string>
     <string name="open_system_notification_settings">Open system notification settings</string>
     <string name="notifications">Notifications</string>

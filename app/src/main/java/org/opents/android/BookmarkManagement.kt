@@ -247,6 +247,7 @@ internal fun BookmarkGroupHeader(
     ListItem(
         modifier = modifier,
         colors = bookmarkRowColors(highlighted),
+        leadingContent = { HomeIcon(R.drawable.ic_bookmark_folder) },
         headlineContent = {
             Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -342,21 +343,14 @@ private fun BookmarkOptions(@StringRes label: Int, actions: List<BookmarkAction>
 @Composable
 internal fun BookmarkDetailsDialog(
     name: String,
-    folder: String,
     nameChanged: (String) -> Unit,
-    folderChanged: (String) -> Unit,
     close: () -> Unit,
     save: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.bookmark)) },
-        text = {
-            Column {
-                Field(stringResource(R.string.name), name, edit = nameChanged)
-                Field(stringResource(R.string.bookmark_group), folder, edit = folderChanged)
-            }
-        },
+        text = { Field(stringResource(R.string.name), name, edit = nameChanged) },
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = save) { Text(stringResource(R.string.save)) }
         },
@@ -385,7 +379,7 @@ internal fun BookmarkEditor(
             navigationIcon = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
             actions = {
                 TextButton(enabled = draft.name.isNotBlank() && login.address.isNotBlank(), onClick = {
-                    save(draft.copy(name = draft.name.trim(), folder = draft.folder.trim()))
+                    save(draft.copy(name = draft.name.trim()))
                 }) { Text(stringResource(R.string.save)) }
             },
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
@@ -396,7 +390,6 @@ internal fun BookmarkEditor(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Field(stringResource(R.string.name), draft.name) { draft = draft.copy(name = it) }
-            Field(stringResource(R.string.bookmark_group), draft.folder) { draft = draft.copy(folder = it) }
             Field(stringResource(R.string.address), login.address) { draft = draft.copy(login = login.copy(address = it)) }
             Field(stringResource(R.string.nickname), login.nickname) { draft = draft.copy(login = login.copy(nickname = it)) }
             Field(stringResource(R.string.server_password), login.password, secret = true) {
