@@ -51,14 +51,13 @@ class VoiceSessionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == DISCONNECT_CONNECTION) {
-            val target = intent.voiceNotificationTarget()
-            if (target != null && foreground) cleanupScope.launch { app.voiceDisconnectRequests.emit(target) }
+        if (intent?.action == DISMISS_LIVE_UPDATE) {
+            liveUpdateDismissed = true
             if (!foreground) stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (intent?.action == DISMISS_LIVE_UPDATE) {
-            liveUpdateDismissed = true
+        if (intent?.action != null) {
+            // A notification from an older build may still hold a service action.
             if (!foreground) stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -175,9 +174,11 @@ class VoiceSessionService : Service() {
                         PendingIntent.getActivity(this@VoiceSessionService, 0, openTalk, PendingIntent.FLAG_IMMUTABLE))
                 }
                 if (ongoingCall != null) {
-                    val disconnect = Intent(this@VoiceSessionService, VoiceSessionService::class.java)
-                        .setAction(DISCONNECT_CONNECTION).withVoiceNotificationTarget(ongoingCall.target)
-                    val hangup = PendingIntent.getService(this@VoiceSessionService, 0, disconnect, PendingIntent.FLAG_IMMUTABLE)
+                    val disconnect = Intent(this@VoiceSessionService, MainActivity::class.java)
+                        .setAction(CONFIRM_DISCONNECT_CONNECTION)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .withVoiceDisconnectRequest(ongoingCall)
+                    val hangup = PendingIntent.getActivity(this@VoiceSessionService, 0, disconnect, PendingIntent.FLAG_IMMUTABLE)
                     val participant = Person.Builder().setName(title).build()
                     setStyle(NotificationCompat.CallStyle.forOngoingCall(participant, hangup))
                     setWhen(ongoingCall.connectedAtMillis)
@@ -212,7 +213,7 @@ class VoiceSessionService : Service() {
     internal companion object {
         const val OPEN_CONNECTION = "org.opents.android.OPEN_VOICE_CONNECTION"
         const val OPEN_TALK = "org.opents.android.OPEN_VOICE_TALK"
-        internal const val DISCONNECT_CONNECTION = "org.opents.android.DISCONNECT_VOICE_CONNECTION"
+        const val CONFIRM_DISCONNECT_CONNECTION = "org.opents.android.CONFIRM_DISCONNECT_VOICE_CONNECTION"
         private const val CHANNEL = "voice_session"
         private const val NOTIFICATION = 30
         private const val REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
@@ -230,4 +231,19 @@ internal fun Intent.voiceNotificationTarget(): VoiceNotificationTarget? {
     val token = data?.takeIf { it.scheme == "opents-voice" }?.schemeSpecificPart ?: return null
     val tabId = getLongExtra(CONNECTION_TAB, 0)
     return if (tabId > 0 && token.isNotBlank()) VoiceNotificationTarget(tabId, token) else null
+}
+
+private const val VOICE_DISCONNECT_SCHEME = "opents-voice-disconnect"
+
+private fun Intent.withVoiceDisconnectRequest(call: VoiceConnectionStatus): Intent =
+    setData(Uri.Builder().scheme(VOICE_DISCONNECT_SCHEME).authority(call.target.connectionToken)
+        .appendPath(call.audioGeneration.toString()).build())
+        .putExtra(CONNECTION_TAB, call.target.tabId)
+
+internal fun Intent.voiceDisconnectRequest(): VoiceDisconnectRequest? {
+    val uri = data?.takeIf { it.scheme == VOICE_DISCONNECT_SCHEME } ?: return null
+    val token = uri.authority?.takeIf(String::isNotBlank) ?: return null
+    val generation = uri.pathSegments.singleOrNull()?.toULongOrNull() ?: return null
+    val tabId = getLongExtra(CONNECTION_TAB, 0).takeIf { it > 0 } ?: return null
+    return VoiceDisconnectRequest(VoiceNotificationTarget(tabId, token), generation)
 }

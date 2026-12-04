@@ -2,6 +2,7 @@ package org.opents.android
 
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 ClientNotifications(application).receive(intent)?.let(hub::receiveNotification)
             VoiceSessionService.OPEN_CONNECTION -> intent.voiceNotificationTarget()?.let(hub::openVoiceNotification)
             VoiceSessionService.OPEN_TALK -> intent.voiceNotificationTarget()?.let(hub::openTalkFromNotification)
+            VoiceSessionService.CONFIRM_DISCONNECT_CONNECTION -> intent.voiceDisconnectRequest()?.let(hub::askVoiceDisconnect)
             else -> intent.dataString?.let(hub::receiveInvite)
         }
     }
@@ -481,6 +483,36 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
             title = { Text(poke.sender) },
             text = { Text(poke.message.ifBlank { stringResource(R.string.poked_you) }) },
             confirmButton = { TextButton(onClick = model::dismissPoke) { Text(stringResource(R.string.close)) } },
+        )
+    }
+    hub.voiceDisconnectConfirmation?.let { confirmation ->
+        AlertDialog(
+            onDismissRequest = { hub.dismissVoiceDisconnect(confirmation.request) },
+            title = { Text(stringResource(R.string.confirm_voice_disconnect, confirmation.server)) },
+            text = if (confirmation.duplicateServer || confirmation.otherConnectedCount > 0) {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (confirmation.duplicateServer) {
+                            val number = stringResource(R.string.connection_tab, confirmation.connectionNumber)
+                            Text(listOfNotNull(number, confirmation.nickname, confirmation.channel).joinToString(" · "))
+                        }
+                        val others = confirmation.otherConnectedCount
+                        if (others > 0) {
+                            Text(pluralStringResource(R.plurals.voice_disconnect_other_connections, others, others))
+                        }
+                    }
+                }
+            } else null,
+            confirmButton = {
+                TextButton(onClick = { hub.confirmVoiceDisconnect(confirmation.request) }) {
+                    Text(stringResource(R.string.disconnect), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { hub.dismissVoiceDisconnect(confirmation.request) }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
         )
     }
 }

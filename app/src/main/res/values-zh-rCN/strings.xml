@@ -189,6 +189,7 @@
     <string name="show_voice_call_chip">显示通话状态胶囊</string>
     <string name="voice_session_notification_about">静默连接通知会显示当前服务器和频道。</string>
     <string name="voice_session_open_talk">打开对讲</string>
+    <string name="confirm_voice_disconnect">断开与 %1$s 的连接？</string>
     <string name="voice_session_active">点按返回 TeamSpeak 会话。</string>
     <string name="temporary_passwords">临时密码</string>
     <string name="temporary_password">临时密码</string>

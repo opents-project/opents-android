@@ -35,4 +35,8 @@
         <item quantity="one">%d other connection</item>
         <item quantity="other">%d other connections</item>
     </plurals>
+    <plurals name="voice_disconnect_other_connections">
+        <item quantity="one">%d other connection will stay online.</item>
+        <item quantity="other">%d other connections will stay online.</item>
+    </plurals>
 </resources>

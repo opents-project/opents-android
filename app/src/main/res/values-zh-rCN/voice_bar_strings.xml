@@ -35,4 +35,7 @@
         <item quantity="one">%d 条其他连接</item>
         <item quantity="other">%d 条其他连接</item>
     </plurals>
+    <plurals name="voice_disconnect_other_connections">
+        <item quantity="other">另 %d 条连接将继续在线。</item>
+    </plurals>
 </resources>

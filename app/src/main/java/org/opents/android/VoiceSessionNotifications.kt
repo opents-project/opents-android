@@ -21,6 +21,27 @@ import androidx.lifecycle.compose.currentStateAsState
 
 internal data class VoiceNotificationTarget(val tabId: Long, val connectionToken: String)
 
+internal data class VoiceDisconnectRequest(val target: VoiceNotificationTarget, val audioGeneration: ULong) {
+    fun matches(connection: VoiceNotificationTarget, currentGeneration: ULong, ready: Boolean): Boolean =
+        ready && target == connection && audioGeneration == currentGeneration
+}
+
+internal data class VoiceDisconnectConfirmation(
+    val request: VoiceDisconnectRequest,
+    val server: String,
+    val duplicateServer: Boolean,
+    val connectionNumber: Int,
+    val nickname: String?,
+    val channel: String?,
+    val otherConnectedCount: Int,
+)
+
+internal fun hasVoiceServerCollision(
+    serverKey: String?, serverName: String, otherServers: List<Pair<String?, String>>,
+): Boolean = otherServers.any { (key, name) ->
+    (serverKey != null && serverKey == key) || (serverName.isNotBlank() && serverName == name)
+}
+
 internal data class VoiceConnectionStatus(
     val target: VoiceNotificationTarget,
     val server: String,
@@ -29,6 +50,7 @@ internal data class VoiceConnectionStatus(
     val connected: Boolean,
     val connectedAtMillis: Long,
     val hasTalkChannels: Boolean = false,
+    val audioGeneration: ULong = 0u,
 )
 
 internal data class VoiceSessionStatus(val connections: List<VoiceConnectionStatus>)

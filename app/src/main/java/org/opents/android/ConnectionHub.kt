@@ -104,6 +104,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
 
     fun select(id: Long) {
         if (id == selectedId) return
+        pendingVoiceDisconnect = null
         val tab = tabs.firstOrNull { it.id == id } ?: return
         selected.model.setVisible(false)
         selectedId = tab.id
@@ -154,28 +155,60 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         val connections = active.sortedByDescending { it.id == selectedId }.map { tab ->
             val snapshot = tab.model.snapshot
             VoiceConnectionStatus(
-                target = VoiceNotificationTarget(tab.id, tab.model.notificationConnection),
+                target = tab.voiceTarget(),
                 server = snapshot?.server.orEmpty(),
                 channel = snapshot?.let { state -> state.rooms.firstOrNull { it.id == state.currentChannel }?.name },
                 reconnecting = snapshot?.reconnecting == true,
                 connected = snapshot?.currentChannel != null && !snapshot.reconnecting && snapshot.error == null,
                 connectedAtMillis = tab.model.voiceConnectedAtMillis,
                 hasTalkChannels = tab.model.talkGroups.groups.isNotEmpty(),
+                audioGeneration = snapshot?.audioGeneration ?: 0u,
             )
         }
         return VoiceSessionStatus(connections)
     }
 
-    init {
-        viewModelScope.launch {
-            getApplication<OpenTsApplication>().voiceDisconnectRequests.collect { target ->
-                findVoiceNotificationTab(target)?.let { close(it.id) }
-            }
-        }
-    }
+    private fun ConnectionTab.voiceTarget() = VoiceNotificationTarget(id, model.notificationConnection)
 
     private fun findVoiceNotificationTab(target: VoiceNotificationTarget): ConnectionTab? = tabs.firstOrNull {
-        it.id == target.tabId && it.model.active && it.model.notificationConnection == target.connectionToken
+        it.model.active && it.voiceTarget() == target
+    }
+
+    private var pendingVoiceDisconnect by mutableStateOf<VoiceDisconnectRequest?>(null)
+
+    internal val voiceDisconnectConfirmation: VoiceDisconnectConfirmation?
+        get() {
+            val request = pendingVoiceDisconnect ?: return null
+            val tab = findVoiceNotificationTab(request.target) ?: return null
+            val state = tab.model.snapshot ?: return null
+            val ready = !state.reconnecting && state.currentChannel != null && state.error == null
+            if (!request.matches(tab.voiceTarget(), state.audioGeneration, ready)) return null
+            val other = tabs.filter { it !== tab && it.model.active }.mapNotNull { it.model.snapshot }
+            val duplicate = hasVoiceServerCollision(state.serverKey, state.server, other.map { it.serverKey to it.server })
+            return VoiceDisconnectConfirmation(
+                request, state.server.ifBlank { tab.model.connectingAddress }, duplicate, tabs.indexOf(tab) + 1,
+                state.selfMember()?.name?.takeIf(String::isNotBlank),
+                state.rooms.firstOrNull { it.id == state.currentChannel }?.name?.takeIf(String::isNotBlank),
+                other.count { !it.reconnecting && it.currentChannel != null && it.error == null },
+            )
+        }
+
+    internal fun askVoiceDisconnect(request: VoiceDisconnectRequest) {
+        val tab = findVoiceNotificationTab(request.target) ?: return
+        val state = tab.model.currentTalkSnapshot() ?: return
+        if (request.matches(tab.voiceTarget(), state.audioGeneration, state.error == null)) pendingVoiceDisconnect = request
+    }
+
+    internal fun dismissVoiceDisconnect(request: VoiceDisconnectRequest) {
+        if (pendingVoiceDisconnect == request) pendingVoiceDisconnect = null
+    }
+
+    internal fun confirmVoiceDisconnect(request: VoiceDisconnectRequest) {
+        if (pendingVoiceDisconnect != request) return
+        pendingVoiceDisconnect = null
+        val tab = findVoiceNotificationTab(request.target) ?: return
+        val state = tab.model.currentTalkSnapshot() ?: return
+        if (request.matches(tab.voiceTarget(), state.audioGeneration, state.error == null)) close(tab.id)
     }
 
     internal fun openVoiceNotification(target: VoiceNotificationTarget) {
