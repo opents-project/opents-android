@@ -341,7 +341,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                             DropdownMenu(menu != null, onDismissRequest = { menu = null }) {
                                 when (menu) {
                                     ConnectedMenu.MAIN -> {
-                                        ConnectedMenuItem(R.string.tree_locate, R.drawable.ic_tree_locate, enabled = state?.currentRoom != null) {
+                                        ConnectedMenuItem(R.string.tree_locate, R.drawable.ic_voice_current_room, enabled = state?.currentRoom != null) {
                                             openPanel(ServerPanel.SHOW_CURRENT_ROOM)
                                         }
                                         if (hasRoomTree && !showRoomActionsInToolbar) {

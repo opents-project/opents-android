@@ -126,6 +126,7 @@ internal fun ConnectedVoiceBar(
                             )
                         }
                         if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.activation_threshold, model.voiceThreshold.roundToInt())) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_menu_threshold), contentDescription = null) },
