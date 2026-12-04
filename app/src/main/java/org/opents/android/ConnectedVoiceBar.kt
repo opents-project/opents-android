@@ -70,12 +70,11 @@ internal fun ConnectedVoiceBar(
     }
     var showAudioMenu by remember { mutableStateOf(false) }
 
-    DisposableEffect(model, shown) {
-        if (shown) model.setVoiceControlsVisible(true)
-        else model.suspendRoomControlsForFullScreenTalk()
-        onDispose { }
+    LaunchedEffect(shown) {
+        if (!shown && model.transmissionMode == TransmissionMode.PUSH_TO_TALK) model.endTalk()
     }
     DisposableEffect(model) {
+        model.setVoiceControlsVisible(true)
         onDispose { model.setVoiceControlsVisible(false) }
     }
 

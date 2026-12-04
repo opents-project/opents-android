@@ -1450,13 +1450,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (!shown) voiceControlsDismissed()
     }
 
-    internal fun suspendRoomControlsForFullScreenTalk() {
-        voiceControlsVisible = false
-        resumeContinuousAfterTalk = null
-        continuousAfterPermission = null
-        endTalk()
-    }
-
     internal fun voiceControlsDismissed() {
         pauseTransientVoice()
         if (voiceApp.voiceActivityResumed || !hasBackgroundCapture()) endTalk()
