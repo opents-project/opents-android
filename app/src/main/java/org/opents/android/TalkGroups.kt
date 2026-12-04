@@ -206,6 +206,7 @@ internal class TalkGroups(
         val generation: ULong, val historyRevision: Long,
     ) {
         val press = TalkPress()
+        val readyToRoute = CompletableDeferred<Unit>()
         var latched by mutableStateOf(false)
         val suppressed = mutableListOf<AndroidVoice>()
         val routes = CopyOnWriteArrayList<Route>()
@@ -281,7 +282,9 @@ internal class TalkGroups(
     }
 
     @SuppressLint("MissingPermission")
-    fun begin(group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>): TalkPress? {
+    fun begin(
+        group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>, waitForLongPress: Boolean,
+    ): TalkPress? {
         if (hold != null || !owner.canStartTalkGroup) return null
         val state = owner.currentTalkSnapshot() ?: return null
         val room = state.currentRoom ?: return null
@@ -292,10 +295,12 @@ internal class TalkGroups(
             request.suppressed += it
         }
         owner.pauseRoomCapture()
+        if (!waitForLongPress) request.readyToRoute.complete(Unit)
         val previous = capture
         capture = scope.launch {
             try {
                 previous?.join()
+                request.readyToRoute.await()
                 request.routingAttempted = true
                 coroutineScope {
                     val ready = CompletableDeferred<Boolean>()
@@ -324,6 +329,11 @@ internal class TalkGroups(
             }
         }
         return request.press
+    }
+
+    fun routeAfterLongPress(press: TalkPress) {
+        val request = hold
+        if (request?.press === press) request.readyToRoute.complete(Unit)
     }
 
     fun latch(press: TalkPress): Boolean {

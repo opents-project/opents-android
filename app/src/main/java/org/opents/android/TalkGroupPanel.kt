@@ -53,6 +53,8 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+private const val HOLD_ONLY_ACTIVATION_MILLIS = 350L
+
 private val talkEditorGroupSaver = Saver<TalkGroup?, String>(
     save = { group -> encodeTalkGroups(listOfNotNull(group)) },
     restore = { decodeTalkGroups(it).singleOrNull() },
@@ -346,13 +348,13 @@ private fun TalkHoldButton(
         !enabled -> R.drawable.ic_tree_mic_off
         else -> R.drawable.ic_tree_mic
     }
-    fun begin(): TalkPress? {
+    fun begin(waitForLongPress: Boolean): TalkPress? {
         if (oldOwner.microphoneMuted || oldOwner.outputMuted || groups.held) return null
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return null
         }
-        return groups.begin(group, oldOwner, peers)
+        return groups.begin(group, oldOwner, peers, waitForLongPress)
     }
     val holdGesture = if (enabled) Modifier.pointerInput(group, owner) {
         awaitEachGesture {
@@ -362,15 +364,26 @@ private fun TalkHoldButton(
                 waitForUpOrCancellation()?.consume()
                 return@awaitEachGesture
             }
-            val press = begin() ?: return@awaitEachGesture
+            val press = begin(waitForLongPress = !group.allowsContinuous) ?: return@awaitEachGesture
             var latchedOnRelease = false
             try {
-                val up = waitForUpOrCancellation()
-                if (up != null) {
-                    up.consume()
-                    if (group.keepsSendingAfterRelease(up.uptimeMillis - down.uptimeMillis,
-                            viewConfiguration.longPressTimeoutMillis)) {
-                        latchedOnRelease = groups.latch(press)
+                if (group.allowsContinuous) {
+                    val up = waitForUpOrCancellation()
+                    if (up != null) {
+                        up.consume()
+                        if (group.keepsSendingAfterRelease(up.uptimeMillis - down.uptimeMillis,
+                                viewConfiguration.longPressTimeoutMillis)) {
+                            latchedOnRelease = groups.latch(press)
+                        }
+                    }
+                } else {
+                    val endedBeforeLongPress = withTimeoutOrNull(HOLD_ONLY_ACTIVATION_MILLIS) {
+                        waitForUpOrCancellation()?.consume()
+                        true
+                    }
+                    if (endedBeforeLongPress == null) {
+                        groups.routeAfterLongPress(press)
+                        waitForUpOrCancellation()?.consume()
                     }
                 }
             } finally {
@@ -396,7 +409,7 @@ private fun TalkHoldButton(
             .then(holdGesture).androidTalkSemantics(group.name, enabled, label, actionLabel) {
                 if (groups.stopLatched(group, oldOwner)) true
                 else {
-                    val press = begin()
+                    val press = begin(waitForLongPress = false)
                     if (press == null) false
                     else if (groups.latch(press)) true
                     else {
