@@ -118,7 +118,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var login by mutableStateOf(store.lastLogin())
     internal var bookmarkLibrary by mutableStateOf(BookmarkLibrary())
         private set
-    val bookmarks: List<Bookmark> get() = bookmarkLibrary.bookmarks
     var active by mutableStateOf(false)
         private set
     internal val hostMessagePreferences = HostMessagePreferences.shared(application)

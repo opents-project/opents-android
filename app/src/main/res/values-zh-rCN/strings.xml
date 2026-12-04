@@ -14,7 +14,6 @@
     <string name="bookmarks">书签</string>
     <string name="empty_bookmarks">已保存的服务器会显示在此处。</string>
     <string name="remove">移除</string>
-    <string name="save_new_bookmark">另存为新书签</string>
     <string name="my_identities">我的身份</string>
     <string name="test_microphone">测试麦克风</string>
     <string name="audio_settings">音频设置</string>
@@ -294,7 +293,6 @@
     <string name="tree_output_muted">扬声器已关闭</string>
     <string name="tree_copy_room_invite">复制房间邀请链接</string>
     <string name="tree_send_private_message">发送私聊</string>
-    <string name="server_management">服务器管理</string>
     <string name="connected_menu_back">返回</string>
     <string name="host_message">主机消息</string>
     <string name="confirm_host_message">确定</string>

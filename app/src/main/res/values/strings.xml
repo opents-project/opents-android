@@ -14,7 +14,6 @@
     <string name="bookmarks">Bookmarks</string>
     <string name="empty_bookmarks">Your saved servers will appear here.</string>
     <string name="remove">Remove</string>
-    <string name="save_new_bookmark">Save as new bookmark</string>
     <string name="my_identities">My identities</string>
     <string name="test_microphone">Test microphone</string>
     <string name="audio_settings">Audio settings</string>
@@ -294,7 +293,6 @@
     <string name="tree_output_muted">Speakers off</string>
     <string name="tree_copy_room_invite">Copy room invite link</string>
     <string name="tree_send_private_message">Send private message</string>
-    <string name="server_management">Server management</string>
     <string name="connected_menu_back">Back</string>
     <string name="host_message">Host Message</string>
     <string name="confirm_host_message">OK</string>
