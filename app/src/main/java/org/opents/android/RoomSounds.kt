@@ -91,10 +91,22 @@ internal class RoomSounds(context: Context) {
 
     var intercomSoundsEnabled by mutableStateOf(preferences.getBoolean("intercom", true))
         private set
+    private val intercomListeners = mutableSetOf<(Boolean) -> Unit>()
+
+    fun addIntercomListener(listener: (Boolean) -> Unit) {
+        intercomListeners += listener
+        listener(intercomSoundsEnabled)
+    }
+
+    fun removeIntercomListener(listener: (Boolean) -> Unit) {
+        intercomListeners -= listener
+    }
 
     fun setIntercomEnabled(enabled: Boolean) {
+        if (intercomSoundsEnabled == enabled) return
         intercomSoundsEnabled = enabled
         preferences.edit().putBoolean("intercom", enabled).apply()
+        intercomListeners.forEach { it(enabled) }
     }
 
     fun playIntercom(cue: IntercomCue) {

@@ -82,7 +82,14 @@ internal class AndroidVoice(
     private val reportEcho: (EchoCancellation) -> Unit,
     private val stopSessionRecording: () -> Unit,
     private val reportGain: (AutomaticGainState) -> Unit,
+    private val sounds: RoomSounds,
 ) {
+    private val updateIntercomReceiveTone = voice::setIntercomReceiveToneEnabled
+
+    init {
+        sounds.addIntercomListener(updateIntercomReceiveTone)
+    }
+
     private val inputRoute = StreamRoute()
     private val outputRoute = StreamRoute()
     internal fun routes() = VoiceRoutes(inputRoute.deviceType(), outputRoute.deviceType())
@@ -316,6 +323,7 @@ internal class AndroidVoice(
     }
 
     fun close() {
+        sounds.removeIntercomListener(updateIntercomReceiveTone)
         setRecorder(null)
         setInputAccess(false)
         stopTalking()

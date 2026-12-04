@@ -1057,7 +1057,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                         releaseAudio()
                         audio = AndroidVoice(
                             audioDevice, connected.audio(), viewModelScope,
-                            { echoCancellation = it }, ::stopRecording, { automaticGainState = it },
+                            { echoCancellation = it }, ::stopRecording, { automaticGainState = it }, sounds,
                         )
                         audio?.blockSpeakers(blockedUids)
                         audio?.filterTalkSenders(talkGroups.filters)

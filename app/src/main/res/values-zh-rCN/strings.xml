@@ -34,7 +34,7 @@
     <string name="audio_playback_volume">语音播放音量</string>
     <string name="audio_volume_percent">%1$d%%</string>
     <string name="audio_intercom_sounds">对讲提示音</string>
-    <string name="audio_intercom_sounds_description">在对讲频道开始或结束发话时播放短提示音。</string>
+    <string name="audio_intercom_sounds_description">在自己开始或结束发话，以及收到的对讲结束时播放短提示音。</string>
     <string name="audio_duck">通话时降低其他应用音量</string>
     <string name="audio_duck_description">其他应用可能会降低音量或暂停播放。</string>
     <string name="audio_duck_adaptive">自适应压低</string>
