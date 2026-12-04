@@ -47,7 +47,6 @@ import androidx.compose.ui.window.DialogProperties
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close: () -> Unit) {
-    var audio by androidx.compose.runtime.saveable.rememberSaveable(model) { mutableStateOf(false) }
     var showUpdates by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
@@ -62,8 +61,6 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
                 Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()
                     .verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    TextButton(onClick = { audio = true }) { Text(stringResource(R.string.audio_settings)) }
-                    HorizontalDivider()
                     SettingsSection(R.string.away_settings) { AwaySettings(model) }
                     HorizontalDivider()
                     SettingsSection(R.string.host_message) {
@@ -85,7 +82,6 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
             }
         }
     }
-    if (audio) MicrophoneTestScreen(model) { audio = false }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
 }
 
