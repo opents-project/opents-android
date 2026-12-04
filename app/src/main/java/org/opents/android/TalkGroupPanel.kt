@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -21,15 +22,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -46,6 +50,8 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private val talkEditorGroupSaver = Saver<TalkGroup?, String>(
     save = { group -> encodeTalkGroups(listOfNotNull(group)) },
@@ -109,15 +115,25 @@ internal fun TalkGroupPanel(
             history.stop()
         }
     }
+    val microphoneMuted = owner.microphoneMuted
+    val outputMuted = owner.outputMuted
+    val blockedNotice = when {
+        microphoneMuted -> R.string.talk_microphone_muted
+        outputMuted -> R.string.voice_output_paused
+        else -> null
+    }
+    if (fullScreen) {
+        FullScreenTalkButtons(groups.groups, owner, models, blockedNotice)
+        return
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.talk_history), style = MaterialTheme.typography.titleMedium)
-                if (fullScreen) owner.snapshot?.server?.takeIf(String::isNotBlank)?.let { server ->
-                    Text(server, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            Text(
+                stringResource(R.string.talk_history),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+            )
             if (groups.groups.isNotEmpty()) {
                 Box {
                     TextButton(onClick = {
@@ -155,10 +171,10 @@ internal fun TalkGroupPanel(
                     Icon(painterResource(R.drawable.ic_talk_delete), stringResource(R.string.talk_clear))
                 }
             }
-            IconButton(onClick = toggleFullScreen) {
+            IconButton(onClick = toggleFullScreen, enabled = groups.groups.isNotEmpty()) {
                 Icon(
-                    painterResource(if (fullScreen) R.drawable.ic_talk_fullscreen_exit else R.drawable.ic_talk_fullscreen),
-                    stringResource(if (fullScreen) R.string.talk_exit_fullscreen else R.string.talk_enter_fullscreen),
+                    painterResource(R.drawable.ic_talk_fullscreen),
+                    stringResource(R.string.talk_enter_fullscreen),
                 )
             }
         }
@@ -184,13 +200,6 @@ internal fun TalkGroupPanel(
                     }
                 }
             } else {
-                val microphoneMuted = owner.microphoneMuted
-                val outputMuted = owner.outputMuted
-                val blockedNotice = when {
-                    microphoneMuted -> R.string.talk_microphone_muted
-                    outputMuted -> R.string.voice_output_paused
-                    else -> null
-                }
                 Column {
                     if (blockedNotice != null) {
                         Text(
@@ -201,15 +210,23 @@ internal fun TalkGroupPanel(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 104.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = if (fullScreen) 304.dp else 204.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(groups.groups, key = { it.id }) { group ->
-                            TalkHoldButton(group, owner, models, blockedNotice)
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val columns = when {
+                            groups.groups.size == 1 -> GridCells.Fixed(1)
+                            groups.groups.size == 2 || maxWidth < 480.dp -> GridCells.Fixed(2)
+                            else -> GridCells.Adaptive(minSize = 104.dp)
+                        }
+                        val buttonHeight = talkButtonMinimumHeight(fullScreen = false)
+                        LazyVerticalGrid(
+                            columns = columns,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = maxOf(204.dp, buttonHeight + 12.dp)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(groups.groups, key = { it.id }) { group ->
+                                TalkHoldButton(group, owner, models, blockedNotice, Modifier.height(buttonHeight))
+                            }
                         }
                     }
                 }
@@ -246,18 +263,71 @@ internal fun TalkGroupPanel(
 }
 
 @Composable
+private fun FullScreenTalkButtons(
+    channels: List<TalkGroup>, owner: ConnectionModel, models: List<ConnectionModel>, blockedNotice: Int?,
+) {
+    if (channels.isEmpty()) return
+
+    val spacing = 8.dp
+    BoxWithConstraints(Modifier.fillMaxSize().padding(spacing)) {
+        val count = channels.size
+        val minimumHeight = talkButtonMinimumHeight(fullScreen = true)
+        val maxColumns = ((maxWidth + spacing) / (104.dp + spacing)).toInt().coerceAtLeast(1)
+        val columns = when (count) {
+            1 -> 1
+            2 -> if (maxWidth > maxHeight) 2 else 1
+            else -> sqrt(count * (maxWidth / maxHeight.coerceAtLeast(1.dp))).roundToInt()
+                .coerceIn(1, minOf(count, maxColumns))
+        }
+        val rows = channels.chunked(columns)
+        val cellHeight = ((maxHeight - spacing * (rows.size - 1)) / rows.size).coerceAtLeast(minimumHeight)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+        ) {
+            items(rows, key = { it.first().id }) { row ->
+                Row(
+                    Modifier.fillMaxWidth().height(cellHeight),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                ) {
+                    for (channel in row) key(channel.id) {
+                        TalkHoldButton(
+                            channel, owner, models, blockedNotice,
+                            Modifier.weight(1f).fillMaxHeight(), fullScreen = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun talkButtonMinimumHeight(fullScreen: Boolean) = with(LocalDensity.current) {
+    val typography = MaterialTheme.typography
+    if (fullScreen) {
+        maxOf(76.dp, typography.titleMedium.lineHeight.toDp() * 2 + typography.labelSmall.lineHeight.toDp() + 16.dp)
+    } else {
+        maxOf(56.dp, typography.labelLarge.lineHeight.toDp() + 16.dp)
+    }
+}
+
+@Composable
 private fun TalkHoldButton(
     group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>, blocked: Int?,
+    modifier: Modifier, fullScreen: Boolean = false,
 ) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val peers by rememberUpdatedState(models)
     val oldOwner by rememberUpdatedState(owner)
     val groups = owner.talkGroups
-    val enabled = blocked == null
+    val anotherChannelHeld = groups.heldGroupId?.let { it != group.id } == true
+    val enabled = blocked == null && !anotherChannelHeld
     val sending = enabled && groups.sending == group.id
     val latched = enabled && groups.latchedGroupId == group.id
     val label = stringResource(blocked ?: when {
+        anotherChannelHeld -> R.string.talk_other_channel_active
         latched && sending -> R.string.talk_continuous_sending
         latched -> R.string.talk_continuous_waiting
         sending -> R.string.talk_sending
@@ -265,6 +335,17 @@ private fun TalkHoldButton(
         else -> R.string.talk_hold
     })
     val actionLabel = stringResource(if (latched) R.string.talk_stop_continuous else R.string.talk_start_continuous)
+    val visibleLabel = when {
+        latched -> stringResource(R.string.talk_tap_to_stop)
+        sending -> stringResource(R.string.talk_sending)
+        else -> group.name
+    }
+    val icon = when {
+        latched -> R.drawable.ic_talk_stop
+        sending -> R.drawable.ic_tree_wave
+        !enabled -> R.drawable.ic_tree_mic_off
+        else -> R.drawable.ic_tree_mic
+    }
     fun begin(): TalkPress? {
         if (oldOwner.microphoneMuted || oldOwner.outputMuted || groups.held) return null
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -298,20 +379,21 @@ private fun TalkHoldButton(
         }
     } else Modifier
     val colors = MaterialTheme.colorScheme
+    val dark = isSystemInDarkTheme()
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.medium,
         color = when {
             !enabled -> colors.onSurface.copy(alpha = 0.12f)
-            sending || latched -> colors.errorContainer
-            else -> colors.secondaryContainer
+            sending || latched -> if (dark) Color(0xFF245438) else Color(0xFFBFEDC9)
+            else -> colors.surfaceContainerHighest
         },
         contentColor = when {
             !enabled -> colors.onSurface.copy(alpha = 0.38f)
-            sending || latched -> colors.onErrorContainer
-            else -> colors.onSecondaryContainer
+            sending || latched -> if (dark) Color(0xFFD7F8DE) else Color(0xFF123B24)
+            else -> colors.onSurface
         },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)
-            .then(holdGesture).androidTalkSemantics(enabled, label, actionLabel) {
+        modifier = modifier.fillMaxWidth()
+            .then(holdGesture).androidTalkSemantics(group.name, enabled, label, actionLabel) {
                 if (groups.stopLatched(group, oldOwner)) true
                 else {
                     val press = begin()
@@ -325,33 +407,50 @@ private fun TalkHoldButton(
             },
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(
-                group.name, style = MaterialTheme.typography.labelLarge,
-                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            )
-            Text(
-                if (sending || latched) label else "", Modifier.clearAndSetSemantics { },
-                style = MaterialTheme.typography.labelSmall, minLines = 2, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(
+                    if (fullScreen) group.name else visibleLabel,
+                    Modifier.clearAndSetSemantics { },
+                    style = if (fullScreen) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+                    maxLines = if (fullScreen) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (fullScreen && (sending || latched || blocked != null)) {
+                Text(
+                    if (blocked != null) label else visibleLabel,
+                    Modifier.clearAndSetSemantics { },
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
 
-private fun Modifier.androidTalkSemantics(enabled: Boolean, label: String, actionLabel: String, action: () -> Boolean) =
-    this.then(Modifier.semantics(mergeDescendants = true) {
-        role = Role.Button
-        stateDescription = label
-        if (enabled) {
-            onClick(label = actionLabel, action = action)
-        } else {
-            disabled()
-        }
-    })
+private fun Modifier.androidTalkSemantics(
+    name: String, enabled: Boolean, label: String, actionLabel: String, action: () -> Boolean,
+) = semantics(mergeDescendants = true) {
+    role = Role.Button
+    contentDescription = name
+    stateDescription = label
+    if (enabled) {
+        onClick(label = actionLabel, action = action)
+    } else {
+        disabled()
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

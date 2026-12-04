@@ -1195,7 +1195,7 @@ private fun Connected(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (state.reconnecting) {
+        if (state.reconnecting && !fullScreenTalk) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.reconnecting), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }

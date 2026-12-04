@@ -189,6 +189,7 @@ internal class TalkGroups(
     private var hold by mutableStateOf<Hold?>(null)
     private var capture: Job? = null
     val held get() = hold != null
+    val heldGroupId get() = hold?.group?.id
     val latchedGroupId get() = hold?.takeIf { it.latched }?.group?.id
 
     private data class Route(

@@ -9,7 +9,7 @@
     <string name="talk_new">新建对讲频道</string>
     <string name="talk_name">对讲频道名称</string>
     <string name="talk_hold">按住对讲</string>
-    <string name="talk_sending">对讲中</string>
+    <string name="talk_sending">对讲中…</string>
     <string name="talk_history_failed">无法保存或回听对讲语音</string>
     <string name="talk_not_played">未实时播放</string>
     <string name="talk_replay">回听语音</string>
@@ -48,6 +48,8 @@
     <string name="talk_allow_continuous">允许连续说话</string>
     <string name="talk_continuous_sending">持续对讲 · 点按停止</string>
     <string name="talk_continuous_waiting">准备对讲 · 点按停止</string>
+    <string name="talk_other_channel_active">其他频道正在对讲</string>
+    <string name="talk_tap_to_stop">点按停止</string>
     <string name="talk_tap_or_hold">轻点或按住发话</string>
     <string name="talk_start_continuous">开始对讲</string>
     <string name="talk_stop_continuous">停止对讲</string>
