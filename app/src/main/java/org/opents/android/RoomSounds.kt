@@ -25,6 +25,11 @@ internal enum class RoomCue(val clip: Int, val label: Int, val preferenceKey: St
     MEMBER_LEFT(R.raw.cue_member_left, R.string.cue_member_left),
 }
 
+internal enum class IntercomCue(val clip: Int) {
+    START(R.raw.intercom_start),
+    END(R.raw.intercom_end),
+}
+
 internal data class RoomPresence(val room: ULong, val peers: Set<UShort>)
 
 internal class RoomCueTracker {
@@ -57,6 +62,7 @@ internal class RoomSounds(context: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
     ).build()
     private val ids: Map<RoomCue, Int>
+    private val intercomIds: Map<IntercomCue, Int>
 
     init {
         pool.setOnLoadCompleteListener { _, sample, status ->
@@ -67,6 +73,7 @@ internal class RoomSounds(context: Context) {
             }
         }
         ids = RoomCue.entries.associateWith { pool.load(app, it.clip, 1) }
+        intercomIds = IntercomCue.entries.associateWith { pool.load(app, it.clip, 1) }
     }
 
     fun enabled(cue: RoomCue) = preferences.getBoolean(cue.preferenceKey ?: cue.name, true)
@@ -82,6 +89,21 @@ internal class RoomSounds(context: Context) {
         if (id in loaded) playSample(id) else if (id != 0) pending[id] = allowed
     }
 
+    var intercomSoundsEnabled by mutableStateOf(preferences.getBoolean("intercom", true))
+        private set
+
+    fun setIntercomEnabled(enabled: Boolean) {
+        intercomSoundsEnabled = enabled
+        preferences.edit().putBoolean("intercom", enabled).apply()
+    }
+
+    fun playIntercom(cue: IntercomCue) {
+        if (!intercomSoundsEnabled) return
+        // An unloaded clip would no longer match the live transition when it becomes ready.
+        val id = intercomIds.getValue(cue)
+        if (id in loaded) playSample(id)
+    }
+
     fun stopAll() {
         pending.clear()
         recentStreams.forEach(pool::stop)
@@ -95,8 +117,9 @@ internal class RoomSounds(context: Context) {
             recentStreams.addLast(stream)
         }
         if (BuildConfig.DEBUG) {
-            val cue = ids.entries.firstOrNull { it.value == id }?.key
-            android.util.Log.d("OpenTSRoomSound", "${cue?.name} SoundPool stream=$stream")
+            val cue = ids.entries.firstOrNull { it.value == id }?.key?.name
+                ?: intercomIds.entries.firstOrNull { it.value == id }?.key?.let { "INTERCOM_${it.name}" }
+            android.util.Log.d("OpenTSRoomSound", "$cue SoundPool stream=$stream")
         }
     }
 

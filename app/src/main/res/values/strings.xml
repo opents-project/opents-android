@@ -33,6 +33,8 @@
     <string name="audio_current_output">Current output · %1$s</string>
     <string name="audio_playback_volume">Voice playback volume</string>
     <string name="audio_volume_percent">%1$d%%</string>
+    <string name="audio_intercom_sounds">Intercom sounds</string>
+    <string name="audio_intercom_sounds_description">Play a short sound when you start or stop transmitting in an intercom channel.</string>
     <string name="audio_duck">Lower other apps during calls</string>
     <string name="audio_duck_description">Other apps may lower their volume or pause playback.</string>
     <string name="audio_duck_adaptive">Adaptive ducking</string>

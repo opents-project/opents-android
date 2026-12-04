@@ -168,11 +168,29 @@ internal fun encodeTalkGroups(value: List<TalkGroup>): String = JSONArray(value.
     }))
 }).toString()
 
+internal class IntercomFeedback(private val emit: (IntercomCue) -> Unit) {
+    private var started = false
+    private var finished = false
+
+    fun sent() {
+        if (started || finished) return
+        started = true
+        emit(IntercomCue.START)
+    }
+
+    fun finish() {
+        if (finished) return
+        finished = true
+        if (started) emit(IntercomCue.END)
+    }
+}
+
 internal class TalkGroups(
     private val context: Context,
     private val scope: CoroutineScope,
     private val device: AndroidAudioDevice,
 ) {
+    private val sounds = RoomSounds.get(context)
     private val preferences = context.getSharedPreferences("talk_groups_v1", Context.MODE_PRIVATE)
     private val legacy = context.getSharedPreferences("whisper_targets_v1", Context.MODE_PRIVATE)
     val history = TalkGroupHistory(context, scope, device)
@@ -203,7 +221,7 @@ internal class TalkGroups(
 
     private class Hold(
         val owner: ConnectionModel, val group: TalkGroup, val room: ULong,
-        val generation: ULong, val historyRevision: Long,
+        val generation: ULong, val historyRevision: Long, val feedback: IntercomFeedback,
     ) {
         val press = TalkPress()
         val readyToRoute = CompletableDeferred<Unit>()
@@ -284,11 +302,16 @@ internal class TalkGroups(
     @SuppressLint("MissingPermission")
     fun begin(
         group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>, waitForLongPress: Boolean,
+        haptic: () -> Unit,
     ): TalkPress? {
         if (hold != null || !owner.canStartTalkGroup) return null
         val state = owner.currentTalkSnapshot() ?: return null
         val room = state.currentRoom ?: return null
-        val request = Hold(owner, group, room, state.audioGeneration, history.revision)
+        val feedback = IntercomFeedback { cue ->
+            if (!owner.outputMuted) sounds.playIntercom(cue)
+            haptic()
+        }
+        val request = Hold(owner, group, room, state.audioGeneration, history.revision, feedback)
         hold = request
         models.mapNotNull { it.talkAudio }.distinct().forEach {
             it.suppressRoom(true)
@@ -325,7 +348,10 @@ internal class TalkGroups(
                 finishTemporaryReturns(request)
                 request.history.markUnavailable(request.disconnectedTargets)
                 publish(request, request.history.finish(request.routingAttempted))
-                if (hold === request && request.latched) end()
+                if (hold === request) {
+                    request.feedback.finish()
+                    if (request.latched) end()
+                }
             }
         }
         return request.press
@@ -455,7 +481,10 @@ internal class TalkGroups(
                 if (nowSending != reportedSending) {
                     reportedSending = nowSending
                     scope.launch {
-                        if (hold === request) sending = request.group.id.takeIf { nowSending }
+                        if (hold === request) {
+                            sending = request.group.id.takeIf { nowSending }
+                            if (nowSending) request.feedback.sent()
+                        }
                     }
                 }
                 if (alive.isNotEmpty()) {
@@ -497,6 +526,7 @@ internal class TalkGroups(
         request.released = true
         closeRoutes(request)
         hold = null
+        request.feedback.finish()
         capture?.cancel()
         finishTemporaryReturns(request)
         request.suppressed.forEach { it.suppressRoom(false) }

@@ -2,6 +2,7 @@ package org.opents.android
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -53,7 +55,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-private const val HOLD_ONLY_ACTIVATION_MILLIS = 350L
+private const val HOLD_ONLY_ACTIVATION_MILLIS = 150L
 
 private val talkEditorGroupSaver = Saver<TalkGroup?, String>(
     save = { group -> encodeTalkGroups(listOfNotNull(group)) },
@@ -320,6 +322,7 @@ private fun TalkHoldButton(
     modifier: Modifier, fullScreen: Boolean = false,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val peers by rememberUpdatedState(models)
     val oldOwner by rememberUpdatedState(owner)
@@ -354,7 +357,9 @@ private fun TalkHoldButton(
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return null
         }
-        return groups.begin(group, oldOwner, peers, waitForLongPress)
+        return groups.begin(group, oldOwner, peers, waitForLongPress) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
     }
     val holdGesture = if (enabled) Modifier.pointerInput(group, owner) {
         awaitEachGesture {
