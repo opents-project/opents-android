@@ -245,6 +245,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     private fun create(): ConnectionTab {
         val store = ViewModelStore()
         val model = ViewModelProvider(store, factory)[ConnectionModel::class.java]
+        model.canBecomeAvailable = { tabs.all { it.model === model || it.model.parkedForAnotherConnection } }
         model.setVisible(false)
         return ConnectionTab(++generation, model, store)
     }

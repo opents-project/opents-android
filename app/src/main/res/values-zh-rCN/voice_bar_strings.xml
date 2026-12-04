@@ -38,4 +38,8 @@
     <plurals name="voice_disconnect_other_connections">
         <item quantity="other">另 %d 条连接将继续在线。</item>
     </plurals>
+    <string name="local_mute_microphone">关闭本机 OpenTS 麦克风</string>
+    <string name="local_unmute_microphone">打开本机 OpenTS 麦克风</string>
+    <string name="local_mute_output">静音本机 OpenTS 扬声器并暂停发言</string>
+    <string name="local_unmute_output">恢复本机 OpenTS 扬声器</string>
 </resources>

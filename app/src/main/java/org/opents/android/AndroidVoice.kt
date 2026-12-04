@@ -163,7 +163,8 @@ internal class AndroidVoice(
     fun groupWhisperActive(token: ULong) = voice.groupWhisperActive(token)
     fun groupWhisperHasSent(token: ULong) = voice.groupWhisperHasSent(token)
     fun endGroupWhisper(token: ULong) = voice.endGroupWhisper(token)
-    fun submitGroupPcm(token: ULong, frame: List<Float>) = voice.submitPcm(token, frame)
+    fun groupWhisperReceipt(token: ULong, segment: ULong) = voice.groupWhisperReceipt(token, segment)
+    fun submitGroupPcm(token: ULong, segment: ULong, frame: List<Float>) = voice.submitGroupPcm(token, segment, frame)
     fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
     fun memberQuality(member: uniffi.opents_core.RoomMember) = if (member.isSelf) {
         voice.connectionQuality()

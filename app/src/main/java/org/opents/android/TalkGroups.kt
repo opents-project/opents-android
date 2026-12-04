@@ -6,6 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +20,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import uniffi.opents_core.GroupWhisperReceipt
 import uniffi.opents_core.Snapshot
 import uniffi.opents_core.WhisperTargets
 
@@ -31,6 +38,9 @@ internal data class TalkTarget(
 
 internal data class TalkGroup(val id: String, val name: String, val targets: List<TalkTarget>)
 
+internal val Snapshot.confirmedTalkAway: Boolean
+    get() = connectedChatAccount() != null && selfMember()?.awayMessage != null
+
 internal fun Snapshot.talkTargets(): List<TalkTarget> {
     val account = connectedChatAccount() ?: return emptyList()
     val members = rooms.flatMap { it.memberDetails }.filterNot { it.isSelf }
@@ -45,26 +55,28 @@ internal fun Snapshot.talkTargets(): List<TalkTarget> {
         .distinctBy { it.key }
 }
 
-internal data class ResolvedTalkTargets(val wire: WhisperTargets?, val opened: List<TalkTarget>, val failed: Boolean)
+internal data class ResolvedTalkTargets(
+    val wire: WhisperTargets?, val opened: List<TalkTarget>, val unavailable: List<TalkTarget>,
+    val membersByTarget: Map<TalkTarget, Map<String, String>> = emptyMap(),
+) {
+    val failed get() = unavailable.isNotEmpty()
+}
 
 internal fun Snapshot.resolveTalkTargets(targets: List<TalkTarget>): ResolvedTalkTargets {
-    val account = connectedChatAccount() ?: return ResolvedTalkTargets(null, emptyList(), true)
+    val account = connectedChatAccount() ?: return ResolvedTalkTargets(null, emptyList(), targets)
     val people = rooms.flatMap { it.memberDetails }.filterNot { it.isSelf }
     val channels = linkedSetOf<ULong>()
     val uids = linkedSetOf<String>()
     val opened = mutableListOf<TalkTarget>()
-    var failed = false
+    val membersByTarget = mutableMapOf<TalkTarget, Map<String, String>>()
     for (target in targets) {
-        if (target.account != account) {
-            failed = true
-            continue
-        }
+        if (target.account != account) continue
         val id = target.id.toULongOrNull()
         if (target.kind == TalkTargetKind.CHANNEL) {
             if (id != null && rooms.any { it.id == id }) {
                 channels.add(id)
                 opened += target
-            } else failed = true
+            }
             continue
         }
         val matches = people.asSequence().filter {
@@ -74,13 +86,46 @@ internal fun Snapshot.resolveTalkTargets(targets: List<TalkTarget>): ResolvedTal
                 TalkTargetKind.CHANNEL_GROUP -> it.channelGroup?.id == id
                 TalkTargetKind.CHANNEL -> false
             }
-        }.mapNotNull { it.uid?.takeIf(String::isNotBlank) }.distinct().sorted().toList()
-        uids += matches
-        if (matches.isEmpty()) failed = true else opened += target
+        }.mapNotNull { member -> member.uid?.takeIf(String::isNotBlank)?.let { it to member.name } }
+            .toMap().toSortedMap()
+        uids += matches.keys
+        if (matches.isNotEmpty()) {
+            opened += target
+            membersByTarget[target] = matches
+        }
     }
-    if (channels.size + uids.size > 32) return ResolvedTalkTargets(null, emptyList(), true)
+    if (channels.size + uids.size > 32) return ResolvedTalkTargets(null, emptyList(), targets)
     val wire = if (channels.isEmpty() && uids.isEmpty()) null else WhisperTargets(channels.toList(), uids.toList())
-    return ResolvedTalkTargets(wire, opened, failed)
+    return ResolvedTalkTargets(wire, opened, targets - opened.toSet(), membersByTarget)
+}
+
+internal data class TalkRouteResult(
+    val sent: List<TalkTarget>, val missingMembers: Map<TalkTarget, List<String>>,
+)
+
+internal fun openedTalkTargets(
+    targets: List<TalkTarget>,
+    membersByTarget: Map<TalkTarget, Map<String, String>>,
+    receipt: GroupWhisperReceipt,
+): TalkRouteResult {
+    val channels = receipt.channels.toSet()
+    val uids = receipt.clientUids.toSet()
+    val sent = mutableListOf<TalkTarget>()
+    val missing = linkedMapOf<TalkTarget, List<String>>()
+    for (target in targets) {
+        if (target.kind == TalkTargetKind.CHANNEL) {
+            if (target.id.toULongOrNull() in channels) sent += target else missing[target] = emptyList()
+        } else {
+            val expected = membersByTarget[target].orEmpty()
+            val hasRecipient = expected.keys.any { it in uids }
+            val absent = expected.filterKeys { it !in uids }
+            if (hasRecipient) sent += target
+            if (!hasRecipient || absent.isNotEmpty()) {
+                missing[target] = if (hasRecipient) absent.values.filter(String::isNotBlank).distinct() else emptyList()
+            }
+        }
+    }
+    return TalkRouteResult(sent, missing)
 }
 
 internal fun decodeLegacyTalkTargets(account: ChatHistoryAccount, serverName: String, text: String): List<TalkTarget> {
@@ -133,16 +178,17 @@ internal class TalkGroups(
     val hasSenderFilters get() = filters.isNotEmpty() || !showOwnHistory
     var sending by mutableStateOf<String?>(null)
         private set
-    var unavailableServers by mutableStateOf(emptyList<String>())
-        private set
-    var inputFailed by mutableStateOf(false)
-        private set
     private var hold by mutableStateOf<Hold?>(null)
     private var capture: Job? = null
     val held get() = hold != null
 
     private data class Route(
         val audio: AndroidVoice, val token: ULong, val targets: List<TalkTarget>,
+        val membersByTarget: Map<TalkTarget, Map<String, String>>,
+    )
+
+    private data class PendingSegment(
+        val number: ULong, val time: Long, val routes: List<Route>, val samples: ShortArray,
     )
 
     private class Hold(
@@ -150,7 +196,13 @@ internal class TalkGroups(
         val generation: ULong, val historyRevision: Long,
     ) {
         val suppressed = mutableListOf<AndroidVoice>()
-        val routes = mutableListOf<Route>()
+        val routes = CopyOnWriteArrayList<Route>()
+        val temporaryReturns = mutableSetOf<ConnectionModel>()
+        @Volatile var openingComplete = false
+        @Volatile var released = false
+        var routingAttempted = false
+        val disconnectedTargets = mutableListOf<TalkTarget>()
+        val history = TalkSendHistory(group)
     }
 
     private fun readGroups() = runCatching {
@@ -217,8 +269,6 @@ internal class TalkGroups(
         if (hold != null || !owner.canStartTalkGroup) return false
         val state = owner.currentTalkSnapshot() ?: return false
         val channel = state.currentChannel ?: return false
-        inputFailed = false
-        unavailableServers = emptyList()
         val request = Hold(owner, group, channel, state.audioGeneration, history.revision)
         hold = request
         models.mapNotNull { it.talkAudio }.distinct().forEach {
@@ -231,81 +281,127 @@ internal class TalkGroups(
             try {
                 previous?.join()
                 device.communication.capture {
-                    openRoutes(request, models)
-                    if (request.routes.isEmpty()) return@capture
-                    withContext(Dispatchers.IO) {
-                        record(request)
+                    request.routingAttempted = true
+                    coroutineScope {
+                        val ready = CompletableDeferred<Boolean>()
+                        val opening = launch {
+                            openRoutes(request, models, ready)
+                            request.openingComplete = true
+                            ready.complete(false)
+                        }
+                        try {
+                            if (ready.await()) withContext(Dispatchers.IO) { record(request) }
+                        } finally {
+                            opening.cancelAndJoin()
+                        }
                     }
                 }
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
                 android.util.Log.w("OpenTS.Audio", "Talk group capture failed", failure)
-                inputFailed = true
+                request.history.microphoneFailed = true
             } finally {
                 closeRoutes(request)
+                finishTemporaryReturns(request)
+                request.history.markUnavailable(request.disconnectedTargets)
+                publish(request, request.history.finish(request.routingAttempted))
             }
         }
         return true
     }
 
-    private fun openRoutes(request: Hold, models: List<ConnectionModel>) {
-        val failures = mutableListOf<String>()
-        for ((account, targets) in request.group.targets.groupBy { it.account }) {
-            val serverName = targets.first().routeName
-            val opened = models.firstNotNullOfOrNull { model ->
-                val state = model.currentTalkSnapshot() ?: return@firstNotNullOfOrNull null
-                if (state.connectedChatAccount() != account) return@firstNotNullOfOrNull null
-                val audio = model.talkAudio ?: return@firstNotNullOfOrNull null
-                val resolution = state.resolveTalkTargets(targets)
-                val wire = resolution.wire ?: return@firstNotNullOfOrNull null
-                val token = audio.beginGroupWhisper(wire)
-                if (token == 0uL) return@firstNotNullOfOrNull null
-                if (resolution.failed) failures += serverName
-                Route(audio, token, resolution.opened)
+    private suspend fun openRoutes(
+        request: Hold, models: List<ConnectionModel>, ready: CompletableDeferred<Boolean>,
+    ) = coroutineScope {
+        request.group.targets.groupBy { it.account }.map { (account, targets) ->
+            async {
+                val candidates = models.mapNotNull { model ->
+                    val state = model.currentTalkSnapshot() ?: return@mapNotNull null
+                    if (state.connectedChatAccount() != account ||
+                        state.resolveTalkTargets(targets).wire == null) return@mapNotNull null
+                    model to state
+                }.sortedBy { (_, state) -> state.confirmedTalkAway }
+                val opened = candidates.firstNotNullOfOrNull { (model, state) ->
+                    request.temporaryReturns += model
+                    val route = openRoute(request, model, state, targets)
+                    if (route == null) {
+                        model.finishGroupTalkReturn(request)
+                        request.temporaryReturns -= model
+                    }
+                    route
+                }
+                if (opened != null) {
+                    request.routes += opened
+                    ready.complete(true)
+                }
             }
-            if (opened == null) failures += serverName else request.routes += opened
+        }.awaitAll()
+    }
+
+    private suspend fun openRoute(
+        request: Hold, model: ConnectionModel, initial: Snapshot, targets: List<TalkTarget>,
+    ): Route? {
+        val state = model.returnForGroupTalk(request, initial) ?: return null
+        if (hold !== request || request.released) return null
+        val audio = model.talkAudio ?: return null
+        val resolution = state.resolveTalkTargets(targets)
+        val wire = resolution.wire ?: return null
+        val token = audio.beginGroupWhisper(wire)
+        if (token == 0uL) return null
+        return Route(audio, token, resolution.opened, resolution.membersByTarget)
+    }
+
+    private fun finishTemporaryReturns(request: Hold) {
+        request.temporaryReturns.forEach { it.finishGroupTalkReturn(request) }
+        request.temporaryReturns.clear()
+    }
+
+    private fun publish(request: Hold, entry: TalkSendHistory.Entry?) {
+        if (entry != null) scope.launch {
+            history.add(entry.clip, entry.samples, request.historyRevision)
         }
-        unavailableServers = failures.distinct()
     }
 
     private suspend fun record(request: Hold) {
-        val routes = request.routes.toList()
         val pcm = ShortArray(16_000 * 60)
         var size = 0
         var timestamp = System.currentTimeMillis()
-        var opened = routes
+        var opened = emptyList<Route>()
+        var segment = 1uL
+        val pending = ArrayDeque<PendingSegment>()
         fun finish() {
-            val sent = opened.filter { it.audio.groupWhisperHasSent(it.token) }
-            if (size > 0 && sent.isNotEmpty()) {
-                val destinations = sent.flatMap { it.targets }.distinctBy { it.key }
-                val details = destinations.groupBy { it.account }.values
-                val qualified = details.map { targets ->
-                    val first = targets.first()
-                    val label = first.serverName.ifBlank { first.server }
-                    val routeLabel = if (details.count { it.first().server == first.server } > 1) first.routeName else label
-                    "$routeLabel · ${targets.joinToString { it.name }}"
-                }
-                val clip = TalkClip(UUID.randomUUID().toString(), timestamp, request.group.name,
-                    qualified, outgoing = true, targetNames = destinations.map { it.name },
-                    serverKeys = details.map { it.first().server })
-                val samples = pcm.copyOf(size)
-                scope.launch { history.add(clip, samples, request.historyRevision) }
+            if (size > 0) {
+                pending += PendingSegment(segment++, timestamp, opened, pcm.copyOf(size))
+                size = 0
             }
-            size = 0
+        }
+        fun drain() {
+            while (pending.isNotEmpty()) {
+                val next = pending.first()
+                val receipts = next.routes.map { it.audio.groupWhisperReceipt(it.token, next.number) }
+                if (receipts.any { !it.complete }) return
+                pending.removeFirst()
+                val results = next.routes.zip(receipts).map { (route, receipt) ->
+                    openedTalkTargets(route.targets, route.membersByTarget, receipt)
+                }
+                val missingMembers = results.flatMap { it.missingMembers.entries }.associate { it.toPair() }
+                val actual = results.flatMap { it.sent }.distinctBy { it.key }
+                publish(request, request.history.segment(next.time, actual, next.samples, missingMembers))
+            }
         }
         var reportedSending = false
         try {
             captureCommunicationAudio({}) { samples ->
-                val alive = routes.filter { it.audio.groupWhisperActive(it.token) }
+                val alive = request.routes.filter { it.audio.groupWhisperActive(it.token) }
                 if (alive != opened) {
-                    finish()
+                    val lost = opened - alive.toSet()
+                    if (lost.isNotEmpty()) finish()
                     opened = alive
-                    scope.launch {
-                        if (hold === request) {
-                            unavailableServers = (unavailableServers + (routes - alive.toSet())
-                                .flatMap { route -> route.targets.map { it.routeName } }).distinct()
-                            if (alive.isEmpty()) {
+                    if (!request.released && lost.isNotEmpty()) {
+                        request.history.markUnavailable(lost.flatMap { it.targets })
+                        if (alive.isEmpty() && request.openingComplete) scope.launch {
+                            if (hold === request) {
                                 sending = null
                                 capture?.cancel()
                             }
@@ -321,7 +417,7 @@ internal class TalkGroups(
                 }
                 if (alive.isNotEmpty()) {
                     val frame = samples.map { it / 32768f }
-                    alive.forEach { it.audio.submitGroupPcm(it.token, frame) }
+                    alive.forEach { it.audio.submitGroupPcm(it.token, segment, frame) }
                 }
                 if (alive.isNotEmpty()) {
                     if (size == 0) {
@@ -334,9 +430,12 @@ internal class TalkGroups(
                         finish()
                     }
                 }
+                drain()
             }
         } finally {
             finish()
+            request.routes.forEach { it.audio.endGroupWhisper(it.token) }
+            drain()
         }
     }
 
@@ -351,9 +450,11 @@ internal class TalkGroups(
 
     fun end() {
         val request = hold ?: return
+        request.released = true
         closeRoutes(request)
         hold = null
         capture?.cancel()
+        finishTemporaryReturns(request)
         request.suppressed.forEach { it.suppressChannel(false) }
         request.owner.resumeChannelCapture()
     }
@@ -363,15 +464,20 @@ internal class TalkGroups(
         if (request.owner === owner && (state.reconnecting || state.currentChannel != request.channel ||
                 state.audioGeneration != request.generation)) {
             end()
+            return
         }
+
     }
 
     fun connectionAudioLost(owner: ConnectionModel, audio: AndroidVoice) {
         val request = hold ?: return
+        val disconnected = request.routes.filter { it.audio === audio }
+        request.disconnectedTargets += disconnected.flatMap { it.targets }
         if (request.owner === owner) {
             end()
         } else {
-            request.routes.filter { it.audio === audio }.forEach { audio.endGroupWhisper(it.token) }
+            disconnected.forEach { audio.endGroupWhisper(it.token) }
+            if (request.temporaryReturns.remove(owner)) owner.finishGroupTalkReturn(request)
         }
     }
 }

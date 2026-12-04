@@ -9,7 +9,6 @@
     <string name="tree_options">Channel tree options</string>
     <string name="tree_away">Away</string>
     <string name="tree_mic_muted">Microphone off</string>
-    <string name="tree_enable_mic">Enable microphone</string>
     <string name="tree_talk_power_required">Talk power required</string>
     <string name="tree_blocked">Blocked locally</string>
     <string name="tree_local_mute">Muted locally</string>

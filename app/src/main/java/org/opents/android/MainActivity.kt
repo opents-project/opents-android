@@ -211,8 +211,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
             },
         )
     }
-    val awayTarget = model.awayTarget
-    var awayEditor by remember(awayTarget) { mutableStateOf(false) }
+    var awayEditor by remember { mutableStateOf(false) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
     var showClientDiagnostics by rememberSaveable { mutableStateOf(false) }
     var manageConnectedBookmarks by remember(selected.id, model.active) { mutableStateOf(false) }
@@ -264,8 +263,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
         if (wide && hub.tabs.size > 1) {
             hub.tabs.forEachIndexed { index, tab ->
                 key(tab.id) {
-                    ConnectionTabRow(tab, index, selected.id == tab.id,
-                        select = { hub.select(tab.id) }, close = { closeTab(tab.id) })
+                    ConnectionTabRow(connectionSwitcherLabel(hub.tabs, index), selected.id == tab.id) {
+                        hub.select(tab.id)
+                    }
                 }
             }
         }
@@ -299,7 +299,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                         var menu by remember(selected.id) { mutableStateOf<ConnectedMenu?>(null) }
                         val state = model.snapshot
                         val ready = state?.currentChannel != null && !state.reconnecting
-                        val isAway = state?.selfMember()?.awayMessage != null
                         val hasChannelTree = state?.currentChannel != null || state?.rooms?.isNotEmpty() == true
                         fun openPanel(panel: ServerPanel) {
                             menu = null
@@ -316,21 +315,18 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                         if (hasChannelTree && showChannelActionsInToolbar) {
                             ChannelTreeMenu(state?.reconnecting == true) { openPanel(it.panel()) }
                         }
-                        if (state?.currentChannel != null) {
-                            IconButton(enabled = awayTarget != null && !model.updatingAway, onClick = {
-                                awayTarget?.let { target ->
-                                    when {
-                                        isAway -> model.updateAway(target, null)
-                                        model.awayPreferences.promptsForReason -> awayEditor = true
-                                        else -> model.updateAway(target, model.lastAwayReason(target))
-                                    }
-                                }
-                            }) {
-                                HomeIcon(
-                                    if (isAway) R.drawable.ic_tree_away else R.drawable.ic_away_available,
-                                    stringResource(if (isAway) R.string.clear_away else R.string.set_away),
-                                )
+                        val away = model.manuallyAway
+                        IconButton(onClick = {
+                            when {
+                                away -> model.updateAway(null)
+                                model.awayPreferences.promptsForReason -> awayEditor = true
+                                else -> model.updateAway(model.lastAwayReason())
                             }
+                        }) {
+                            HomeIcon(
+                                if (away) R.drawable.ic_tree_away else R.drawable.ic_away_available,
+                                stringResource(if (away) R.string.clear_away else R.string.set_away),
+                            )
                         }
                         Box {
                             IconButton(onClick = { menu = ConnectedMenu.MAIN }) {
@@ -442,10 +438,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showChann
                 saveBookmark = { bookmark -> model.updateBookmarks { it.save(bookmark, null) } })
         }
     }
-    if (awayTarget != null && awayEditor) {
-        AwayReasonDialog(model.lastAwayReason(awayTarget), onCancel = { awayEditor = false }) { reason, skip ->
+    if (awayEditor) {
+        AwayReasonDialog(model.lastAwayReason(), onCancel = { awayEditor = false }) { reason, skip ->
             awayEditor = false
-            model.updateAway(awayTarget, reason, skipFuturePrompt = skip)
+            model.updateAway(reason, skipFuturePrompt = skip)
         }
     }
     if (manageConnectedBookmarks) {
@@ -524,6 +520,20 @@ private fun connectionTabLabel(tab: ConnectionTab, index: Int): String =
         ?: stringResource(R.string.connection_tab, index + 1)
 
 @Composable
+private fun connectionSwitcherLabel(tabs: List<ConnectionTab>, index: Int): String {
+    val tab = tabs[index]
+    val label = connectionTabLabel(tab, index)
+    val duplicate = tabs.withIndex().any { (otherIndex, other) ->
+        otherIndex != index && connectionTabLabel(other, otherIndex) == label
+    }
+    if (!duplicate) return label
+    val uid = tab.model.snapshot?.identityUid?.takeIf(String::isNotBlank)
+    val identity = uid?.let { tab.model.identityAliases[it] ?: it.takeLast(8) }
+    val indexed = stringResource(R.string.connection_duplicate_label, index + 1, label)
+    return if (identity == null) indexed else "$indexed · $identity"
+}
+
+@Composable
 private fun CompactConnectionMenu(
     tabs: List<ConnectionTab>,
     current: ConnectionTab,
@@ -546,13 +556,7 @@ private fun CompactConnectionMenu(
                     val model = tab.model
                     val state = model.snapshot
                     val selected = tab.id == current.id
-                    val label = labels[index]
-                    val displayLabel = if (labels.count { it == label } > 1) {
-                        val uid = state?.identityUid?.takeIf(String::isNotBlank)
-                        val identity = uid?.let { model.identityAliases[it] ?: it.takeLast(8) }
-                        val indexed = stringResource(R.string.connection_duplicate_label, index + 1, label)
-                        if (identity == null) indexed else "$indexed · $identity"
-                    } else label
+                    val displayLabel = connectionSwitcherLabel(tabs, index)
                     val currentChannel = state?.currentChannel
                     val status = when {
                         state?.reconnecting == true -> stringResource(R.string.reconnecting)
@@ -577,10 +581,7 @@ private fun CompactConnectionMenu(
                             },
                             onClick = { open = false; select(tab.id) },
                         )
-                        if (model.active) {
-                            ConnectionAudioButtons(model, enabled = state?.currentChannel != null && !state.reconnecting,
-                                server = displayLabel)
-                        }
+
                     }
                 }
                 HorizontalDivider()
@@ -596,39 +597,13 @@ private fun CompactConnectionMenu(
 }
 
 @Composable
-private fun ConnectionTabRow(
-    tab: ConnectionTab, index: Int, selected: Boolean,
-    select: () -> Unit, close: () -> Unit,
-) {
-    val connection = tab.model
-    val state = connection.snapshot
-    val serverLabel = connectionTabLabel(tab, index)
-    val uid = state?.identityUid?.takeIf(String::isNotBlank)
-    val identity = uid?.let { connection.identityAliases[it] ?: it.takeLast(8) }
-    val label = if (identity == null) serverLabel else "$serverLabel · $identity"
-    var menu by remember { mutableStateOf(false) }
+private fun ConnectionTabRow(label: String, selected: Boolean, select: () -> Unit) {
     Surface(shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.surface) {
-        Row(Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f)
-                .selectable(selected, role = Role.Tab, onClick = select)
-                .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (connection.active) {
-                ConnectionAudioButtons(connection, enabled = state?.currentChannel != null && !state.reconnecting, server = label)
-            }
-            if (connection.active) Box {
-                IconButton(onClick = { menu = true }) {
-                    HomeIcon(R.drawable.ic_home_more, stringResource(R.string.connection_audio_action, label,
-                        stringResource(R.string.home_more)))
-                }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.disconnect)) },
-                        onClick = { menu = false; close() })
-                }
-            }
-        }
+        Text(label, Modifier.fillMaxWidth()
+            .selectable(selected, role = Role.Tab, onClick = select)
+            .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -10,7 +10,6 @@
     <string name="talk_name">对讲频道名称</string>
     <string name="talk_hold">按住对讲</string>
     <string name="talk_sending">对讲中</string>
-    <string name="talk_servers_unavailable">这些服务器有目标不可用：%1$s</string>
     <string name="talk_history_failed">无法保存或回听对讲语音</string>
     <string name="talk_not_played">未实时播放</string>
     <string name="talk_replay">回听语音</string>
@@ -22,9 +21,7 @@
     <string name="talk_target_channel_group">频道组</string>
     <string name="talk_identity_unbound">%1$s · 请选择身份</string>
     <string name="talk_tab">对讲</string>
-    <string name="talk_manage">管理对讲频道</string>
-    <string name="talk_show_targets">展开目标</string>
-    <string name="talk_hide_targets">收起目标</string>
+    <string name="talk_manage_short">管理</string>
     <string name="talk_selected_targets">已选目标</string>
     <string name="talk_add_targets">添加目标</string>
     <string name="talk_no_targets">还没有选择目标</string>
@@ -42,4 +39,11 @@
     <string name="talk_search_senders">搜索发话人</string>
     <string name="talk_self">自己</string>
     <string name="talk_no_matching_senders">没有匹配的发话人</string>
+    <string name="talk_send_failed">对讲语音未发出</string>
+    <string name="talk_some_targets_failed">部分目标未发出</string>
+    <string name="talk_send_interrupted">对讲发送中断</string>
+    <string name="talk_failed_target">%1$s（%2$s）</string>
+    <string name="talk_failed_group_members">%1$s（缺失：%2$s）</string>
+    <string name="talk_microphone_muted">麦克风已静音</string>
+    <string name="talk_away">离开状态，无法发话</string>
 </resources>

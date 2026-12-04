@@ -225,7 +225,7 @@ private val talkSelectionSaver = Saver<TalkSelection, String>(
 
 private val TalkTarget.listKey get() = "${account.storageKey}:${kind}:${id}"
 
-private val TalkTargetKind.label get() = when (this) {
+internal val TalkTargetKind.label get() = when (this) {
     TalkTargetKind.MEMBER -> R.string.talk_target_member
     TalkTargetKind.CHANNEL -> R.string.talk_target_ts_channel
     TalkTargetKind.SERVER_GROUP -> R.string.talk_target_server_group

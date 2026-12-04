@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,7 +24,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -106,21 +108,20 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
             Text(stringResource(R.string.talk_history), Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium)
             if (groups.groups.isNotEmpty()) {
-                IconButton(
-                    onClick = { editor = TalkGroup(UUID.randomUUID().toString(), "", emptyList()) },
-                    enabled = !groups.held,
-                ) {
-                    Icon(painterResource(R.drawable.ic_home_add), stringResource(R.string.talk_new))
-                }
                 Box {
-                    IconButton(onClick = {
-                        val only = groups.groups.singleOrNull()
-                        if (only != null) editor = only else manage = true
-                    }, enabled = !groups.held) {
-                        val label = if (groups.groups.size == 1) R.string.talk_edit_channel else R.string.talk_manage
-                        Icon(painterResource(R.drawable.ic_talk_edit), stringResource(label))
+                    TextButton(onClick = { manage = true }, enabled = !groups.held) {
+                        Text(stringResource(R.string.talk_manage_short))
                     }
                     DropdownMenu(expanded = manage, onDismissRequest = { manage = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.talk_new)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_home_add), contentDescription = null) },
+                            onClick = {
+                                manage = false
+                                editor = TalkGroup(UUID.randomUUID().toString(), "", emptyList())
+                            },
+                        )
+                        HorizontalDivider()
                         for (group in groups.groups) {
                             DropdownMenuItem(text = { Text(group.name) }, onClick = {
                                 manage = false
@@ -151,16 +152,9 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
                 TalkClipBubble(clip, soleServer, history.playing == clip.id) { history.play(clip) }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (groups.unavailableServers.isNotEmpty()) {
-                Text(stringResource(R.string.talk_servers_unavailable, groups.unavailableServers.joinToString()),
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            if (groups.inputFailed || history.failed) {
-                Text(stringResource(if (groups.inputFailed) R.string.voice_microphone_interrupted else R.string.talk_history_failed),
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
+        if (history.failed) {
+            Text(stringResource(R.string.talk_history_failed), Modifier.padding(horizontal = 12.dp),
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             if (groups.groups.isEmpty()) {
@@ -170,11 +164,29 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
                     }
                 }
             } else {
-                FlowRow(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (group in groups.groups) key(group.id) {
-                        TalkHoldButton(group, owner, models)
+                val microphoneMuted = owner.microphoneMuted
+                val outputMuted = owner.outputMuted
+                val blockedNotice = when {
+                    microphoneMuted -> R.string.talk_microphone_muted
+                    outputMuted -> R.string.voice_output_paused
+                    else -> null
+                }
+                Column {
+                    if (blockedNotice != null) {
+                        Text(
+                            stringResource(blockedNotice),
+                            Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    FlowRow(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (group in groups.groups) key(group.id) {
+                            TalkHoldButton(group, owner, models, blockedNotice)
+                        }
                     }
                 }
             }
@@ -210,36 +222,52 @@ internal fun TalkGroupPanel(owner: ConnectionModel, models: List<ConnectionModel
 }
 
 @Composable
-private fun TalkHoldButton(group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>) {
+private fun TalkHoldButton(
+    group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>, blocked: Int?,
+) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val peers by rememberUpdatedState(models)
     val oldOwner by rememberUpdatedState(owner)
     val groups = owner.talkGroups
-    val sending = groups.sending == group.id
-    val label = stringResource(if (sending) R.string.talk_sending else R.string.talk_hold)
+    val enabled = blocked == null
+    val sending = enabled && groups.sending == group.id
+    val label = stringResource(blocked ?: if (sending) R.string.talk_sending else R.string.talk_hold)
     fun begin(): Boolean {
+        if (oldOwner.microphoneMuted || oldOwner.outputMuted) return false
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return false
         }
         return groups.begin(group, oldOwner, peers)
     }
+    val holdGesture = if (enabled) Modifier.pointerInput(group, owner) {
+        detectTapGestures(onPress = {
+            if (begin()) try {
+                tryAwaitRelease()
+            } finally {
+                groups.cancel(oldOwner)
+            }
+        })
+    } else Modifier
+    val colors = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
-        color = if (sending) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.widthIn(min = 88.dp, max = 220.dp).heightIn(min = 48.dp).pointerInput(group, owner) {
-            detectTapGestures(onPress = {
-                if (begin()) try {
-                    tryAwaitRelease()
-                } finally {
-                    groups.cancel(oldOwner)
-                }
-            })
-        }.androidTalkSemantics(label) {
-            if (groups.held) groups.cancel(oldOwner) else begin()
-            true
+        color = when {
+            !enabled -> colors.onSurface.copy(alpha = 0.12f)
+            sending -> colors.errorContainer
+            else -> colors.secondaryContainer
         },
+        contentColor = when {
+            !enabled -> colors.onSurface.copy(alpha = 0.38f)
+            sending -> colors.onErrorContainer
+            else -> colors.onSecondaryContainer
+        },
+        modifier = Modifier.widthIn(min = 88.dp, max = 220.dp).heightIn(min = 48.dp)
+            .then(holdGesture).androidTalkSemantics(enabled, label) {
+                if (groups.held) groups.cancel(oldOwner) else begin()
+                true
+            },
     ) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             Text(if (sending) label else group.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -247,11 +275,15 @@ private fun TalkHoldButton(group: TalkGroup, owner: ConnectionModel, models: Lis
     }
 }
 
-private fun Modifier.androidTalkSemantics(label: String, action: () -> Boolean) =
+private fun Modifier.androidTalkSemantics(enabled: Boolean, label: String, action: () -> Boolean) =
     this.then(Modifier.semantics(mergeDescendants = true) {
         role = Role.Button
         stateDescription = label
-        onClick(action = action)
+        if (enabled) {
+            onClick(action = action)
+        } else {
+            disabled()
+        }
     })
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -269,66 +301,69 @@ private fun TalkClipBubble(clip: TalkClip, soleServer: Pair<String, String>?, pl
         val seconds = (clip.durationMillis + 999) / 1_000
         String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
     }
-    var expanded by remember(clip.id) { mutableStateOf(false) }
     val label = stringResource(if (playing) R.string.talk_stop_replay else R.string.talk_replay)
     val content = colors.onSurface
     val secondary = colors.onSurfaceVariant
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (clip.outgoing) Arrangement.End else Arrangement.Start) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = if (clip.outgoing) colors.surfaceContainerHigh else colors.surfaceContainerLow,
-            contentColor = content,
-            border = androidx.compose.foundation.BorderStroke(1.dp,
-                if (clip.outgoing) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant),
-            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.84f),
-        ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(clip.name, style = MaterialTheme.typography.titleSmall)
-                    Text(time, style = MaterialTheme.typography.labelSmall, color = secondary)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(onClick = play, modifier = Modifier.size(48.dp)) {
-                        Icon(painterResource(if (playing) R.drawable.ic_talk_stop else R.drawable.ic_talk_play), label)
+        Column(Modifier.widthIn(max = 360.dp).fillMaxWidth(0.84f)) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = if (clip.outgoing) colors.surfaceContainerHigh else colors.surfaceContainerLow,
+                contentColor = content,
+                border = androidx.compose.foundation.BorderStroke(1.dp,
+                    if (clip.outgoing) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text(clip.name, style = MaterialTheme.typography.titleSmall)
+                        Text(time, style = MaterialTheme.typography.labelSmall, color = secondary)
                     }
-                    Canvas(Modifier.weight(1f).height(24.dp)) {
-                        val step = size.width / clip.waveform.size.coerceAtLeast(1)
-                        val width = minOf(2.dp.toPx(), step / 2)
-                        clip.waveform.forEachIndexed { index, peak ->
-                            val amplitude = (peak / 32768f).coerceIn(0.06f, 1f) * size.height / 2
-                            val x = step * (index + 0.5f)
-                            drawLine(content, Offset(x, size.height / 2 - amplitude),
-                                Offset(x, size.height / 2 + amplitude), width, StrokeCap.Round)
+                    if (clip.hasAudio) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalIconButton(onClick = play, modifier = Modifier.size(48.dp)) {
+                                Icon(painterResource(if (playing) R.drawable.ic_talk_stop else R.drawable.ic_talk_play), label)
+                            }
+                            Canvas(Modifier.weight(1f).height(24.dp)) {
+                                val step = size.width / clip.waveform.size.coerceAtLeast(1)
+                                val width = minOf(2.dp.toPx(), step / 2)
+                                clip.waveform.forEachIndexed { index, peak ->
+                                    val amplitude = (peak / 32768f).coerceIn(0.06f, 1f) * size.height / 2
+                                    val x = step * (index + 0.5f)
+                                    drawLine(content, Offset(x, size.height / 2 - amplitude),
+                                        Offset(x, size.height / 2 + amplitude), width, StrokeCap.Round)
+                                }
+                            }
+                            if (clip.durationMillis > 0) Text(duration, style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    if (clip.durationMillis > 0) Text(duration, style = MaterialTheme.typography.labelMedium)
+                    clip.visibleSource(soleServer)?.let { source ->
+                        Text(source, style = MaterialTheme.typography.bodySmall, color = secondary)
+                    }
+                    if (clip.notPlayed) Text(stringResource(R.string.talk_not_played),
+                        style = MaterialTheme.typography.labelSmall, color = secondary)
                 }
-                val targetNames = if (clip.outgoing) clip.displayedTargets(soleServer) else emptyList()
-                val additional = if (clip.outgoing) clip.additionalTargets(soleServer) else emptyList()
-                if (clip.outgoing && targetNames.isNotEmpty() && additional.isNotEmpty()) {
-                    val detailAction = stringResource(if (expanded) R.string.talk_hide_targets else R.string.talk_show_targets)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = detailAction) {
-                        expanded = !expanded
-                    }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(targetNames.joinToString(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                            color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(painterResource(if (expanded) R.drawable.ic_talk_collapse else R.drawable.ic_home_expand), null,
-                            Modifier.size(18.dp), tint = secondary)
+            }
+            if (clip.failedTargets.isNotEmpty() || clip.microphoneFailed) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    val title = when {
+                        !clip.hasAudio -> R.string.talk_send_failed
+                        clip.failedTargets.isNotEmpty() -> R.string.talk_some_targets_failed
+                        else -> R.string.talk_send_interrupted
                     }
-                    if (expanded) {
-                        additional.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
+                    Text(stringResource(title), color = colors.error, style = MaterialTheme.typography.labelMedium)
+                    for (target in clip.failedTargets) {
+                        val rendered = if (target.missingMembers.isNotEmpty()) {
+                            stringResource(R.string.talk_failed_group_members, target.name, target.missingMembers.joinToString())
+                        } else stringResource(R.string.talk_failed_target, target.name, stringResource(target.kind.label))
+                        Text(target.server?.let { "$it · $rendered" } ?: rendered,
+                            style = MaterialTheme.typography.bodySmall, color = content)
                     }
-                } else {
-                    val caption = if (clip.outgoing) targetNames.joinToString().takeIf(String::isNotBlank)
-                        else clip.visibleSource(soleServer)
-                    if (caption != null) {
-                        Text(caption, style = MaterialTheme.typography.bodySmall, color = secondary)
-                    }
+                    if (clip.microphoneFailed) Text(stringResource(R.string.voice_microphone_interrupted),
+                        style = MaterialTheme.typography.bodySmall, color = content)
                 }
-                if (clip.notPlayed) Text(stringResource(R.string.talk_not_played),
-                    style = MaterialTheme.typography.labelSmall, color = secondary)
             }
         }
     }

@@ -10,7 +10,6 @@
     <string name="talk_name">Channel name</string>
     <string name="talk_hold">Hold to talk</string>
     <string name="talk_sending">Talking</string>
-    <string name="talk_servers_unavailable">Some targets could not be reached on %1$s</string>
     <string name="talk_history_failed">Could not save or play the talk history</string>
     <string name="talk_not_played">Not played live</string>
     <string name="talk_replay">Play message</string>
@@ -22,9 +21,7 @@
     <string name="talk_target_channel_group">Channel group</string>
     <string name="talk_identity_unbound">%1$s · identity required</string>
     <string name="talk_tab">Talk</string>
-    <string name="talk_manage">Manage talk channels</string>
-    <string name="talk_show_targets">Show targets</string>
-    <string name="talk_hide_targets">Hide targets</string>
+    <string name="talk_manage_short">Manage</string>
     <string name="talk_selected_targets">Selected targets</string>
     <string name="talk_add_targets">Add targets</string>
     <string name="talk_no_targets">No targets selected</string>
@@ -42,4 +39,11 @@
     <string name="talk_search_senders">Search senders</string>
     <string name="talk_self">Me</string>
     <string name="talk_no_matching_senders">No matching senders</string>
+    <string name="talk_send_failed">Talk voice message not sent</string>
+    <string name="talk_some_targets_failed">Some targets were not reached</string>
+    <string name="talk_send_interrupted">Talk message interrupted</string>
+    <string name="talk_failed_target">%1$s (%2$s)</string>
+    <string name="talk_failed_group_members">%1$s (missing: %2$s)</string>
+    <string name="talk_microphone_muted">Microphone muted</string>
+    <string name="talk_away">Away. Cannot speak.</string>
 </resources>

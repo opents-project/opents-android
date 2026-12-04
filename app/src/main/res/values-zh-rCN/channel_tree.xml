@@ -9,7 +9,6 @@
     <string name="tree_options">频道树选项</string>
     <string name="tree_away">离开</string>
     <string name="tree_mic_muted">麦克风已关闭</string>
-    <string name="tree_enable_mic">启用麦克风</string>
     <string name="tree_talk_power_required">需要发言权</string>
     <string name="tree_blocked">已在本地屏蔽</string>
     <string name="tree_local_mute">已在本地静音</string>

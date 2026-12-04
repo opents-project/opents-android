@@ -8,6 +8,23 @@ import uniffi.opents_core.Snapshot
 
 internal data class AwayTarget(val connection: String, val server: String, val generation: ULong)
 
+internal enum class AwaySource { AVAILABLE, AUTOMATIC, MANUAL }
+
+internal data class DesiredAway(val source: AwaySource, val reason: String?)
+
+internal fun desiredAway(
+    selected: Boolean, manualReason: String?, temporaryTalkReturn: Boolean = false,
+): DesiredAway = when {
+    temporaryTalkReturn -> DesiredAway(AwaySource.AVAILABLE, null)
+    manualReason != null -> DesiredAway(AwaySource.MANUAL, manualReason)
+    !selected -> DesiredAway(AwaySource.AUTOMATIC, "")
+    else -> DesiredAway(AwaySource.AVAILABLE, null)
+}
+
+internal class TemporaryTalkReturn(val hold: Any, val target: AwayTarget) {
+    fun matches(currentHold: Any, currentTarget: AwayTarget?) = hold === currentHold && target == currentTarget
+}
+
 internal fun Snapshot.selfMember() =
     rooms.firstOrNull { it.id == currentChannel }?.memberDetails?.firstOrNull { it.isSelf }
 
@@ -17,30 +34,22 @@ internal class AwayPreferences(private val preferences: SharedPreferences) {
 
     var promptsForReason by mutableStateOf(preferences.getBoolean(promptKey, true))
         private set
-    var promptRevision = 0L
-        private set
 
-    fun reason(server: String): String = preferences.getString(server, "").orEmpty()
+    fun reason(previousServer: String?) = preferences.getString("local_default_reason", null)
+        ?: previousServer?.let { preferences.getString(it, null) }.orEmpty()
 
-    fun setReason(server: String, reason: String) {
-        preferences.edit().putString(server, reason).apply()
+    fun setReason(reason: String) {
+        preferences.edit().putString("local_default_reason", reason).apply()
     }
 
     fun setPrompt(enabled: Boolean) {
         if (enabled == promptsForReason) return
         preferences.edit().putBoolean(promptKey, enabled).apply()
         promptsForReason = enabled
-        promptRevision++
     }
 
-    fun recordConfirmedAway(server: String, reason: String, skipPromptRevision: Long?) {
-        val update = preferences.edit().putString(server, reason)
-        val skip = promptsForReason && skipPromptRevision == promptRevision
-        if (skip) update.putBoolean(promptKey, false)
-        update.apply()
-        if (skip) {
-            promptsForReason = false
-            promptRevision++
-        }
+    fun recordManualAway(reason: String, skipPrompt: Boolean) {
+        setReason(reason)
+        if (skipPrompt) setPrompt(false)
     }
 }

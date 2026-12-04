@@ -32,20 +32,16 @@ import androidx.compose.ui.unit.dp
 import uniffi.opents_core.Snapshot
 
 @Composable
-internal fun ConnectionAudioButtons(model: ConnectionModel, enabled: Boolean, server: String? = null) {
-    val description: @Composable (Int) -> String = { action ->
-        if (server == null) stringResource(action)
-        else stringResource(R.string.connection_audio_action, server, stringResource(action))
-    }
-    IconButton(onClick = model::toggleMicrophoneMute, enabled = enabled) {
-        val label = if (model.microphoneMuted) R.string.tree_enable_mic else R.string.mute_microphone
+private fun LocalAudioButtons(model: ConnectionModel) {
+    IconButton(onClick = model::toggleMicrophoneMute) {
+        val label = if (model.microphoneMuted) R.string.local_unmute_microphone else R.string.local_mute_microphone
         Icon(painterResource(if (model.microphoneMuted) R.drawable.ic_tree_mic_off else R.drawable.ic_tree_mic),
-            description(label), tint = if (model.microphoneMuted) MaterialTheme.colorScheme.error else LocalContentColor.current)
+            stringResource(label), tint = if (model.microphoneMuted) MaterialTheme.colorScheme.error else LocalContentColor.current)
     }
-    IconButton(onClick = model::toggleOutput, enabled = enabled) {
+    IconButton(onClick = model::toggleOutput) {
         val icon = if (model.outputMuted) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output
-        val label = if (model.outputMuted) R.string.unmute_output else R.string.mute_output
-        Icon(painterResource(icon), description(label))
+        val label = if (model.outputMuted) R.string.local_unmute_output else R.string.local_mute_output
+        Icon(painterResource(icon), stringResource(label))
     }
 }
 
@@ -65,6 +61,7 @@ internal fun ConnectedVoiceBar(
         !room.audioSupported -> R.string.unsupported_codec
         model.microphoneMuted -> R.string.tree_mic_muted
         model.outputMuted -> R.string.voice_output_paused
+        model.manuallyAway -> R.string.talk_away
         !model.playbackEnabled -> R.string.voice_output_unavailable
         model.calibrating -> R.string.voice_calibrating
         !room.mayTransmit() -> R.string.tree_talk_power_required
@@ -86,8 +83,10 @@ internal fun ConnectedVoiceBar(
         val gestureSpace = WindowInsets.safeGestures.only(WindowInsetsSides.Bottom)
         Column(Modifier.fillMaxWidth().windowInsetsPadding(gestureSpace).padding(horizontal = 8.dp, vertical = 4.dp)) {
             val toolbar: @Composable (Boolean) -> Unit = { showChannelName ->
-                CurrentChannelControl(room?.name, showChannelName, locateChannel)
-                ConnectionAudioButtons(model, enabled = !snapshot.reconnecting)
+                CurrentChannelControl(
+                    room?.name, showChannelName, model.manuallyAway || snapshot.confirmedTalkAway, locateChannel,
+                )
+                LocalAudioButtons(model)
                 Box {
                     IconButton(onClick = { showAudioMenu = true }) {
                         Icon(
@@ -161,21 +160,26 @@ internal fun ConnectedVoiceBar(
 }
 
 @Composable
-private fun CurrentChannelControl(name: String?, showName: Boolean, onClick: () -> Unit) {
+private fun CurrentChannelControl(name: String?, showName: Boolean, away: Boolean, onClick: () -> Unit) {
     val description = if (name == null) stringResource(R.string.tree_locate)
     else stringResource(R.string.tree_locate_named, name)
+    val icon = if (away) R.drawable.ic_tree_away else R.drawable.ic_voice_current_channel
+    val awayStatus = stringResource(R.string.tree_away)
+    val status = Modifier.semantics {
+        contentDescription = description
+        if (away) stateDescription = awayStatus
+    }
     if (!showName || name.isNullOrBlank()) {
-        IconButton(onClick = onClick, enabled = name != null) {
-            Icon(painterResource(R.drawable.ic_voice_current_channel), description)
+        IconButton(onClick = onClick, enabled = name != null, modifier = status) {
+            Icon(painterResource(icon), contentDescription = null)
         }
     } else {
         TextButton(
             onClick = onClick,
-            modifier = Modifier.widthIn(max = 168.dp).heightIn(min = 48.dp)
-                .semantics { contentDescription = description },
+            modifier = Modifier.widthIn(max = 168.dp).heightIn(min = 48.dp).then(status),
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_voice_current_channel), contentDescription = null)
+            Icon(painterResource(icon), contentDescription = null)
             Spacer(Modifier.width(6.dp))
             Text(name, Modifier.clearAndSetSemantics { }, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

@@ -27,21 +27,75 @@ internal data class TalkClip(
     val durationMillis: Long = 0,
     val targetNames: List<String> = emptyList(),
     val serverKeys: List<String> = emptyList(),
-) {
-    val targetSummary: List<String>
-        get() = targetNames.ifEmpty {
-            detail.map { label ->
-                val old = label.split(" · ", limit = 3)
-                if (old.size == 3 && old[1].length == 8 &&
-                    old[1].all { it.isLetterOrDigit() || it in "+/=" }) old[2] else label
-            }
-        }.distinct()
+    val hasAudio: Boolean = true,
+    val failedTargets: List<TalkFailedTarget> = emptyList(),
+    val microphoneFailed: Boolean = false,
+)
+
+internal data class TalkFailedTarget(
+    val name: String, val kind: TalkTargetKind, val server: String?, val missingMembers: List<String> = emptyList(),
+)
+
+internal class TalkSendHistory(private val group: TalkGroup, private val started: Long = System.currentTimeMillis()) {
+    data class Entry(val clip: TalkClip, val samples: ShortArray)
+
+    private val multiServer = group.targets.map { it.server }.distinct().size > 1
+    private val unavailable = linkedMapOf<Triple<ChatHistoryAccount, TalkTargetKind, String>, TalkFailedTarget>()
+    private var pending: Entry? = null
+    var microphoneFailed = false
+
+    private fun failure(target: TalkTarget, missingMembers: List<String> = emptyList()) = TalkFailedTarget(
+        target.name, target.kind, target.serverName.ifBlank { target.server }.takeIf { multiServer }, missingMembers,
+    )
+
+    fun markUnavailable(targets: List<TalkTarget>) {
+        for (target in targets) unavailable[target.key] = failure(target)
+    }
+
+    fun segment(
+        timestamp: Long,
+        destinations: List<TalkTarget>,
+        samples: ShortArray,
+        reportedMissing: Map<TalkTarget, List<String>> = emptyMap(),
+    ): Entry? {
+        val previous = pending
+        val accounts = destinations.groupBy { it.account }.values
+        val qualified = accounts.map { targets ->
+            val first = targets.first()
+            val label = first.serverName.ifBlank { first.server }
+            val routeLabel = if (accounts.count { it.first().server == first.server } > 1) first.routeName else label
+            "$routeLabel · ${targets.joinToString { it.name }}"
+        }
+        val clip = TalkClip(java.util.UUID.randomUUID().toString(), timestamp, group.name, qualified,
+            outgoing = true, targetNames = destinations.map { it.name }, serverKeys = accounts.map { it.first().server },
+            hasAudio = destinations.isNotEmpty(), failedTargets = group.targets.filter { it !in destinations || it in reportedMissing }
+                .map { failure(it, reportedMissing[it].orEmpty()) })
+        unavailable.clear()
+        pending = Entry(clip, if (clip.hasAudio) samples else ShortArray(0))
+        return previous
+    }
+
+    fun finish(attempted: Boolean = false): Entry? {
+        val last = pending
+        pending = null
+        val failures = unavailable.values.toList()
+        unavailable.clear()
+        if (last != null) return last.copy(clip = last.clip.copy(
+            failedTargets = (last.clip.failedTargets + failures).distinctBy { Triple(it.name, it.kind, it.server) },
+            microphoneFailed = microphoneFailed,
+        ))
+        if (!attempted && failures.isEmpty() && !microphoneFailed) return null
+        val missing = if (attempted) group.targets.map { failure(it) } else failures
+        return Entry(TalkClip(java.util.UUID.randomUUID().toString(), started, group.name, emptyList(),
+            outgoing = true, hasAudio = false, failedTargets = missing, microphoneFailed = microphoneFailed), ShortArray(0))
+    }
 }
 
 internal fun singleConnectedTalkServer(servers: List<Pair<String, String>>): Pair<String, String>? =
     servers.distinctBy { it.first }.singleOrNull()
 
 internal fun TalkClip.visibleSource(soleServer: Pair<String, String>?): String? {
+    if (outgoing) return null
     val source = detail.filter(String::isNotBlank).joinToString()
     if (source.isEmpty()) return null
     if (soleServer != null) {
@@ -49,27 +103,6 @@ internal fun TalkClip.visibleSource(soleServer: Pair<String, String>?): String? 
         if (known == soleServer.first || known == null && source == soleServer.second) return null
     }
     return source
-}
-
-internal fun TalkClip.displayedTargets(soleServer: Pair<String, String>?): List<String> {
-    if (soleServer == null || soleServer.second.isBlank() || targetNames.isNotEmpty()) return targetSummary
-    if (serverKeys.isNotEmpty() && serverKeys.any { it != soleServer.first }) return targetSummary
-    return targetSummary.map { it.removePrefix("${soleServer.second} · ") }.distinct()
-}
-
-internal fun TalkClip.additionalTargets(soleServer: Pair<String, String>?): List<String> {
-    val summary = displayedTargets(soleServer).joinToString()
-    val lines = detail.filter(String::isNotBlank)
-    if (lines.isEmpty() || lines == listOf(summary)) return emptyList()
-    val only = lines.singleOrNull() ?: return lines
-    val sole = soleServer ?: return lines
-    val recordedKey = serverKeys.singleOrNull()
-    val hasCurrentPrefix = sole.second.isNotBlank() && only.startsWith("${sole.second} · ")
-    if (recordedKey == sole.first && only.endsWith(" · $summary") ||
-        recordedKey == null && hasCurrentPrefix && only.endsWith(" · $summary")) {
-        return emptyList()
-    }
-    return lines
 }
 
 internal fun TalkClip.matchesSenderFilter(excluded: Set<String>, showOwn: Boolean): Boolean =
@@ -94,12 +127,12 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
     init { update { it } }
 
     fun add(clip: TalkClip, samples: ShortArray, expectedRevision: Long = revision) {
-        if (expectedRevision != revision || samples.isEmpty()) return
+        if (expectedRevision != revision || samples.isEmpty() && clip.hasAudio) return
         update { previous ->
             val saved = clip.copy(waveform = amplitudes(samples), durationMillis = samples.size * 1000L / 16_000)
             val path = file(clip.id)
             try {
-                writeAtomic(AtomicFile(path), wav(samples))
+                if (clip.hasAudio) writeAtomic(AtomicFile(path), wav(samples))
                 (previous + saved).sortedByDescending { it.time }.take(100)
             } catch (failure: Exception) {
                 path.delete()
@@ -143,6 +176,7 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
     }
 
     fun play(clip: TalkClip) {
+        if (!clip.hasAudio) return
         val wasPlaying = playing == clip.id
         stop()
         if (wasPlaying) return
@@ -184,7 +218,8 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
         (0 until entries.length()).mapNotNull {
             val item = entries.getJSONObject(it)
             val id = java.util.UUID.fromString(item.getString("id")).toString()
-            if (!file(id).isFile) return@mapNotNull null
+            val hasAudio = item.optBoolean("hasAudio", true)
+            if (hasAudio && !file(id).isFile) return@mapNotNull null
             val detail = item.getJSONArray("detail")
             val wave = item.getJSONArray("wave")
             TalkClip(id, item.getLong("time"), item.getString("name"),
@@ -193,7 +228,8 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
                 item.getBoolean("notPlayed"), (0 until wave.length()).map(wave::getInt),
                 item.optLong("durationMillis", (file(id).length() - 44).coerceAtLeast(0) * 1000 / 32_000),
                 item.optJSONArray("targetNames")?.let { names -> List(names.length(), names::getString) }.orEmpty(),
-                item.optJSONArray("servers")?.let { keys -> List(keys.length(), keys::getString) }.orEmpty())
+                item.optJSONArray("servers")?.let { keys -> List(keys.length(), keys::getString) }.orEmpty(),
+                hasAudio, decodeTalkFailedTargets(item.optJSONArray("failedTargets")), item.optBoolean("microphoneFailed"))
         }
     }.getOrDefault(emptyList())
 
@@ -203,6 +239,8 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
             .put("sender", it.senderUid.orEmpty()).put("notPlayed", it.notPlayed)
             .put("wave", JSONArray(it.waveform)).put("durationMillis", it.durationMillis)
             .put("targetNames", JSONArray(it.targetNames)).put("servers", JSONArray(it.serverKeys))
+            .put("hasAudio", it.hasAudio).put("failedTargets", encodeTalkFailedTargets(it.failedTargets))
+            .put("microphoneFailed", it.microphoneFailed)
     }).toString()
 
     private fun writeAtomic(file: AtomicFile, bytes: ByteArray) {
@@ -234,3 +272,16 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
             .also { buffer -> samples.forEach { buffer.putShort(it) } }.array()
     }
 }
+
+internal fun encodeTalkFailedTargets(targets: List<TalkFailedTarget>): JSONArray = JSONArray(targets.map {
+    JSONObject().put("name", it.name).put("kind", it.kind.name).put("server", it.server.orEmpty())
+        .put("members", JSONArray(it.missingMembers))
+})
+
+internal fun decodeTalkFailedTargets(entries: JSONArray?): List<TalkFailedTarget> =
+    if (entries == null) emptyList() else (0 until entries.length()).mapNotNull {
+        val target = entries.optJSONObject(it) ?: return@mapNotNull null
+        val kind = TalkTargetKind.entries.firstOrNull { kind -> kind.name == target.optString("kind") } ?: return@mapNotNull null
+        val members = target.optJSONArray("members")?.let { names -> List(names.length(), names::getString) }.orEmpty()
+        TalkFailedTarget(target.optString("name"), kind, target.optString("server").takeIf(String::isNotBlank), members)
+    }

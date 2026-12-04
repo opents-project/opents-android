@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,6 +98,24 @@ class OpenTsApplication : Application() {
             if (sessionDisconnects.isIdle) {
                 stopService(Intent(this@OpenTsApplication, VoiceSessionService::class.java))
             }
+        }
+    }
+
+    internal var manualAwayReason by mutableStateOf<String?>(null)
+        private set
+
+    internal fun setManualAway(reason: String?) {
+        manualAwayReason = reason
+    }
+
+    internal val localVoiceMute by lazy {
+        val preferences = getSharedPreferences("local_voice_mute", MODE_PRIVATE)
+        LocalVoiceMute(
+            VoiceMuteIntent(preferences.getBoolean("microphone", false), preferences.getBoolean("output", false)),
+        ) { intent ->
+            if (intent.blocksSending) talkGroups.end()
+            if (intent.output) ChannelSounds.get(this).stopAll()
+            preferences.edit().putBoolean("microphone", intent.microphone).putBoolean("output", intent.output).apply()
         }
     }
 

@@ -120,18 +120,6 @@ class VoiceAvailabilityTest {
     }
 
     @Test
-    fun historyShowsReadableTargetsWithoutLosingLegacyRouteDetails() {
-        val storedDetails = listOf("First server · Qv00+/A= · Alice", "First server · Qv00+/A= · Ops · East")
-        val oldClip = TalkClip("legacy", 0, "Dispatch", storedDetails, outgoing = true)
-        assertEquals(listOf("Alice", "Ops · East"), oldClip.targetSummary)
-        assertEquals(storedDetails, oldClip.detail)
-
-        val current = oldClip.copy(detail = listOf("Other server · Alice"), targetNames = listOf("Alice", "Alice"))
-        assertEquals(listOf("Alice"), current.targetSummary)
-        assertEquals(listOf("Other server · Alice"), current.detail)
-    }
-
-    @Test
     fun ownHistoryFilterDoesNotAffectIncomingSenders() {
         val sent = TalkClip("sent", 0, "Dispatch", emptyList(), outgoing = true)
         val incoming = sent.copy(outgoing = false, senderUid = "alice")
@@ -168,23 +156,44 @@ class VoiceAvailabilityTest {
     }
 
     @Test
-    fun outgoingTargetsStayVisibleAndOnlyMeaningfulRoutesExpand() {
-        val sole = "current" to "Fixture"
-        val clip = TalkClip("1", 0, "Dispatch", listOf("Fixture · Alice, Bob"),
-            outgoing = true, targetNames = listOf("Alice", "Bob"), serverKeys = listOf("current"))
-        assertEquals(listOf("Alice", "Bob"), clip.targetSummary)
-        assertTrue(clip.additionalTargets(sole).isEmpty())
-        assertEquals(clip.detail, clip.additionalTargets(null))
-        assertEquals(clip.detail, clip.copy(serverKeys = listOf("other")).additionalTargets(sole))
-        val legacy = clip.copy(detail = listOf("Fixture · abcdefg= · Alice"), targetNames = emptyList(), serverKeys = emptyList())
-        assertEquals(listOf("Alice"), legacy.targetSummary)
-        assertTrue(legacy.additionalTargets(sole).isEmpty())
-        val legacyWithoutIdentity = legacy.copy(detail = listOf("Fixture · Alice"))
-        assertEquals(listOf("Alice"), legacyWithoutIdentity.displayedTargets(sole))
-        assertTrue(legacyWithoutIdentity.additionalTargets(sole).isEmpty())
-        val twoRoutes = clip.copy(detail = listOf("Fixture · A · Alice", "Fixture · B · Bob"),
-            serverKeys = listOf("current", "current"))
-        assertEquals(twoRoutes.detail, twoRoutes.additionalTargets(sole))
+    fun outgoingHistoryHidesStoredSuccessDetailsForLegacyAndCurrentClips() {
+        val storedDetails = listOf("Fixture · abcdefg= · Alice", "Other · xyzabcd= · Ops")
+        val legacy = TalkClip("legacy", 0, "Dispatch", storedDetails, outgoing = true)
+        val current = legacy.copy(targetNames = listOf("Alice", "Ops"), serverKeys = listOf("first", "second"))
+        for (clip in listOf(legacy, current)) {
+            assertNull(clip.visibleSource(null))
+            assertNull(clip.visibleSource("first" to "Fixture"))
+            assertEquals(storedDetails, clip.detail)
+        }
+    }
+
+    @Test
+    fun globalManualAwayOverridesSelectionAndClearingOnlyRestoresSelectedConnection() {
+        assertEquals(DesiredAway(AwaySource.AVAILABLE, null), desiredAway(selected = true, manualReason = null))
+        assertEquals(DesiredAway(AwaySource.AUTOMATIC, ""), desiredAway(selected = false, manualReason = null))
+        for (selected in listOf(false, true)) {
+            assertEquals(DesiredAway(AwaySource.MANUAL, "Lunch"), desiredAway(selected, "Lunch"))
+            assertEquals(DesiredAway(AwaySource.MANUAL, ""), desiredAway(selected, ""))
+        }
+    }
+
+    @Test
+    fun temporaryReturnOverridesAwayOnlyForTheMatchingHoldAndGeneration() {
+        val hold = Any()
+        val target = AwayTarget("first connection", "server", 1uL)
+        val returning = TemporaryTalkReturn(hold, target)
+        assertTrue(returning.matches(hold, target))
+        assertFalse(returning.matches(Any(), target))
+        assertFalse(returning.matches(hold, target.copy(generation = 2uL)))
+        assertFalse(returning.matches(hold, target.copy(connection = "replacement")))
+        assertFalse(returning.matches(hold, null))
+        val available = DesiredAway(AwaySource.AVAILABLE, null)
+        assertEquals(available, desiredAway(false, null, temporaryTalkReturn = true))
+        assertEquals(available, desiredAway(false, "Lunch", temporaryTalkReturn = true))
+        assertEquals(DesiredAway(AwaySource.MANUAL, "Updated"),
+            desiredAway(false, "Updated", temporaryTalkReturn = false))
+        assertEquals(DesiredAway(AwaySource.AUTOMATIC, ""),
+            desiredAway(false, null, temporaryTalkReturn = false))
     }
 
     private fun target(kind: TalkTargetKind, id: String) = TalkTarget("fixture", "local", "Fixture", kind, id, id)

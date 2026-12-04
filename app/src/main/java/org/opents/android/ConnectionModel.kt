@@ -52,7 +52,21 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private val sessionDisconnects = (application as OpenTsApplication).sessionDisconnects
     private val capturePreferences = CapturePreferences(application)
     internal val awayPreferences by lazy { (application as OpenTsApplication).awayPreferences }
-    private var pendingAway by mutableStateOf<AwayTarget?>(null)
+    private var appliedAway by mutableStateOf<Pair<AwayTarget, DesiredAway>?>(null)
+    private var temporaryTalkReturn by mutableStateOf<TemporaryTalkReturn?>(null)
+    private var failedTalkReturn by mutableStateOf<TemporaryTalkReturn?>(null)
+    private var awayInFlight by mutableStateOf<Pair<AwayTarget, DesiredAway>?>(null)
+    internal var canBecomeAvailable: () -> Boolean = { true }
+    internal val parkedForAnotherConnection: Boolean
+        get() {
+            val target = awayTarget ?: return true
+            return appliedAway?.let { it.first == target && it.second.reason != null } == true &&
+                awayInFlight?.let { it.first == target && it.second.source == AwaySource.AVAILABLE } != true
+        }
+    private var awayJob: Job? = null
+    private var retryAwayAfter = 0L
+    private var awayRetryDelay = 800L
+    internal val manuallyAway: Boolean get() = voiceApp.manualAwayReason != null
     internal val awayTarget: AwayTarget?
         get() {
             val state = snapshot ?: return null
@@ -60,8 +74,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
             if (state.currentChannel == null || state.reconnecting || state.selfMember() == null) return null
             return AwayTarget(notificationConnection, server, state.audioGeneration)
         }
-    internal val updatingAway: Boolean
-        get() = pendingAway?.let { it == awayTarget } == true
     private val cues = ChannelCueTracker()
     private val sounds by lazy { ChannelSounds.get(application) }
     private var captureServer: String? = null
@@ -150,10 +162,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     var recordingPending by mutableStateOf(false)
         private set
     private var recordingAttempt = 0
-    var microphoneMuted by mutableStateOf(false)
-        private set
-    var outputMuted by mutableStateOf(false)
-        private set
+    val microphoneMuted get() = voiceApp.localVoiceMute.intent.microphone
+    val outputMuted get() = voiceApp.localVoiceMute.intent.output
+    private val voiceMuteListener: (VoiceMuteIntent) -> Unit = ::applyVoiceMute
     var transmissionMode by mutableStateOf(TransmissionMode.PUSH_TO_TALK)
         private set
     var voiceThreshold by mutableStateOf(DEFAULT_THRESHOLD)
@@ -172,7 +183,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     private var visible = true
     private var selected = true
 
-    init { refreshLocalData() }
+    init {
+        voiceApp.localVoiceMute.add(voiceMuteListener)
+        refreshLocalData()
+    }
 
     fun newLogin() = Login(nickname = store.preferredNickname())
 
@@ -637,38 +651,89 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         command { session, generation -> session.changeNickname(nickname, generation)?.let(::coreOperationIssue) }
     }
 
-    internal fun lastAwayReason(target: AwayTarget): String = awayPreferences.reason(target.server)
+    internal fun lastAwayReason(target: AwayTarget? = awayTarget): String = awayPreferences.reason(target?.server)
 
-    internal fun saveAwayDefaultReason(target: AwayTarget, reason: String): Boolean {
-        if (target != awayTarget || updatingAway) return false
-        awayPreferences.setReason(target.server, reason)
-        return true
+    internal fun saveAwayDefaultReason(reason: String) = awayPreferences.setReason(reason)
+
+    internal fun updateAway(reason: String?, skipFuturePrompt: Boolean = false) {
+        if (reason == voiceApp.manualAwayReason) return
+        voiceApp.setManualAway(reason)
+        if (reason != null) {
+            awayPreferences.recordManualAway(reason, skipFuturePrompt)
+            resumeContinuousAfterTalk = null
+            continuousAfterPermission = null
+            endTalk()
+        }
+        retryAwayAfter = 0
+        synchronizeAway()
     }
 
-    internal fun updateAway(target: AwayTarget, reason: String?, skipFuturePrompt: Boolean = false) {
+    internal suspend fun returnForGroupTalk(hold: Any, expected: Snapshot): Snapshot? {
+        val target = awayTarget ?: return null
+        if (target.generation != expected.audioGeneration || expected.connectedChatAccount() == null) return null
+        val request = TemporaryTalkReturn(hold, target)
+        temporaryTalkReturn = request
+        failedTalkReturn = null
+        retryAwayAfter = 0
+        synchronizeAway()
+        return withTimeoutOrNull(1_500) {
+            snapshotFlow {
+                val state = snapshot
+                when {
+                    temporaryTalkReturn !== request || !request.matches(hold, awayTarget) || failedTalkReturn === request -> false
+                    state?.selfMember() == null || state.confirmedTalkAway || awayInFlight != null -> null
+                    !selected && appliedAway?.let { it.first == target && it.second.source == AwaySource.AVAILABLE } != true -> null
+                    else -> true
+                }
+            }.first { it != null }.takeIf { it == true }
+                ?.let { currentTalkSnapshot()?.takeIf { it.selfMember() != null && !it.confirmedTalkAway && it.audioGeneration == target.generation } }
+        }
+    }
+
+    internal fun finishGroupTalkReturn(hold: Any) {
+        if (temporaryTalkReturn?.hold !== hold) return
+        temporaryTalkReturn = null
+        failedTalkReturn = null
+        retryAwayAfter = 0
+        synchronizeAway()
+    }
+
+    private fun synchronizeAway() {
         val current = session ?: return
-        if (target != awayTarget || updatingAway) return
-        val isAway = snapshot?.selfMember()?.awayMessage != null
-        if ((reason != null) == isAway) return
-        val skipPromptRevision = awayPreferences.promptRevision.takeIf { skipFuturePrompt }
-        pendingAway = target
-        viewModelScope.launch {
+        val target = awayTarget ?: return
+        if (awayJob?.isActive == true || SystemClock.elapsedRealtime() < retryAwayAfter) return
+        val temporary = temporaryTalkReturn?.takeIf { it.target == target }
+        val returningForTalk = temporary != null
+        if (returningForTalk && failedTalkReturn === temporary) return
+        val next = desiredAway(selected, voiceApp.manualAwayReason, returningForTalk)
+        val previous = appliedAway?.takeIf { it.first == target }?.second
+        if (previous == next ||
+            (previous == null && (!returningForTalk || selected) && next.source == AwaySource.AVAILABLE && snapshot?.selfMember()?.awayMessage == null)) return
+        if (next.source == AwaySource.AVAILABLE && !returningForTalk && !canBecomeAvailable()) return
+        val request = target to next
+        awayInFlight = request
+        awayJob = viewModelScope.launch {
             try {
                 report {
-                    val failure = current.setAway(reason, target.generation)
-                    if (failure != null) {
-                        if (target == awayTarget) error = operationMessage(coreOperationIssue(failure))
+                    val failure = current.setAway(next.reason, target.generation)
+                    if (session !== current || awayTarget != target) return@report
+                    if (failure == null) {
+                        appliedAway = request
+                        awayRetryDelay = 800L
+                        retryAwayAfter = 0
                     } else {
-                        if (reason != null) awayPreferences.recordConfirmedAway(target.server, reason, skipPromptRevision)
-                        // The confirmed snapshot can arrive in the poll after the command reply.
-                        withTimeoutOrNull(2_000) {
-                            snapshotFlow { awayTarget != target || (snapshot?.selfMember()?.awayMessage != null) != isAway }
-                                .first { it }
+                        retryAwayAfter = SystemClock.elapsedRealtime() + awayRetryDelay
+                        awayRetryDelay = (awayRetryDelay * 2).coerceAtMost(8_000L)
+                        if (returningForTalk && temporaryTalkReturn === temporary) {
+                            failedTalkReturn = temporary
+                        } else if (!returningForTalk && selected && next.source != AwaySource.AUTOMATIC &&
+                            desiredAway(selected, voiceApp.manualAwayReason) == next) {
+                            error = operationMessage(coreOperationIssue(failure))
                         }
                     }
                 }
             } finally {
-                if (pendingAway == target) pendingAway = null
+                if (awayInFlight === request) awayInFlight = null
             }
         }
     }
@@ -911,6 +976,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 while (true) {
                     val state = connected.snapshot()
                     snapshot = visibleSnapshot(lastReady, state)
+                    synchronizeAway()
                     memberGroupAccess.retain { memberGroupContext(it.target, state) == it }
                     if (!state.reconnecting && state.currentChannel != null) {
                         val account = state.connectedChatAccount()
@@ -1048,6 +1114,14 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     private fun release() {
         voiceApp.releaseForegroundMicrophone(notificationConnection)
+        awayJob?.cancel()
+        awayJob = null
+        appliedAway = null
+        temporaryTalkReturn = null
+        failedTalkReturn = null
+        awayRetryDelay = 800L
+        awayInFlight = null
+        retryAwayAfter = 0
         continuousAfterPermission = null
         voiceConnectedAtMillis = 0
         notificationConnection = UUID.randomUUID().toString()
@@ -1158,7 +1232,12 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun setVisible(isVisible: Boolean, selected: Boolean = isVisible) {
         if (isVisible && !visible && transmission == null) captureServer?.let(::restoreCaptureSettings)
         visible = isVisible
+        val selectionChanged = this.selected != selected
         this.selected = selected
+        if (selectionChanged) {
+            retryAwayAfter = 0
+            synchronizeAway()
+        }
         if (isVisible) markChatRead()
         if (!isVisible) {
             if (!selected) continuousAfterPermission = null
@@ -1180,7 +1259,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal fun startContinuousAfterPermission() {
         val state = currentTalkSnapshot() ?: return
         val channel = state.currentChannel ?: return
-        if (!selected || transmissionMode != TransmissionMode.CONTINUOUS) return
+        if (!selected || microphoneMuted || outputMuted || manuallyAway || transmissionMode != TransmissionMode.CONTINUOUS) return
         continuousAfterPermission = ActiveTransmission(channel, state.audioGeneration)
         if (voiceApp.voiceActivityResumed) resumeForegroundVoice()
     }
@@ -1224,14 +1303,19 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     val microphoneAvailable get() = audio?.microphoneAvailable == true
 
-    fun toggleMicrophoneMute() {
-        microphoneMuted = !microphoneMuted
-        if (microphoneMuted) {
-            talkGroups.cancel(this)
+    fun toggleMicrophoneMute() = voiceApp.localVoiceMute.toggleMicrophone()
+
+    fun toggleOutput() = voiceApp.localVoiceMute.toggleOutput()
+
+    private fun applyVoiceMute(intent: VoiceMuteIntent) {
+        audio?.muteInput(intent.microphone)
+        if (intent.blocksSending) {
             resumeContinuousAfterTalk = null
+            continuousAfterPermission = null
             endTalk()
         }
-        audio?.muteInput(microphoneMuted)
+        if (intent.output) stopRecording()
+        refreshAudio()
     }
 
     val playbackEnabled get() = audio?.outputEnabled == true
@@ -1243,17 +1327,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (!audioDevice.requestSpeaker(!speakerRequested)) {
             error = getApplication<Application>().getString(R.string.speaker_route_failed)
         }
-    }
-
-    fun toggleOutput() {
-        if (!outputMuted) {
-            talkGroups.cancel(this)
-            resumeContinuousAfterTalk = null
-            endTalk()
-            stopRecording()
-        }
-        outputMuted = !outputMuted
-        refreshAudio()
     }
 
     private fun restoreCaptureSettings(server: String) {
@@ -1389,8 +1462,8 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
 
     private fun updateAutomaticCapture(state: Snapshot) {
         val input = audio ?: return
-        if (talkGroups.held || !visible || !voiceApp.voiceActivityResumed || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted ||
-            state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture ||
+        if (talkGroups.held || !visible || !voiceApp.voiceActivityResumed || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted || manuallyAway ||
+            state.confirmedTalkAway || state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture ||
             sharingMicrophone || !input.captureIdle ||
             state.rooms.firstOrNull { it.id == state.currentChannel }?.mayTransmit() != true) return
         val interrupted = resumeContinuousAfterTalk
@@ -1403,10 +1476,10 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun beginTalk(): Boolean {
-        if (talkGroups.held || sharingMicrophone || calibrating || microphoneMuted) return false
+        if (talkGroups.held || sharingMicrophone || calibrating || microphoneMuted || outputMuted || manuallyAway) return false
         val state = currentTalkSnapshot() ?: return false
         val channel = state.currentChannel ?: return false
-        if (!visible || !voiceApp.voiceActivityResumed || state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
+        if (state.confirmedTalkAway || !visible || !voiceApp.voiceActivityResumed || state.rooms.firstOrNull { it.id == channel }?.mayTransmit() != true) return false
         refreshMicrophoneAccess()
         val gate = if (transmissionMode == TransmissionMode.VOICE_ACTIVATION) VoiceActivity(voiceThreshold) else null
         if (audio?.talk(gate) { captureLevel = it } != true) return false
@@ -1488,6 +1561,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        voiceApp.localVoiceMute.remove(voiceMuteListener)
         microphoneTest.stop()
         disconnect()
     }

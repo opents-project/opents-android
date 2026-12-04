@@ -91,13 +91,11 @@ private fun AwaySettings(model: ConnectionModel) {
         Switch(checked = preferences.promptsForReason, onCheckedChange = null)
     }
 
-    val target = model.awayTarget ?: return
-    val server = model.snapshot?.server?.takeIf(String::isNotBlank) ?: model.connectingAddress
-    var savedReason by remember(target) { mutableStateOf(model.lastAwayReason(target)) }
-    var reason by remember(target) { mutableStateOf(savedReason) }
-    Field(stringResource(R.string.away_default_reason, server), reason) { reason = it }
+    var savedReason by remember(model) { mutableStateOf(model.lastAwayReason()) }
+    var reason by remember(model) { mutableStateOf(savedReason) }
+    Field(stringResource(R.string.away_default_reason), reason) { reason = it }
     TextButton(
-        enabled = reason != savedReason && !model.updatingAway,
-        onClick = { if (model.saveAwayDefaultReason(target, reason)) savedReason = reason },
+        enabled = reason != savedReason,
+        onClick = { model.saveAwayDefaultReason(reason); savedReason = reason },
     ) { Text(stringResource(R.string.save)) }
 }

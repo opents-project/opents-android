@@ -39,4 +39,8 @@
         <item quantity="one">%d other connection will stay online.</item>
         <item quantity="other">%d other connections will stay online.</item>
     </plurals>
+    <string name="local_mute_microphone">Mute OpenTS microphone on this device</string>
+    <string name="local_unmute_microphone">Unmute OpenTS microphone on this device</string>
+    <string name="local_mute_output">Mute OpenTS speakers and pause voice on this device</string>
+    <string name="local_unmute_output">Unmute OpenTS speakers on this device</string>
 </resources>

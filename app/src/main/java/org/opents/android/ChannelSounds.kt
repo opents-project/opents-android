@@ -50,6 +50,7 @@ internal class ChannelSounds(context: Context) {
     private val app = context.applicationContext
     private val preferences = app.getSharedPreferences("channelSounds", Context.MODE_PRIVATE)
     private val loaded = mutableSetOf<Int>()
+    private val recentStreams = ArrayDeque<Int>()
     private val pending = mutableMapOf<Int, () -> Boolean>()
     private val pool = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -81,8 +82,18 @@ internal class ChannelSounds(context: Context) {
         if (id in loaded) playSample(id) else if (id != 0) pending[id] = allowed
     }
 
+    fun stopAll() {
+        pending.clear()
+        recentStreams.forEach(pool::stop)
+        recentStreams.clear()
+    }
+
     private fun playSample(id: Int) {
         val stream = pool.play(id, 1f, 1f, 1, 0, 1f)
+        if (stream != 0) {
+            if (recentStreams.size == 3) recentStreams.removeFirst()
+            recentStreams.addLast(stream)
+        }
         if (BuildConfig.DEBUG) {
             val cue = ids.entries.firstOrNull { it.value == id }?.key
             android.util.Log.d("OpenTSChannelSound", "${cue?.name} SoundPool stream=$stream")

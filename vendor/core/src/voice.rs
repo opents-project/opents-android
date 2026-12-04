@@ -29,6 +29,19 @@ pub struct WhisperTargets {
     pub client_uids: Vec<String>,
 }
 
+#[derive(uniffi::Record)]
+pub struct GroupWhisperReceipt {
+    pub channels: Vec<u64>,
+    pub client_uids: Vec<String>,
+    pub complete: bool,
+}
+
+#[derive(Default)]
+struct SentGroupTargets {
+    channels: HashSet<u64>,
+    client_uids: HashSet<IdentityUid>,
+}
+
 // Local talk-group audio history; independent of the live playback/mixing queue.
 const ARCHIVE_RATE: usize = 16_000;
 const ARCHIVE_LIMIT: usize = ARCHIVE_RATE * 60;
@@ -300,6 +313,8 @@ struct CaptureState {
     device_enabled: bool,
     group_whisper: Option<u64>,
     last_group_whisper_sent: u64,
+    group_segment_progress: u64,
+    group_sent_targets: VecDeque<(u64, SentGroupTargets)>,
     channel_capture_suppressed: bool,
     destination: CaptureDestination,
 }
@@ -556,6 +571,7 @@ pub(crate) struct AudioIo {
 
 pub(crate) struct CapturedFrame {
     epoch: u64,
+    group_segment: u64,
     samples: Vec<f32>,
 }
 
@@ -607,6 +623,14 @@ impl AudioIo {
         previous: &mut Option<SentAudio>,
     ) -> Result<bool, String> {
         let epoch = frame.epoch;
+        let segment = frame.group_segment;
+        if segment != 0 {
+            let mut capture = self.voice.capture_state.lock().unwrap();
+            if capture.group_whisper == Some(epoch) && capture.epoch() == epoch {
+                // This send loop is serial. No earlier segment can enter it after this frame.
+                capture.group_segment_progress = segment;
+            }
+        }
         let book = connection.get_state().map_err(|error| error.to_string())?;
         let packet = self.with_encoded_frame(
             frame,
@@ -617,6 +641,15 @@ impl AudioIo {
         )?;
         let Some((packet, sent)) = packet else {
             return Ok(false);
+        };
+        let sent_targets = match &sent.destination {
+            PacketDestination::Whisper { channels, clients } if segment != 0 => Some((
+                channels.clone(),
+                clients.iter().filter_map(|id| book.clients.get(&ClientId(*id)))
+                    .filter_map(|client| identity_uid(client.uid.as_deref()))
+                    .collect::<Vec<_>>(),
+            )),
+            _ => None,
         };
         // Serialize dispatch with a mute or route switch. The earlier check keeps
         // already-retired frames out of the encoder.
@@ -637,6 +670,17 @@ impl AudioIo {
             .map_err(|error| error.to_string())?;
         if capture.group_whisper == Some(epoch) && !sent.is_channel() {
             capture.last_group_whisper_sent = epoch;
+            if let Some((channels, uids)) = sent_targets {
+                if capture.group_sent_targets.back().map(|(id, _)| *id) != Some(segment) {
+                    if capture.group_sent_targets.len() == 3 {
+                        capture.group_sent_targets.pop_front();
+                    }
+                    capture.group_sent_targets.push_back((segment, SentGroupTargets::default()));
+                }
+                let (_, targets) = capture.group_sent_targets.back_mut().unwrap();
+                targets.channels.extend(channels);
+                targets.client_uids.extend(uids);
+            }
         }
         *previous = Some(sent);
         Ok(true)
@@ -674,6 +718,24 @@ impl AudioIo {
 }
 
 impl Voice {
+    fn enqueue_pcm(&self, epoch: u64, group_segment: u64, samples: Vec<f32>) {
+        if epoch == 0 || (samples.len() != FRAME && samples.len() != 2 * FRAME) {
+            return;
+        }
+        let capture = self.capture_state.lock().unwrap();
+        if epoch == capture.epoch() && (group_segment == 0 || capture.group_whisper == Some(epoch)) {
+            match self.capture.try_send(CapturedFrame { epoch, group_segment, samples }) {
+                Ok(()) => {
+                    self.tx_enqueued.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    self.tx_full.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => {}
+            }
+        }
+    }
+
     pub(crate) fn pair() -> AudioIo {
         let (capture, frames) = mpsc::channel(4);
         let (enabled, changes) = watch::channel(DeviceState::default());
@@ -994,6 +1056,8 @@ impl Voice {
         capture.destination = destination;
         let token = capture.generation;
         capture.group_whisper = Some(token);
+        capture.group_segment_progress = 0;
+        capture.group_sent_targets.clear();
         self.enabled.send_replace(DeviceState {
             microphone: true,
             output: true,
@@ -1012,6 +1076,20 @@ impl Voice {
         token != 0 && self.capture_state.lock().unwrap().last_group_whisper_sent == token
     }
 
+    /// Targets included in at least one locally sent packet for this capture segment.
+    pub fn group_whisper_receipt(&self, token: u64, segment: u64) -> GroupWhisperReceipt {
+        let capture = self.capture_state.lock().unwrap();
+        let active = capture.group_whisper == Some(token) && capture.epoch() == token;
+        let targets = (active || capture.last_group_whisper_sent == token)
+            .then(|| capture.group_sent_targets.iter().find(|(id, _)| *id == segment))
+            .flatten().map(|(_, targets)| targets);
+        GroupWhisperReceipt {
+            channels: targets.map_or_else(Vec::new, |targets| targets.channels.iter().copied().collect()),
+            client_uids: targets.map_or_else(Vec::new, |targets| targets.client_uids.iter().map(|uid| STANDARD.encode(uid)).collect()),
+            complete: !active || capture.group_segment_progress > segment,
+        }
+    }
+
     pub fn end_group_whisper(&self, token: u64) {
         let mut capture = self.capture_state.lock().unwrap();
         if capture.group_whisper != Some(token) {
@@ -1024,20 +1102,12 @@ impl Voice {
     }
 
     pub fn submit_pcm(&self, epoch: u64, samples: Vec<f32>) {
-        if epoch == 0 || (samples.len() != FRAME && samples.len() != 2 * FRAME) {
-            return;
-        }
-        let capture = self.capture_state.lock().unwrap();
-        if epoch == capture.epoch() {
-            match self.capture.try_send(CapturedFrame { epoch, samples }) {
-                Ok(()) => {
-                    self.tx_enqueued.fetch_add(1, Ordering::Relaxed);
-                }
-                Err(mpsc::error::TrySendError::Full(_)) => {
-                    self.tx_full.fetch_add(1, Ordering::Relaxed);
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => {}
-            }
+        self.enqueue_pcm(epoch, 0, samples);
+    }
+
+    pub fn submit_group_pcm(&self, token: u64, segment: u64, samples: Vec<f32>) {
+        if segment != 0 {
+            self.enqueue_pcm(token, segment, samples);
         }
     }
 
@@ -1901,6 +1971,36 @@ mod tests {
         assert_eq!(io.voice.capture_epoch(), 0);
         io.voice.set_channel_capture_suppressed(false);
         assert_eq!(io.voice.capture_epoch(), 0);
+    }
+
+    #[test]
+    fn group_receipt_preserves_the_locally_written_targets_after_release() {
+        let mut io = Voice::pair();
+        io.set_channel(Some((1, CodecType::OpusVoice))).unwrap();
+        let token = io.voice.begin_group_whisper(WhisperTargets { channels: vec![2, 3], client_uids: vec![] });
+        assert_ne!(token, 0);
+        io.voice.submit_group_pcm(token, 1, vec![0.1; FRAME]);
+        let frame = io.capture.try_recv().unwrap();
+        assert_eq!(frame.group_segment, 1);
+
+        let uid = [5; 20];
+        {
+            // Mirror the receipt populated only after a packet was accepted by send_audio.
+            let mut capture = io.voice.capture_state.lock().unwrap();
+            capture.last_group_whisper_sent = token;
+            capture.group_segment_progress = 2;
+            capture.group_sent_targets.push_back((1, SentGroupTargets {
+                channels: [2].into(),
+                client_uids: [uid].into(),
+            }));
+        }
+        io.voice.end_group_whisper(token);
+        let completed = io.voice.group_whisper_receipt(token, 1);
+        assert!(completed.complete);
+        assert_eq!(completed.channels, vec![2]);
+        assert_eq!(completed.client_uids, vec![STANDARD.encode(uid)]);
+        assert!(io.voice.group_whisper_receipt(token, 2).channels.is_empty());
+        assert!(io.voice.group_whisper_receipt(token + 1, 1).channels.is_empty());
     }
 
     #[test]
