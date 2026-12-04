@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         (application as OpenTsApplication).voiceActivityResumed = false
-        hub.selected.model.pauseTransientVoice()
+        hub.selected.model.pauseTransientVoice(keepMicrophonePermissionRequest = true)
         super.onPause()
     }
 

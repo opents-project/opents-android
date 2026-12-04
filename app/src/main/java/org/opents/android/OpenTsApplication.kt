@@ -121,7 +121,12 @@ class OpenTsApplication : Application() {
 
     internal val talkGroups by lazy { TalkGroups(this, applicationScope, audioDevice) }
 
-    internal val audioDevice by lazy { AndroidAudioDevice(getSystemService(AudioManager::class.java)) }
+    internal val audioDevice by lazy {
+        AndroidAudioDevice(
+            getSystemService(AudioManager::class.java),
+            getSharedPreferences("audio_devices", MODE_PRIVATE),
+        )
+    }
 
     internal val awayPreferences by lazy {
         AwayPreferences(getSharedPreferences("away_reasons", MODE_PRIVATE))

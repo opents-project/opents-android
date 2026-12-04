@@ -13,10 +13,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -177,7 +175,7 @@ internal class TalkGroups(
 ) {
     private val preferences = context.getSharedPreferences("talk_groups_v1", Context.MODE_PRIVATE)
     private val legacy = context.getSharedPreferences("whisper_targets_v1", Context.MODE_PRIVATE)
-    val history = TalkGroupHistory(context, scope)
+    val history = TalkGroupHistory(context, scope, device)
 
     var groups by mutableStateOf(readGroups())
         private set
@@ -297,20 +295,18 @@ internal class TalkGroups(
         capture = scope.launch {
             try {
                 previous?.join()
-                device.communication.capture {
-                    request.routingAttempted = true
-                    coroutineScope {
-                        val ready = CompletableDeferred<Boolean>()
-                        val opening = launch {
-                            openRoutes(request, models, ready)
-                            request.openingComplete = true
-                            ready.complete(false)
-                        }
-                        try {
-                            if (ready.await()) withContext(Dispatchers.IO) { record(request) }
-                        } finally {
-                            opening.cancelAndJoin()
-                        }
+                request.routingAttempted = true
+                coroutineScope {
+                    val ready = CompletableDeferred<Boolean>()
+                    val opening = launch {
+                        openRoutes(request, models, ready)
+                        request.openingComplete = true
+                        ready.complete(false)
+                    }
+                    try {
+                        if (ready.await()) record(request)
+                    } finally {
+                        opening.cancelAndJoin()
                     }
                 }
             } catch (failure: CancellationException) {
@@ -428,7 +424,7 @@ internal class TalkGroups(
         }
         var reportedSending = false
         try {
-            captureCommunicationAudio({}) { samples ->
+            device.captureAudio { samples ->
                 val alive = request.routes.filter { it.audio.groupWhisperActive(it.token) }
                 if (alive != opened) {
                     val lost = opened - alive.toSet()
@@ -454,6 +450,7 @@ internal class TalkGroups(
                 if (alive.isNotEmpty()) {
                     val frame = samples.map { it / 32768f }
                     alive.forEach { it.audio.submitGroupPcm(it.token, segment, frame) }
+                    if (!request.released && nowSending && samples.hasAudibleVoice()) device.noteVoiceActivity()
                 }
                 if (alive.isNotEmpty()) {
                     if (size == 0) {

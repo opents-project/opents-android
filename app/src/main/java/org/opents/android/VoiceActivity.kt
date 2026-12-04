@@ -34,6 +34,8 @@ internal class VoiceActivity(thresholdDb: Float) {
     }
     private var tail = 0
 
+    fun reset() { tail = 0 }
+
     fun shouldSend(samples: ShortArray): Boolean {
         if (rms(samples) >= threshold) {
             tail = 12

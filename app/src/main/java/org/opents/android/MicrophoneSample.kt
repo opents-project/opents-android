@@ -19,6 +19,13 @@ internal class MicrophoneSample {
     }
 
     @Synchronized
+    fun clear() {
+        recent.clear()
+        zeros = 0
+        latest = null
+    }
+
+    @Synchronized
     fun reading(): MicrophoneReading? = latest
 
     @Synchronized

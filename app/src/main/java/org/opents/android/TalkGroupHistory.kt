@@ -7,8 +7,10 @@ import android.util.AtomicFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -121,11 +123,16 @@ internal fun talkWaveformHeights(peaks: List<Int>): List<Float> {
     }
 }
 
-internal class TalkGroupHistory(context: Context, private val scope: CoroutineScope) {
+internal class TalkGroupHistory(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val device: AndroidAudioDevice,
+) {
     private val folder = File(context.noBackupFilesDir, "talk_group_history")
     private val index = AtomicFile(File(folder, "index.json"))
     private val lock = Mutex()
     private var player: MediaPlayer? = null
+    private var playbackVolumeJob: Job? = null
     private var records = emptyList<TalkClip>()
     private var initialized = false
     var clips by mutableStateOf(emptyList<TalkClip>())
@@ -207,7 +214,18 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
                 }
                 true
             }
-            next.setOnPreparedListener { if (player === it) it.start() }
+            next.setOnPreparedListener {
+                if (player === it) {
+                    val volume = device.playbackVolume
+                    it.setVolume(volume, volume)
+                    it.start()
+                    playbackVolumeJob = scope.launch {
+                        snapshotFlow { device.playbackVolume }.collect { current ->
+                            if (player === next) next.setVolume(current, current)
+                        }
+                    }
+                }
+            }
             next.prepareAsync()
             playing = clip.id
             failed = false
@@ -218,6 +236,8 @@ internal class TalkGroupHistory(context: Context, private val scope: CoroutineSc
     }
 
     fun stop() {
+        playbackVolumeJob?.cancel()
+        playbackVolumeJob = null
         val current = player
         player = null
         current?.release()

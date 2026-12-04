@@ -1,18 +1,17 @@
 package org.opents.android
 
 import android.annotation.SuppressLint
-import android.media.AudioDeviceInfo
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import uniffi.opents_core.Voice
 import uniffi.opents_core.WhisperTargets
 
@@ -32,8 +32,15 @@ enum class EchoCancellation(val label: Int) {
     DISABLED(R.string.aec_disabled),
 }
 
+enum class AutomaticGainState { IDLE, ENABLED, DISABLED, UNAVAILABLE }
+
 internal const val SAMPLE_RATE = 48000
 internal const val CAPTURE_FRAME = 960
+
+// Ignore near-silent PCM and codec noise when deciding whether to duck other apps.
+private const val VOICE_ACTIVITY_PEAK = 0.002f
+internal fun ShortArray.hasAudibleVoice() = any { abs(it.toInt()) > VOICE_ACTIVITY_PEAK * 32768f }
+internal fun FloatArray.hasAudibleVoice() = any { abs(it) > VOICE_ACTIVITY_PEAK }
 
 // Controlling coroutines enter and leave on their main-thread scopes.
 internal class CommunicationAudioUse(
@@ -64,53 +71,8 @@ internal class CommunicationAudioUse(
         }
     }
 
-    suspend fun <T> capture(operation: suspend () -> T): T =
-        captureLock.withLock { playback(operation) }
-}
-
-internal class AndroidAudioDevice(private val manager: AudioManager) {
-    private var previousMode = AudioManager.MODE_NORMAL
-    val communication = CommunicationAudioUse(
-        firstUser = {
-            previousMode = manager.mode
-            manager.mode = AudioManager.MODE_IN_COMMUNICATION
-        },
-        lastUser = {
-            requestSpeaker(false)
-            if (manager.mode == AudioManager.MODE_IN_COMMUNICATION) manager.mode = previousMode
-        },
-    )
-
-    fun microphoneAvailable(): Boolean = runCatching {
-        !manager.isMicrophoneMute && manager.getDevices(AudioManager.GET_DEVICES_INPUTS).isNotEmpty()
-    }.getOrDefault(false)
-
-    var speakerRequested by mutableStateOf(false)
-        private set
-    private var legacySpeakerRoute = false
-
-    @Suppress("DEPRECATION")
-    fun requestSpeaker(enabled: Boolean): Boolean {
-        if (speakerRequested == enabled) return true
-        if (!communication.active && enabled) return false
-        try {
-            if (Build.VERSION.SDK_INT >= 31) {
-                if (enabled) {
-                    val speaker = manager.availableCommunicationDevices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    } ?: return false
-                    if (!manager.setCommunicationDevice(speaker)) return false
-                } else manager.clearCommunicationDevice()
-            } else {
-                if (enabled) legacySpeakerRoute = manager.isSpeakerphoneOn
-                manager.isSpeakerphoneOn = if (enabled) true else legacySpeakerRoute
-            }
-        } catch (_: RuntimeException) {
-            return false
-        }
-        speakerRequested = enabled
-        return true
-    }
+    suspend fun <T> captureExclusive(operation: suspend () -> T): T =
+        captureLock.withLock { operation() }
 }
 
 internal class AndroidVoice(
@@ -119,6 +81,7 @@ internal class AndroidVoice(
     private val scope: CoroutineScope,
     private val reportEcho: (EchoCancellation) -> Unit,
     private val stopSessionRecording: () -> Unit,
+    private val reportGain: (AutomaticGainState) -> Unit,
 ) {
     private val inputRoute = StreamRoute()
     private val outputRoute = StreamRoute()
@@ -193,7 +156,7 @@ internal class AndroidVoice(
         if (outputEnabled == enabled && muted == outputMuted) return
         // Keep route controls available until the session closes, including while muted.
         if (outputEnabled != enabled) {
-            if (enabled) device.communication.attach() else device.communication.detach()
+            if (enabled) device.attachSession() else device.detachSession()
         }
         outputEnabled = enabled
         muted = outputMuted
@@ -236,11 +199,19 @@ internal class AndroidVoice(
             .build()
         try {
             check(track.state == AudioTrack.STATE_INITIALIZED) { "Audio output unavailable." }
+            var volume = device.playbackVolume
+            track.setVolume(volume)
             track.play()
             outputRoute.attach(track)
             while (kotlin.coroutines.coroutineContext.isActive) {
+                val latestVolume = device.playbackVolume
+                if (latestVolume != volume) {
+                    track.setVolume(latestVolume)
+                    volume = latestVolume
+                }
                 val frame = voice.playbackFrame().toFloatArray()
                 wavRecording?.render(frame)
+                if (volume > 0f && frame.hasAudibleVoice()) device.noteVoiceActivity()
                 check(track.write(frame, 0, frame.size, AudioTrack.WRITE_BLOCKING) == frame.size) {
                     "Audio output was interrupted."
                 }
@@ -264,26 +235,36 @@ internal class AndroidVoice(
         activationGate = gate
         captureJob = scope.launch {
             try {
-                device.communication.capture {
-                    withContext(Dispatchers.IO) {
-                        var levelFrame = 0
-                        var epoch = 0uL
-                        captureCommunicationAudio({ echo ->
-                            captureFault = false
-                            captureRunning = true
-                            updateDevices()
-                            epoch = voice.captureEpoch()
-                            reportEcho(echo)
-                        }, inputRoute) {
-                            if (gate != null && ++levelFrame % 4 == 0) {
-                                val level = levelDbfs(rms(it))
-                                scope.launch { if (recording && voice.captureEpoch() == epoch) reportLevel(level) }
-                            }
-                            if (gate?.shouldSend(it) != false) {
-                                wavRecording?.capture(it)
-                                voice.submitPcm(epoch, it.map { sample -> sample / 32768f })
-                            }
+                var levelFrame = 0
+                var epoch = 0uL
+                device.captureAudio(
+                    reportEcho = { echo ->
+                        captureFault = false
+                        captureRunning = true
+                        updateDevices()
+                        epoch = voice.captureEpoch()
+                        reportEcho(echo)
+                    },
+                    reportGain = reportGain,
+                    route = inputRoute,
+                    onReconfigure = {
+                        captureRunning = false
+                        gate?.reset()
+                        updateDevices()
+                        reportLevel(-100f)
+                    },
+                ) { samples ->
+                    if (gate != null && ++levelFrame % 4 == 0) {
+                        val level = levelDbfs(rms(samples))
+                        val reportedEpoch = epoch
+                        scope.launch {
+                            if (recording && voice.captureEpoch() == reportedEpoch) reportLevel(level)
                         }
+                    }
+                    if (gate?.shouldSend(samples) != false) {
+                        wavRecording?.capture(samples)
+                        voice.submitPcm(epoch, samples.map { sample -> sample / 32768f })
+                        if (samples.hasAudibleVoice() && voice.captureEpoch() == epoch) device.noteVoiceActivity()
                     }
                 }
             } catch (failure: CancellationException) {
@@ -311,6 +292,7 @@ internal class AndroidVoice(
         captureRunning = false
         activationGate = null
         reportEcho(EchoCancellation.IDLE)
+        reportGain(AutomaticGainState.IDLE)
         updateDevices()
         captureJob?.cancel()
     }
@@ -343,31 +325,84 @@ internal class AndroidVoice(
     }
 }
 
-@SuppressLint("MissingPermission")
-internal suspend fun captureCommunicationAudio(
-    reportEcho: (EchoCancellation) -> Unit,
+private data class CaptureConfiguration(
+    val mode: AudioInputMode,
+    val inputRevision: Int,
+    val preferredInputKey: String?,
+)
+
+private fun AndroidAudioDevice.captureConfiguration(): CaptureConfiguration {
+    val mode = inputMode
+    return if (mode == AudioInputMode.STANDARD) {
+        CaptureConfiguration(mode, inputDevicesRevision, preferredInputKey)
+    } else {
+        CaptureConfiguration(mode, 0, null)
+    }
+}
+
+private fun AndroidAudioDevice.matches(configuration: CaptureConfiguration): Boolean =
+    inputMode == configuration.mode && (configuration.mode != AudioInputMode.STANDARD ||
+        (inputDevicesRevision == configuration.inputRevision && preferredInputKey == configuration.preferredInputKey))
+
+internal suspend fun AndroidAudioDevice.captureAudio(
+    reportEcho: (EchoCancellation) -> Unit = {},
+    reportGain: (AutomaticGainState) -> Unit = {},
     route: StreamRoute? = null,
+    onReconfigure: () -> Unit = {},
+    frame: (ShortArray) -> Unit,
+) = communication.captureExclusive {
+    while (kotlin.coroutines.coroutineContext.isActive) {
+        val configuration = captureConfiguration()
+        val record: suspend () -> Unit = {
+            withContext(Dispatchers.IO) {
+                captureAudioRecord(configuration, reportEcho, reportGain, route, frame)
+            }
+        }
+        if (configuration.mode == AudioInputMode.SYSTEM_CALL) communication.playback(record)
+        else record()
+        kotlin.coroutines.coroutineContext.ensureActive()
+        onReconfigure()
+    }
+}
+
+@SuppressLint("MissingPermission")
+private suspend fun AndroidAudioDevice.captureAudioRecord(
+    configuration: CaptureConfiguration,
+    reportEcho: (EchoCancellation) -> Unit,
+    reportGain: (AutomaticGainState) -> Unit,
+    route: StreamRoute?,
     frame: (ShortArray) -> Unit,
 ) {
     val channels = AudioFormat.CHANNEL_IN_MONO
     val encoding = AudioFormat.ENCODING_PCM_16BIT
     val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, encoding)
-    val input = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE,
+    val systemCall = configuration.mode == AudioInputMode.SYSTEM_CALL
+    val source = if (systemCall) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
+    val input = AudioRecord(source, SAMPLE_RATE,
         channels, encoding, maxOf(minimum, CAPTURE_FRAME * Short.SIZE_BYTES * 2))
     try {
         check(input.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable." }
+        if (!systemCall) preferredInputDevice()?.let { input.setPreferredDevice(it) }
+        if (!matches(configuration)) return
         val echo = runCatching {
-            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(input.audioSessionId) else null
+            if (systemCall && AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(input.audioSessionId) else null
         }.getOrNull()
-        val noise = runCatching { NoiseSuppressor.create(input.audioSessionId) }.getOrNull()
+        val noise = runCatching { if (systemCall) NoiseSuppressor.create(input.audioSessionId) else null }.getOrNull()
+        val gain = runCatching {
+            if (systemCall && AutomaticGainControl.isAvailable()) AutomaticGainControl.create(input.audioSessionId) else null
+        }.getOrNull()
         try {
-            val aec = if (echo == null) EchoCancellation.UNAVAILABLE else {
+            val aec = if (!systemCall) EchoCancellation.DISABLED else if (echo == null) {
+                EchoCancellation.UNAVAILABLE
+            } else {
                 runCatching {
                     if (!echo.enabled && echo.hasControl()) echo.enabled = true
                     if (echo.enabled) EchoCancellation.ENABLED else EchoCancellation.DISABLED
                 }.getOrDefault(EchoCancellation.DISABLED)
             }
-            runCatching { noise?.enabled = true }
+            runCatching { if (noise?.hasControl() == true) noise.enabled = true }
+            var requestedGain = automaticGain
+            var gainState = if (systemCall) applyAutomaticGain(gain, requestedGain) else AutomaticGainState.IDLE
             input.startRecording()
             check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start." }
             fun checkInputActive() {
@@ -377,16 +412,30 @@ internal suspend fun captureCommunicationAudio(
             }
             checkInputActive()
             route?.attach(input)
-            withContext(Dispatchers.Main.immediate) { reportEcho(aec) }
+            withContext(Dispatchers.Main.immediate) {
+                reportEcho(aec)
+                reportGain(gainState)
+            }
             val samples = ShortArray(CAPTURE_FRAME)
             var frames = 0
-            while (kotlin.coroutines.coroutineContext.isActive) {
+            while (kotlin.coroutines.coroutineContext.isActive && matches(configuration)) {
+                val latestGain = automaticGain
+                if (systemCall && (latestGain != requestedGain || frames % 10 == 0)) {
+                    requestedGain = latestGain
+                    val currentGain = applyAutomaticGain(gain, requestedGain)
+                    if (currentGain != gainState) {
+                        gainState = currentGain
+                        withContext(Dispatchers.Main.immediate) { reportGain(currentGain) }
+                    }
+                }
                 var filled = 0
                 while (filled < samples.size && kotlin.coroutines.coroutineContext.isActive) {
                     val read = input.read(samples, filled, samples.size - filled)
+                    if (!matches(configuration)) break
                     check(read > 0) { "Microphone read failed." }
                     filled += read
                 }
+                if (!matches(configuration)) break
                 if (filled == samples.size && kotlin.coroutines.coroutineContext.isActive) {
                     if (frames++ % 10 == 0) checkInputActive()
                     frame(samples)
@@ -395,9 +444,19 @@ internal suspend fun captureCommunicationAudio(
         } finally {
             echo?.release()
             noise?.release()
+            gain?.release()
         }
     } finally {
         route?.detach(input)
         input.release()
     }
+}
+
+private fun applyAutomaticGain(effect: AutomaticGainControl?, enabled: Boolean): AutomaticGainState {
+    if (effect == null) return AutomaticGainState.UNAVAILABLE
+    return runCatching {
+        if (!effect.hasControl()) return AutomaticGainState.UNAVAILABLE
+        if (effect.enabled != enabled) effect.enabled = enabled
+        if (effect.enabled) AutomaticGainState.ENABLED else AutomaticGainState.DISABLED
+    }.getOrDefault(AutomaticGainState.UNAVAILABLE)
 }

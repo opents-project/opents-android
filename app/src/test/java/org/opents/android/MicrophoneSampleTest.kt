@@ -23,6 +23,19 @@ class MicrophoneSampleTest {
     }
 
     @Test
+    fun changingInputClearsOldAudioAndAnAuditionKeepsItsOwnCopy() {
+        val sample = MicrophoneSample()
+        sample.record(ShortArray(CAPTURE_FRAME) { 7 })
+        val audition = sample.pcm()
+        sample.record(ShortArray(CAPTURE_FRAME) { 42 })
+        assertEquals(42.toShort(), sample.pcm().last())
+        sample.clear()
+        assertNull(sample.reading())
+        assertTrue(sample.pcm().isEmpty())
+        assertEquals(7.toShort(), audition.last())
+    }
+
+    @Test
     fun onlySustainedZeroSamplesTriggerTheSilenceMessage() {
         val sample = MicrophoneSample()
         val silence = ShortArray(CAPTURE_FRAME)

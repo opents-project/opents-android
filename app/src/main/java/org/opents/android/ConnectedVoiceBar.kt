@@ -68,6 +68,8 @@ internal fun ConnectedVoiceBar(
         !room.mayTransmit() -> R.string.tree_talk_power_required
         else -> null
     }
+    var showAudioSettings by androidx.compose.runtime.saveable.rememberSaveable(model) { mutableStateOf(false) }
+    if (showAudioSettings) MicrophoneTestScreen(model) { showAudioSettings = false }
     var showAudioMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(shown) {
@@ -102,6 +104,11 @@ internal fun ConnectedVoiceBar(
                         )
                     }
                     DropdownMenu(expanded = showAudioMenu, onDismissRequest = { showAudioMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.audio_settings)) },
+                            onClick = { showAudioMenu = false; showAudioSettings = true },
+                        )
+                        HorizontalDivider()
                         for (mode in TransmissionMode.entries) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(mode.label)) },

@@ -37,9 +37,8 @@ class CommunicationAudioUseTest {
     fun nextCaptureWaitsForThePreviousCaptureToUnwind() = runBlocking {
         val events = mutableListOf<String>()
         val use = CommunicationAudioUse({ events += "acquire" }, { events += "restore" })
-        use.attach()
         val first = launch(start = CoroutineStart.UNDISPATCHED) {
-            use.capture {
+            use.captureExclusive {
                 events += "old capture"
                 try {
                     awaitCancellation()
@@ -50,17 +49,19 @@ class CommunicationAudioUseTest {
         }
         val secondStarted = CompletableDeferred<Unit>()
         val second = launch(start = CoroutineStart.UNDISPATCHED) {
-            use.capture {
-                events += "new capture"
-                secondStarted.complete(Unit)
+            use.captureExclusive {
+                use.playback {
+                    events += "new capture"
+                    secondStarted.complete(Unit)
+                }
             }
         }
 
         assertFalse(secondStarted.isCompleted)
+        assertFalse(use.active)
         first.cancelAndJoin()
         second.join()
-        assertEquals(listOf("acquire", "old capture", "old release", "new capture"), events)
-        use.detach()
-        assertEquals("restore", events.last())
+        assertEquals(listOf("old capture", "old release", "acquire", "new capture", "restore"), events)
+        assertFalse(use.active)
     }
 }

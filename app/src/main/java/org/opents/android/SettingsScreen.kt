@@ -39,6 +39,11 @@ import androidx.compose.ui.window.DialogProperties
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(model: ConnectionModel, close: () -> Unit) {
+    var audio by androidx.compose.runtime.saveable.rememberSaveable(model) { mutableStateOf(false) }
+    if (audio) {
+        MicrophoneTestScreen(model) { audio = false }
+        return
+    }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
             TopAppBar(
@@ -52,6 +57,8 @@ internal fun SettingsScreen(model: ConnectionModel, close: () -> Unit) {
                 Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()
                     .verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    TextButton(onClick = { audio = true }) { Text(stringResource(R.string.audio_settings)) }
+                    HorizontalDivider()
                     SettingsSection(R.string.notifications) { NotificationSettings() }
                     HorizontalDivider()
                     SettingsSection(R.string.room_sounds) { RoomSoundSettings() }
