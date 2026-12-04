@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class ServerPanel {
-    PROFILE, NICKNAME, INBOX, PRIVATE_CHAT, TALK,
+    PROFILE, NICKNAME, INBOX, TALK,
     SHOW_CURRENT_ROOM, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, SERVER_INVITE,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
@@ -304,11 +304,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                         fun openPanel(panel: ServerPanel) {
                             menu = null
                             requestedPanel = panel
-                        }
-                        if (state?.currentRoom != null) {
-                            IconButton(enabled = ready, onClick = { requestedPanel = ServerPanel.PRIVATE_CHAT }) {
-                                HomeIcon(R.drawable.ic_private_chat, stringResource(R.string.chat_directs))
-                            }
                         }
                         if (wide) IconButton(onClick = hub::openConnectionDraft) {
                             HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
@@ -1054,7 +1049,6 @@ private fun Connected(
             ServerPanel.PROFILE -> showProfile = true
             ServerPanel.NICKNAME -> nicknameDraft = state.selfMember()?.name?.takeUnless { state.reconnecting }
             ServerPanel.INBOX -> showOfflineMessages = true
-            ServerPanel.PRIVATE_CHAT -> showPrivateChat = true
             ServerPanel.TALK -> {
                 memberKey = null
                 privateChatOrigin = null
@@ -1226,7 +1220,10 @@ private fun Connected(
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 ChatScreen(model, state, chatSelection,
                                     event?.takeIf { it.kind == NotificationKind.CHAT && it.chatKey == chatSelection }?.chatMessageId,
-                                    onNotificationOpened) { chatSelection = it }
+                                    onTargetOpened = onNotificationOpened,
+                                    startPrivateChat = { showPrivateChat = true },
+                                    select = { chatSelection = it },
+                                )
                             }
                         }
                         2 -> TalkGroupPanel(model, models, fullScreenTalk) {

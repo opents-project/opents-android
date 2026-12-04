@@ -31,7 +31,7 @@ import java.util.Date
 @Composable
 internal fun ChatScreen(
     model: ConnectionModel, state: Snapshot, selection: String?, targetMessage: String?,
-    onTargetOpened: () -> Unit, select: (String?) -> Unit,
+    onTargetOpened: () -> Unit, startPrivateChat: () -> Unit, select: (String?) -> Unit,
 ) {
     val current = state.currentRoom?.let { ChatScope.Room(it) }
     val threads = model.chatThreads
@@ -108,6 +108,13 @@ internal fun ChatScreen(
                     }
                     entry(null, stringResource(R.string.chat_current))
                     entry("server", stringResource(R.string.server))
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.chat_start_private)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_private_chat), contentDescription = null) },
+                        enabled = !state.reconnecting && state.currentRoom != null,
+                        onClick = { menu = false; startPrivateChat() },
+                    )
                     listOf("channel:" to R.string.chat_rooms, "direct:" to R.string.chat_directs).forEach { (prefix, heading) ->
                         val keys = threads.keys.filter { it.startsWith(prefix) && it != current?.draftKey() }.sortedBy { name(it).lowercase() }
                         if (keys.isNotEmpty()) {

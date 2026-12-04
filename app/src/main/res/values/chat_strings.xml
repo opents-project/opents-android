@@ -3,6 +3,7 @@
     <string name="chat_current">Current room</string>
     <string name="chat_rooms">Room history</string>
     <string name="chat_directs">Private messages</string>
+    <string name="chat_start_private">Start private chat…</string>
     <string name="chat_room_to">Room · %1$s</string>
     <string name="chat_server_to">Server · %1$s</string>
     <string name="chat_direct_to">Private · %1$s</string>

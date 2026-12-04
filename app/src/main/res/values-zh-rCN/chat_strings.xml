@@ -3,6 +3,7 @@
     <string name="chat_current">当前房间</string>
     <string name="chat_rooms">历史房间</string>
     <string name="chat_directs">私聊</string>
+    <string name="chat_start_private">发起私聊…</string>
     <string name="chat_room_to">房间 · %1$s</string>
     <string name="chat_server_to">服务器 · %1$s</string>
     <string name="chat_direct_to">私聊 · %1$s</string>
