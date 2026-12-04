@@ -125,12 +125,12 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class ServerPanel {
-    PROFILE, NICKNAME, INBOX, TALK,
-    SHOW_CURRENT_ROOM, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, SERVER_INVITE,
+    MY_IDENTITY, NICKNAME, INBOX, TALK, TALK_POWER_REQUEST,
+    SHOW_CURRENT_ROOM, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, COPY_ROOM_INVITE,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
 
-private enum class ConnectedMenu { MAIN, ROOM_ACTIONS, BOOKMARKS, SERVER }
+private enum class ConnectedMenu { MAIN, ROOM_ACTIONS, BOOKMARKS }
 
 private val roomManagementActions = listOf(
     R.string.edit_room to RoomEditorAction.EDIT,
@@ -147,8 +147,13 @@ private fun RoomTreeAction.panel() = when (this) {
 
 @Composable
 private fun ConnectedMenuItem(
-    label: Int, icon: Int, enabled: Boolean = true, opensSubmenu: Boolean = false, onClick: () -> Unit,
+    label: Int, icon: Int, enabled: Boolean = true, opensSubmenu: Boolean = false,
+    destructive: Boolean = false, onClick: () -> Unit,
 ) {
+    val colors = if (destructive) {
+        val error = MaterialTheme.colorScheme.error
+        MenuDefaults.itemColors(textColor = error, leadingIconColor = error)
+    } else MenuDefaults.itemColors()
     DropdownMenuItem(
         text = { Text(stringResource(label)) },
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
@@ -156,6 +161,7 @@ private fun ConnectedMenuItem(
             { Icon(painterResource(R.drawable.ic_menu_chevron), contentDescription = null) }
         } else null,
         enabled = enabled,
+        colors = colors,
         onClick = onClick,
     )
 }
@@ -187,6 +193,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     val wide = split != null
     val selected = hub.selected
     val model = selected.model
+    val context = LocalContext.current
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val updates: UpdateModel = viewModel()
     VoiceSessionNotifications(hub)
@@ -309,6 +316,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                         val state = model.snapshot
                         val ready = state?.currentRoom != null && !state.reconnecting
                         val hasRoomTree = state?.currentRoom != null || state?.rooms?.isNotEmpty() == true
+                        val self = state?.selfMember()
+                        val currentRoom = state?.rooms?.firstOrNull { it.id == state.currentRoom }
+                        val address = model.login.address
+                        val serverInvite = if (ready) serverInviteUrl(address) else null
                         fun openPanel(panel: ServerPanel) {
                             menu = null
                             requestedPanel = panel
@@ -347,7 +358,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                         }
                                         HorizontalDivider()
                                         ConnectedMenuItem(R.string.bookmarks, R.drawable.ic_menu_bookmark, opensSubmenu = true) { menu = ConnectedMenu.BOOKMARKS }
-                                        ConnectedMenuItem(R.string.manage_bookmarks, R.drawable.ic_bookmark_reorder) {
+                                        ConnectedMenuItem(R.string.home_bookmark_management, R.drawable.ic_bookmark_reorder) {
                                             menu = null
                                             manageConnectedBookmarks = true
                                         }
@@ -356,19 +367,60 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                             currentServerBookmark = model.currentConnectionBookmark()
                                         }
                                         HorizontalDivider()
-                                        ConnectedMenuItem(R.string.change_nickname, R.drawable.ic_mail_compose, enabled = ready) {
+                                        ConnectedMenuItem(R.string.change_nickname, R.drawable.ic_mail_compose, enabled = ready && self != null) {
                                             openPanel(ServerPanel.NICKNAME)
                                         }
-                                        ConnectedMenuItem(R.string.my_status, R.drawable.ic_tree_person, enabled = state?.currentRoom != null) {
-                                            openPanel(ServerPanel.PROFILE)
+                                        ConnectedMenuItem(R.string.my_identity, R.drawable.ic_menu_identity, enabled = state?.currentRoom != null) {
+                                            openPanel(ServerPanel.MY_IDENTITY)
                                         }
-                                        ConnectedMenuItem(R.string.contacts, R.drawable.ic_menu_contacts) {
+                                        if (ready && self != null && currentRoom?.audioSupported == true) {
+                                            if (self.talkPowerRequest != null) {
+                                                ConnectedMenuItem(R.string.cancel_talk_power_request, R.drawable.ic_tree_request) {
+                                                    menu = null
+                                                    model.requestTalkPower(null)
+                                                }
+                                            } else if (!currentRoom.mayTransmit()) {
+                                                ConnectedMenuItem(R.string.request_talk_power, R.drawable.ic_tree_request) {
+                                                    openPanel(ServerPanel.TALK_POWER_REQUEST)
+                                                }
+                                            }
+                                        }
+                                        ConnectedMenuItem(R.string.home_local_contacts, R.drawable.ic_menu_contacts) {
                                             menu = null
                                             showContacts = true
                                         }
-                                        ConnectedMenuItem(R.string.offline_messages, R.drawable.ic_menu_envelope, enabled = ready) { openPanel(ServerPanel.INBOX) }
+                                        ConnectedMenuItem(R.string.connected_offline_messages, R.drawable.ic_menu_envelope, enabled = ready) {
+                                            openPanel(ServerPanel.INBOX)
+                                        }
                                         HorizontalDivider()
-                                        ConnectedMenuItem(R.string.server_management, R.drawable.ic_home_server, opensSubmenu = true) { menu = ConnectedMenu.SERVER }
+                                        ConnectedMenuItem(R.string.use_privilege_key, R.drawable.ic_menu_key, enabled = ready) {
+                                            openPanel(ServerPanel.PRIVILEGE_KEY)
+                                        }
+                                        ConnectedMenuItem(R.string.temporary_server_passwords, R.drawable.ic_menu_clock, enabled = ready) {
+                                            openPanel(ServerPanel.TEMPORARY_PASSWORDS)
+                                        }
+                                        serverInvite?.let { invite ->
+                                            ConnectedMenuItem(R.string.copy_server_invite, R.drawable.ic_menu_link) {
+                                                menu = null
+                                                copyPublicText(context, R.string.copy_server_invite, invite)
+                                            }
+                                        }
+                                        if (serverInvite != null) {
+                                            ConnectedMenuItem(R.string.tree_copy_room_invite, R.drawable.ic_menu_link) {
+                                                openPanel(ServerPanel.COPY_ROOM_INVITE)
+                                            }
+                                        }
+                                        serverInvite?.let { invite ->
+                                            ConnectedMenuItem(R.string.share_server_invite, R.drawable.ic_diagnostics_share) {
+                                                menu = null
+                                                shareInvite(context, invite)
+                                            }
+                                        }
+                                        ConnectedMenuItem(R.string.disconnect, R.drawable.ic_menu_disconnect, destructive = true) {
+                                            menu = null
+                                            closeTab(selected.id)
+                                        }
+                                        HorizontalDivider()
                                         ConnectedMenuItem(R.string.app_settings, R.drawable.ic_menu_settings) {
                                             menu = null
                                             showSettings = true
@@ -405,18 +457,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                             )
                                         }
                                     }
-                                    ConnectedMenu.SERVER -> {
-                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
-                                        ConnectedMenuItem(R.string.privilege_key, R.drawable.ic_menu_key, enabled = ready) { openPanel(ServerPanel.PRIVILEGE_KEY) }
-                                        ConnectedMenuItem(R.string.temporary_passwords, R.drawable.ic_tree_lock, enabled = ready) {
-                                            openPanel(ServerPanel.TEMPORARY_PASSWORDS)
-                                        }
-                                        ConnectedMenuItem(R.string.share_invite, R.drawable.ic_diagnostics_share, enabled = ready) { openPanel(ServerPanel.SERVER_INVITE) }
-                                        ConnectedMenuItem(R.string.disconnect, R.drawable.ic_menu_disconnect) {
-                                            menu = null
-                                            closeTab(selected.id)
-                                        }
-                                    }
                                     null -> Unit
                                 }
                             }
@@ -432,7 +472,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                 if (model.active) {
                     Connected(model, split, connectionRows, hub.tabs.size > 1, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
                         chatEvent ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model },
-                        talkFullScreen, { talkFullScreen = it }) { showContacts = true }
+                        talkFullScreen, { talkFullScreen = it })
                 } else Connections(
                     model, { showContacts = true }, hub::openConnectionDraft, connectionRows, split,
                     multipleConnections = hub.tabs.size > 1,
@@ -967,7 +1007,6 @@ private fun Connected(
     multipleConnections: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     models: List<ConnectionModel>, talkFullScreen: Boolean, setTalkFullScreen: (Boolean) -> Unit,
-    contacts: () -> Unit,
 ) {
     val wide = split != null
     val state = model.snapshot
@@ -1025,7 +1064,9 @@ private fun Connected(
     }
     val context = LocalContext.current
     var showTemporaryPasswords by remember { mutableStateOf(false) }
-    var showTalkRequest by remember { mutableStateOf(false) }
+    var showTalkRequest by remember(state.serverKey, state.audioGeneration, state.currentRoom, state.reconnecting) {
+        mutableStateOf(false)
+    }
     var offlineRecipient by rememberSaveable(state.serverKey, state.identityUid, stateSaver = OfflineMessageRecipient.saver) {
         mutableStateOf<OfflineMessageRecipient?>(null)
     }
@@ -1034,7 +1075,7 @@ private fun Connected(
     var showRecordings by rememberSaveable { mutableStateOf(false) }
     var showAudioDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showThreshold by rememberSaveable { mutableStateOf(false) }
-    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showMyIdentity by remember(state.serverKey, state.identityUid) { mutableStateOf(false) }
     var showPrivateChat by remember(state.serverKey, state.audioGeneration, state.reconnecting) { mutableStateOf(false) }
     var nicknameDraft by remember(model, state.audioGeneration, state.reconnecting) {
         mutableStateOf<String?>(null)
@@ -1045,6 +1086,9 @@ private fun Connected(
         memberKey = null
         privateChatOrigin = null
         locateRequest++
+    }
+    fun liveSnapshot(): Snapshot? = model.snapshot?.takeIf {
+        !it.reconnecting && it.currentRoom != null && it.audioGeneration == state.audioGeneration
     }
     val treeAction = when (panel) {
         ServerPanel.TREE_EXPAND -> RoomTreeAction.EXPAND_ALL
@@ -1059,7 +1103,8 @@ private fun Connected(
             return@LaunchedEffect
         }
         when (panel) {
-            ServerPanel.PROFILE -> showProfile = true
+            ServerPanel.MY_IDENTITY -> showMyIdentity = true
+            ServerPanel.TALK_POWER_REQUEST -> showTalkRequest = true
             ServerPanel.NICKNAME -> nicknameDraft = state.selfMember()?.name?.takeUnless { state.reconnecting }
             ServerPanel.INBOX -> showOfflineMessages = true
             ServerPanel.TALK -> {
@@ -1076,7 +1121,7 @@ private fun Connected(
                 showRecordings = false
                 showAudioDiagnostics = false
                 showThreshold = false
-                showProfile = false
+                showMyIdentity = false
                 showPrivateChat = false
                 nicknameDraft = null
                 tab = 2
@@ -1084,7 +1129,13 @@ private fun Connected(
             ServerPanel.SHOW_CURRENT_ROOM -> showCurrentRoom()
             ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
             ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true
-            ServerPanel.SERVER_INVITE -> serverInviteUrl(model.login.address)?.let { shareInvite(context, it) }
+            ServerPanel.COPY_ROOM_INVITE -> {
+                val visibleRoom = selected?.toULongOrNull().takeIf { tab == 0 }
+                val target = liveSnapshot()?.roomInviteTarget(visibleRoom)
+                target?.let { serverInviteUrl(model.login.address, it) }?.let {
+                    copyPublicText(context, R.string.tree_copy_room_invite, it)
+                }
+            }
             ServerPanel.TREE_EXPAND, ServerPanel.TREE_COLLAPSE, ServerPanel.TREE_CREATE, null -> return@LaunchedEffect
         }
         onPanelOpened()
@@ -1100,15 +1151,11 @@ private fun Connected(
             tab = 1
         }
     }
-    var newNickname by rememberSaveable { mutableStateOf("") }
     fun showRoom(room: Room) {
         memberKey = null
         selected = room.id.toString()
         privateChatOrigin = null
         if (!(tab == 1 && chatAlongside)) tab = 0
-    }
-    fun liveSnapshot(): Snapshot? = model.snapshot?.takeIf {
-        !it.reconnecting && it.currentRoom != null && it.audioGeneration == state.audioGeneration
     }
     fun liveMember(recipient: RoomMember): RoomMember? = liveSnapshot()?.rooms
         ?.asSequence()?.flatMap { it.memberDetails.asSequence() }
@@ -1138,10 +1185,9 @@ private fun Connected(
                 }
             },
             copyRoomInvite = { room ->
-                if (liveSnapshot()?.currentRoom == room.id) {
+                if (liveSnapshot()?.rooms?.any { it.id == room.id } == true) {
                     serverInviteUrl(model.login.address, room.id)?.let { invite ->
-                        context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.tree_copy_room_invite), invite))
+                        copyPublicText(context, R.string.tree_copy_room_invite, invite)
                     }
                 }
             },
@@ -1351,41 +1397,8 @@ private fun Connected(
             },
         )
     }
-    if (showProfile) {
-        AlertDialog(
-            onDismissRequest = { showProfile = false },
-            title = { Text(stringResource(R.string.my_status)) },
-            text = {
-                Column(Modifier.heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
-                    Field(stringResource(R.string.new_nickname), newNickname) { newNickname = it }
-                    TextButton(enabled = newNickname.isNotBlank(), onClick = {
-                        model.updateNickname(newNickname)
-                        showProfile = false
-                    }) { Text(stringResource(R.string.change_nickname)) }
-                    TextButton(onClick = { showProfile = false; contacts() }) { Text(stringResource(R.string.contacts)) }
-                    TextButton(onClick = { showProfile = false; showRecordings = true }) {
-                        Text(stringResource(R.string.voice_recordings))
-                    }
-                    TextButton(onClick = { showProfile = false; showAudioDiagnostics = true }) {
-                        Text(stringResource(R.string.voice_diagnostics))
-                    }
-                    TextButton(onClick = { showProfile = false; showTemporaryPasswords = true }) {
-                        Text(stringResource(R.string.temporary_passwords))
-                    }
-                    TextButton(onClick = { showProfile = false; showTalkRequest = true }) {
-                        Text(stringResource(R.string.talk_power))
-                    }
-                    TextButton(onClick = { showProfile = false; showOfflineMessages = true }) {
-                        Text(stringResource(R.string.offline_messages))
-                    }
-                    TextButton(onClick = { showProfile = false; showPrivilegeKey = true }) { Text(stringResource(R.string.privilege_key)) }
-                    serverInviteUrl(model.login.address)?.let { invite ->
-                        TextButton(onClick = { shareInvite(context, invite) }) { Text(stringResource(R.string.share_invite)) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showProfile = false }) { Text(stringResource(R.string.close)) } },
-        )
+    if (showMyIdentity) {
+        MyIdentityDialog(liveSnapshot()?.publicIdentityUid(), onClose = { showMyIdentity = false })
     }
 
 }
@@ -1568,6 +1581,11 @@ internal fun Field(label: String, value: String, secret: Boolean = false, hint: 
         modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
+}
+
+internal fun copyPublicText(context: android.content.Context, label: Int, value: String) {
+    context.getSystemService(ClipboardManager::class.java)
+        ?.setPrimaryClip(ClipData.newPlainText(context.getString(label), value))
 }
 
 private fun shareInvite(context: android.content.Context, invite: String) {

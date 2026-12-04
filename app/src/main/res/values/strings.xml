@@ -79,7 +79,15 @@
     <string name="received_talk_group">Received talk message</string>
     <string name="clear">Clear</string>
     <string name="status">Status</string>
-    <string name="my_status">My status</string>
+    <string name="my_identity">My Identity</string>
+    <string name="public_identity_uid">Public UID</string>
+    <string name="identity_uid_unavailable">The UID is unavailable for this connection.</string>
+    <string name="copy_identity_uid">Copy UID</string>
+    <string name="connected_offline_messages">Offline Messages</string>
+    <string name="use_privilege_key">Use Privilege Key</string>
+    <string name="temporary_server_passwords">Temporary Server Passwords</string>
+    <string name="copy_server_invite">Copy server invite link</string>
+    <string name="share_server_invite">Share server invite…</string>
     <string name="voice_output_paused">Output muted · voice paused</string>
     <string name="voice_output_unavailable">Audio output unavailable</string>
     <string name="enable_microphone">Enable microphone</string>

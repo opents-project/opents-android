@@ -189,18 +189,19 @@ internal fun RoomBrowser(
                                 DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.tree_row_details)) },
                                         onClick = { showMenu = false; openRoom(room) })
-                                    if (active) {
-                                        if (!state.reconnecting && serverInviteUrl(model.login.address, room.id) != null) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.tree_copy_room_invite)) },
-                                                onClick = { showMenu = false; copyRoomInvite(room) },
-                                            )
-                                        }
-                                    } else DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.tree_join_room)) },
-                                        enabled = !state.reconnecting,
-                                        onClick = { showMenu = false; joinRoom(room) },
-                                    )
+                                    if (!active) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.tree_join_room)) },
+                                            enabled = !state.reconnecting,
+                                            onClick = { showMenu = false; joinRoom(room) },
+                                        )
+                                    }
+                                    if (!state.reconnecting && serverInviteUrl(model.login.address, room.id) != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.tree_copy_room_invite)) },
+                                            onClick = { showMenu = false; copyRoomInvite(room) },
+                                        )
+                                    }
                                 }
                                 TreeIcon(if (active) R.drawable.ic_voice_current_room else R.drawable.ic_tree_room,
                                     tint = if (active) colors.primary else colors.onSurfaceVariant)

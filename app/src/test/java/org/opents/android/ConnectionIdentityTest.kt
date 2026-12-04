@@ -7,8 +7,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import uniffi.opents_core.Snapshot
 
 class ConnectionIdentityTest {
+    @Test
+    fun identityDialogReadsOnlyTheCurrentConnectedSnapshot() {
+        val first = Snapshot("First", "first", false, 1uL, emptyList(), emptyList(), 1uL,
+            emptyList(), "public-uid-A", null)
+        val second = first.copy(server = "Second", serverKey = "second", identityUid = "public-uid-B")
+
+        assertEquals("public-uid-A", first.publicIdentityUid())
+        assertEquals("public-uid-B", second.publicIdentityUid())
+        assertNull(second.copy(reconnecting = true).publicIdentityUid())
+        assertNull(second.copy(currentRoom = null).publicIdentityUid())
+        assertNull(second.copy(identityUid = "").publicIdentityUid())
+    }
+
     @Test
     fun legacyBookmarksAndExplicitDefaultSelectTheGeneratedIdentity() {
         val legacy = JSONObject("""{"address":"test.invalid","nickname":"example"}""")
