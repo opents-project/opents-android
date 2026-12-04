@@ -15,4 +15,8 @@
     <string name="bookmark_copy">复制书签</string>
     <string name="bookmark_copy_name">%1$s 副本</string>
     <string name="bookmark_drag_to_reorder">拖动排序</string>
+    <string name="home_bookmark_management">书签管理</string>
+    <string name="home_identity_management">身份管理</string>
+    <string name="home_local_contacts">本机联系人</string>
+    <string name="home_delete_bookmark">删除书签</string>
 </resources>

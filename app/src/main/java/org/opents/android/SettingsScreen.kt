@@ -38,8 +38,13 @@ import androidx.compose.ui.window.DialogProperties
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(model: ConnectionModel, close: () -> Unit) {
+internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close: () -> Unit) {
     var audio by androidx.compose.runtime.saveable.rememberSaveable(model) { mutableStateOf(false) }
+    var showUpdates by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showUpdates) {
+        UpdatesDialog(updates) { showUpdates = false }
+        return
+    }
     if (audio) {
         MicrophoneTestScreen(model) { audio = false }
         return
@@ -72,6 +77,8 @@ internal fun SettingsScreen(model: ConnectionModel, close: () -> Unit) {
                             Text(stringResource(R.string.restore_host_message_prompts))
                         }
                     }
+                    HorizontalDivider()
+                    TextButton(onClick = { showUpdates = true }) { Text(stringResource(R.string.app_updates)) }
                 }
             }
         }

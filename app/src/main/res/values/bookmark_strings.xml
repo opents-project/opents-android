@@ -15,4 +15,8 @@
     <string name="bookmark_copy">Duplicate bookmark</string>
     <string name="bookmark_copy_name">%1$s copy</string>
     <string name="bookmark_drag_to_reorder">Drag to reorder</string>
+    <string name="home_bookmark_management">Manage Bookmarks</string>
+    <string name="home_identity_management">Manage Identities</string>
+    <string name="home_local_contacts">Local Contacts</string>
+    <string name="home_delete_bookmark">Delete bookmark</string>
 </resources>

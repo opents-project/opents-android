@@ -190,7 +190,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val updates: UpdateModel = viewModel()
     VoiceSessionNotifications(hub)
-    var showUpdates by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
     var talkFullScreen by remember(selected.id, model.active) { mutableStateOf(false) }
@@ -231,7 +230,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     LaunchedEffect(openTalkRequest, selected.id) {
         if (openTalkRequest != null && hub.consumeOpenTalkRequest(openTalkRequest)) {
             showSettings = false
-            showUpdates = false
             showContacts = false
             showClientDiagnostics = false
             awayEditor = false
@@ -436,7 +434,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                         chatEvent ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model },
                         talkFullScreen, { talkFullScreen = it }) { showContacts = true }
                 } else Connections(
-                    model, { showContacts = true }, { showUpdates = true }, hub::openConnectionDraft, connectionRows, split,
+                    model, { showContacts = true }, hub::openConnectionDraft, connectionRows, split,
                     multipleConnections = hub.tabs.size > 1,
                     compactTitle = serverMenu.takeIf { !wide && hub.tabs.size > 1 },
                     diagnostics = { showClientDiagnostics = true },
@@ -469,8 +467,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
             currentServerBookmark = null
         }
     }
-    if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
-    if (showSettings) SettingsScreen(model) { showSettings = false }
+    if (showSettings) SettingsScreen(model, updates) { showSettings = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
     if (showClientDiagnostics) ClientDiagnosticsScreen(model.clientDiagnostics) { showClientDiagnostics = false }
     if (event != null && event != chatEvent && event != talkEvent) {
@@ -627,7 +624,6 @@ private fun ConnectionTabRow(label: String, selected: Boolean, select: () -> Uni
 private fun Connections(
     model: ConnectionModel,
     contacts: () -> Unit,
-    updates: () -> Unit,
     newConnection: () -> Unit,
     tabs: @Composable () -> Unit,
     split: ConnectionSplit?,
@@ -672,8 +668,7 @@ private fun Connections(
     ConnectionLanding(model, split, formTitle = if (bookmarkId != null) R.string.edit_bookmark else R.string.new_connection,
         newConnection = newConnection, tabs = tabs, compactTitle = compactTitle,
         multipleConnections = multipleConnections,
-        manageBookmarks = { managingBookmarks = true; model.showConnectionForm = false },
-        testMicrophone = { showMicrophone = true },
+        openAudioSettings = { showMicrophone = true },
         editFailedConnection = {
             bookmarkId = null
             bookmarkName = ""
@@ -681,12 +676,11 @@ private fun Connections(
             advanced = true
             model.editFailedConnection()
         },
-        tools = listOf(
-            R.string.my_identities to { showIdentities = true }, R.string.contacts to contacts,
-            R.string.client_diagnostics to diagnostics,
-            R.string.app_settings to settings,
-            R.string.updates to updates,
-        ),
+        settings = settings,
+        manageBookmarks = { managingBookmarks = true; model.showConnectionForm = false },
+        identities = { showIdentities = true },
+        contacts = contacts,
+        diagnostics = diagnostics,
         connectBookmark = connectBookmark,
     ) {
         ConnectionLoginFields(model, login, advanced, { advanced = !advanced },

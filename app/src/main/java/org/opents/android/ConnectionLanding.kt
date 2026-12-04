@@ -1,6 +1,7 @@
 package org.opents.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,8 +38,11 @@ internal fun ConnectionLanding(
     newConnection: () -> Unit,
     editFailedConnection: () -> Unit,
     manageBookmarks: () -> Unit,
-    testMicrophone: () -> Unit,
-    tools: List<Pair<Int, () -> Unit>>,
+    openAudioSettings: () -> Unit,
+    settings: () -> Unit,
+    identities: () -> Unit,
+    contacts: () -> Unit,
+    diagnostics: () -> Unit,
     connectBookmark: (Bookmark) -> Unit,
     form: @Composable ColumnScope.() -> Unit,
 ) {
@@ -65,11 +69,11 @@ internal fun ConnectionLanding(
                             HomeIcon(R.drawable.ic_home_more, stringResource(R.string.home_more))
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.manage_bookmarks)) },
-                                onClick = { menu = false; manageBookmarks() })
-                            tools.forEach { (label, open) ->
-                                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; open() })
-                            }
+                            LandingMenuItem(R.string.app_settings, R.drawable.ic_menu_settings) { menu = false; settings() }
+                            LandingMenuItem(R.string.home_bookmark_management, R.drawable.ic_menu_bookmark) { menu = false; manageBookmarks() }
+                            LandingMenuItem(R.string.home_identity_management, R.drawable.ic_menu_key) { menu = false; identities() }
+                            LandingMenuItem(R.string.home_local_contacts, R.drawable.ic_menu_contacts) { menu = false; contacts() }
+                            LandingMenuItem(R.string.client_diagnostics, R.drawable.ic_menu_diagnostics) { menu = false; diagnostics() }
                         }
                     }
                 },
@@ -84,8 +88,8 @@ internal fun ConnectionLanding(
                 val failure = model.connectionFailure
                 if (multipleConnections && failure != null) {
                     ConnectionFailureContent(model, failure, editFailedConnection)
-                } else HomeList(testMicrophone = testMicrophone) {
-                    if (hasBookmarks) bookmarkRows(choices, connectBookmark) else item { EmptyConnections(newConnection) }
+                } else HomeList(openAudioSettings = openAudioSettings) {
+                    if (hasBookmarks) bookmarkRows(model, choices, connectBookmark) else item { EmptyConnections(newConnection) }
                 }
             } else {
                 Row(Modifier.fillMaxSize()) {
@@ -102,7 +106,7 @@ internal fun ConnectionLanding(
                                     color = colors.onSurfaceVariant,
                                 )
                             }
-                            if (hasBookmarks) bookmarkRows(choices, connectBookmark)
+                            if (hasBookmarks) bookmarkRows(model, choices, connectBookmark)
                         }
                     }
                     ConnectionSplitHandle(split)
@@ -118,7 +122,7 @@ internal fun ConnectionLanding(
                                 form()
                             }
                         } else {
-                            HomeList(testMicrophone = testMicrophone) {
+                            HomeList(openAudioSettings = openAudioSettings) {
                                 item { EmptyConnections(newConnection) }
                             }
                         }
@@ -181,7 +185,7 @@ internal fun ConnectionFailureContent(
 
 @Composable
 private fun HomeList(
-    testMicrophone: (() -> Unit)? = null,
+    openAudioSettings: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     LazyColumn(
@@ -190,12 +194,12 @@ private fun HomeList(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         content()
-        if (testMicrophone != null) item {
+        if (openAudioSettings != null) item {
             ListItem(
-                headlineContent = { Text(stringResource(R.string.microphone_test)) },
-                leadingContent = { HomeIcon(R.drawable.ic_tree_mic) },
+                headlineContent = { Text(stringResource(R.string.audio_settings)) },
+                leadingContent = { HomeIcon(R.drawable.ic_voice_settings) },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                modifier = Modifier.padding(top = 12.dp).clip(MaterialTheme.shapes.large).clickable(onClick = testMicrophone),
+                modifier = Modifier.padding(top = 12.dp).clip(MaterialTheme.shapes.large).clickable(onClick = openAudioSettings),
             )
         }
     }
@@ -237,16 +241,16 @@ private fun EmptyConnections(newConnection: () -> Unit) {
 }
 
 private fun LazyListScope.bookmarkRows(
-    library: BookmarkLibrary, connect: (Bookmark) -> Unit,
+    model: ConnectionModel, library: BookmarkLibrary, connect: (Bookmark) -> Unit,
 ) {
     item { Text(stringResource(R.string.bookmarks), Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
         style = MaterialTheme.typography.titleMedium) }
     library.root.forEach { row ->
         when (row) {
-            is BookmarkRow.Server -> item(row.key) { ConnectBookmark(row.bookmark, connect) }
+            is BookmarkRow.Server -> item(row.key) { ConnectBookmark(model, row.bookmark, connect) }
             is BookmarkRow.Folder -> {
                 item(row.key) { BookmarkGroupHeader(row.name) }
-                items(library.members(row.name), key = { it.id }) { ConnectBookmark(it, connect) }
+                items(library.members(row.name), key = { it.id }) { ConnectBookmark(model, it, connect) }
             }
         }
     }
@@ -254,23 +258,73 @@ private fun LazyListScope.bookmarkRows(
 
 @Composable
 private fun ConnectBookmark(
-    bookmark: Bookmark, connect: (Bookmark) -> Unit,
+    model: ConnectionModel, bookmark: Bookmark, connect: (Bookmark) -> Unit,
 ) {
-    ListItem(
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        modifier = Modifier.clip(MaterialTheme.shapes.large).clickable {
-            connect(bookmark)
-        },
-        headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = {
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { HomeIcon(R.drawable.ic_home_server) }
+    var menu by remember(bookmark.id) { mutableStateOf(false) }
+    var editing by remember(bookmark.id) { mutableStateOf<Bookmark?>(null) }
+    var removing by remember(bookmark.id) { mutableStateOf(false) }
+    Box {
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+            modifier = Modifier.clip(MaterialTheme.shapes.large).combinedClickable(
+                onClick = { connect(bookmark) },
+                onLongClick = { menu = true },
+            ),
+            headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingContent = {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { HomeIcon(R.drawable.ic_home_server) }
+                }
+            },
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            LandingMenuItem(R.string.edit_bookmark, R.drawable.ic_mail_compose) {
+                menu = false
+                editing = bookmark
             }
-        },
-    )
+            LandingMenuItem(R.string.bookmark_copy, R.drawable.ic_bookmark_copy) {
+                menu = false
+                model.duplicateBookmark(bookmark.id)
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.home_delete_bookmark), color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_mail_delete), null, tint = MaterialTheme.colorScheme.error) },
+                onClick = { menu = false; removing = true },
+            )
+        }
+    }
+    editing?.let { original ->
+        BookmarkEditor(model, original, close = { editing = null }) { edited ->
+            model.updateBookmarks { it.editBookmark(original, edited) }
+            editing = null
+        }
+    }
+    if (removing) {
+        AlertDialog(
+            onDismissRequest = { removing = false },
+            title = { Text(stringResource(R.string.home_remove_bookmark)) },
+            text = { Text(bookmark.name) },
+            confirmButton = {
+                TextButton(onClick = {
+                    removing = false
+                    model.updateBookmarks { it.removeBookmark(bookmark.id) }
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 }
 
+
+@Composable
+private fun LandingMenuItem(label: Int, icon: Int, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        leadingIcon = { HomeIcon(icon) },
+        onClick = onClick,
+    )
+}
 
 @Composable
 private fun FailureDescription(address: String, failure: ConnectionFailure, serverCode: String?, message: String?) {
