@@ -41,14 +41,6 @@ import androidx.compose.ui.window.DialogProperties
 internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close: () -> Unit) {
     var audio by androidx.compose.runtime.saveable.rememberSaveable(model) { mutableStateOf(false) }
     var showUpdates by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (showUpdates) {
-        UpdatesDialog(updates) { showUpdates = false }
-        return
-    }
-    if (audio) {
-        MicrophoneTestScreen(model) { audio = false }
-        return
-    }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
             TopAppBar(
@@ -83,6 +75,8 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
             }
         }
     }
+    if (audio) MicrophoneTestScreen(model) { audio = false }
+    if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
 }
 
 @Composable

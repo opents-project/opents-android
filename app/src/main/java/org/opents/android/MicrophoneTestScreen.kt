@@ -18,15 +18,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 import org.opents.android.MicrophoneTest.State
 
@@ -45,93 +42,82 @@ internal fun MicrophoneTestScreen(model: ConnectionModel, close: () -> Unit) {
     }
     val dismiss = { test.stop(); close() }
 
-    Dialog(
+    ModalBottomSheet(
         onDismissRequest = dismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Surface(Modifier.fillMaxSize()) {
-            Scaffold(
-                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-                topBar = {
-                    TopAppBar(
-                        title = { Text(stringResource(R.string.audio_settings)) },
-                        navigationIcon = {
-                            IconButton(onClick = dismiss) {
-                                Icon(painterResource(R.drawable.ic_mail_back), stringResource(R.string.close))
-                            }
-                        },
-                    )
-                },
-            ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-                    Column(
-                        Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        AudioSettingsControls(model)
-                        HorizontalDivider()
-                        AudioSectionTitle(R.string.microphone_test)
-                        when (test.state) {
-                            State.IDLE, State.FAILED -> {
-                                if (test.state == State.FAILED) {
-                                    Text(stringResource(test.failure), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                        color = MaterialTheme.colorScheme.error)
-                                }
-                                Button(enabled = model.canTestMicrophone && !permissionInFlight, onClick = {
-                                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                        test.start()
-                                    } else if (test.requestPermission()) {
-                                        permissionInFlight = true
-                                        request.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                }) { Text(stringResource(R.string.microphone_test_start)) }
-                                if (test.state == State.FAILED && test.failure == R.string.microphone_test_permission_denied) {
-                                    TextButton(onClick = {
-                                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", context.packageName, null)))
-                                    }) { Text(stringResource(R.string.microphone_test_settings)) }
-                                }
-                            }
-                            State.REQUESTING, State.STARTING, State.WAITING_FOR_INPUT, State.STOPPING -> {
-                                val label = when (test.state) {
-                                    State.REQUESTING -> R.string.microphone_test_requesting
-                                    State.STARTING -> R.string.microphone_test_starting
-                                    State.WAITING_FOR_INPUT -> R.string.microphone_test_waiting
-                                    else -> R.string.microphone_test_stopping
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                                    Text(stringResource(label), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                                }
-                                if (test.state != State.STOPPING) TextButton(onClick = test::stop) {
-                                    Text(stringResource(R.string.cancel))
-                                }
-                            }
-                            State.RUNNING -> {
-                                MicrophoneMeter(test.reading, test.inputName)
-                                if (test.echoCancellation != EchoCancellation.IDLE) {
-                                    Text(stringResource(test.echoCancellation.label),
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                                if (test.playbackFailed) {
-                                    Text(stringResource(R.string.microphone_test_playback_failed), color = MaterialTheme.colorScheme.error)
-                                }
-                                if (test.playing) {
-                                    Button(onClick = test::stopPlayback) { Text(stringResource(R.string.microphone_test_stop_playback)) }
-                                } else {
-                                    Button(enabled = test.reading != null, onClick = test::playRecent) {
-                                        Text(stringResource(R.string.microphone_test_play_recent))
-                                    }
-                                }
-                                TextButton(onClick = test::stop) { Text(stringResource(R.string.microphone_test_stop)) }
-                            }
+        CenterAlignedTopAppBar(
+            title = { Text(stringResource(R.string.audio_settings)) },
+            actions = { TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) } },
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        )
+        Column(
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 480.dp).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AudioSettingsControls(model)
+            HorizontalDivider()
+            AudioSectionTitle(R.string.microphone_test)
+            when (test.state) {
+                State.IDLE, State.FAILED -> {
+                    if (test.state == State.FAILED) {
+                        Text(stringResource(test.failure), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                    Button(enabled = model.canTestMicrophone && !permissionInFlight, onClick = {
+                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            test.start()
+                        } else if (test.requestPermission()) {
+                            permissionInFlight = true
+                            request.launch(Manifest.permission.RECORD_AUDIO)
                         }
-                        Text(stringResource(R.string.microphone_test_local_only),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }) { Text(stringResource(R.string.microphone_test_start)) }
+                    if (test.state == State.FAILED && test.failure == R.string.microphone_test_permission_denied) {
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null)))
+                        }) { Text(stringResource(R.string.microphone_test_settings)) }
                     }
                 }
+                State.REQUESTING, State.STARTING, State.WAITING_FOR_INPUT, State.STOPPING -> {
+                    val label = when (test.state) {
+                        State.REQUESTING -> R.string.microphone_test_requesting
+                        State.STARTING -> R.string.microphone_test_starting
+                        State.WAITING_FOR_INPUT -> R.string.microphone_test_waiting
+                        else -> R.string.microphone_test_stopping
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        Text(stringResource(label), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                    if (test.state != State.STOPPING) TextButton(onClick = test::stop) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+                State.RUNNING -> {
+                    MicrophoneMeter(test.reading, test.inputName)
+                    if (test.echoCancellation != EchoCancellation.IDLE) {
+                        Text(stringResource(test.echoCancellation.label),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (test.playbackFailed) {
+                        Text(stringResource(R.string.microphone_test_playback_failed), color = MaterialTheme.colorScheme.error)
+                    }
+                    if (test.playing) {
+                        Button(onClick = test::stopPlayback) { Text(stringResource(R.string.microphone_test_stop_playback)) }
+                    } else {
+                        Button(enabled = test.reading != null, onClick = test::playRecent) {
+                            Text(stringResource(R.string.microphone_test_play_recent))
+                        }
+                    }
+                    TextButton(onClick = test::stop) { Text(stringResource(R.string.microphone_test_stop)) }
+                }
             }
+            Text(stringResource(R.string.microphone_test_local_only),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
