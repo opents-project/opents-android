@@ -1,5 +1,6 @@
 package org.opents.android
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -56,10 +58,6 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     TextButton(onClick = { audio = true }) { Text(stringResource(R.string.audio_settings)) }
                     HorizontalDivider()
-                    SettingsSection(R.string.notifications) { NotificationSettings() }
-                    HorizontalDivider()
-                    SettingsSection(R.string.room_sounds) { RoomSoundSettings() }
-                    HorizontalDivider()
                     SettingsSection(R.string.away_settings) { AwaySettings(model) }
                     HorizontalDivider()
                     SettingsSection(R.string.host_message) {
@@ -69,6 +67,10 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
                             Text(stringResource(R.string.restore_host_message_prompts))
                         }
                     }
+                    HorizontalDivider()
+                    SettingsSection(R.string.notifications) { NotificationSettings() }
+                    HorizontalDivider()
+                    SettingsSection(R.string.room_sounds) { RoomSoundSettings() }
                     HorizontalDivider()
                     TextButton(onClick = { showUpdates = true }) { Text(stringResource(R.string.app_updates)) }
                 }
@@ -90,14 +92,28 @@ private fun SettingsSection(title: Int, content: @Composable () -> Unit) {
 
 
 @Composable
+internal fun SettingsToggleRow(
+    @StringRes label: Int, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+            value = checked, enabled = enabled, role = Role.Switch, onValueChange = change,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(label), Modifier.weight(1f),
+            color = if (enabled) LocalContentColor.current else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        )
+        Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+    }
+}
+
+@Composable
 private fun AwaySettings(model: ConnectionModel) {
     val preferences = model.awayPreferences
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-        value = preferences.promptsForReason, role = Role.Switch, onValueChange = preferences::setPrompt,
-    ), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.away_prompt_on_set), Modifier.weight(1f))
-        Switch(checked = preferences.promptsForReason, onCheckedChange = null)
-    }
+    SettingsToggleRow(R.string.away_prompt_on_set, preferences.promptsForReason, change = preferences::setPrompt)
 
     var savedReason by remember(model) { mutableStateOf(model.lastAwayReason()) }
     var reason by remember(model) { mutableStateOf(savedReason) }

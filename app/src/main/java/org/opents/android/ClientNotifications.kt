@@ -12,22 +12,12 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -172,37 +162,26 @@ internal fun NotificationSettings() {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         systemAllowed = notifications.systemAllowsNotifications()
     }
-    Text(stringResource(R.string.voice_session_notification_about))
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(callChipEnabled, role = Role.Switch, onValueChange = app::setShowVoiceCallChip),
-        verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = callChipEnabled, onCheckedChange = null)
-        Text(stringResource(R.string.show_voice_call_chip), Modifier.padding(start = 12.dp))
+    SettingsToggleRow(R.string.background_notifications, allowed) { enable ->
+        notifications.enabled = enable
+        allowed = enable
+        if (enable && Build.VERSION.SDK_INT >= 33 && !notifications.notificationPermissionRequested &&
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifications.notificationPermissionRequested = true
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
+    NotificationKind.entries.forEach { kind ->
+        SettingsToggleRow(kind.title, kinds[kind] == true, enabled = allowed) {
+            kinds[kind] = it
+            notifications.setEnabled(kind, it)
+        }
+    }
+    Text(stringResource(R.string.voice_session_notification_about))
+    SettingsToggleRow(R.string.show_voice_call_chip, callChipEnabled, change = app::setShowVoiceCallChip)
     if (!systemAllowed) Text(stringResource(R.string.notifications_blocked_by_system))
     TextButton(onClick = {
         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
     }) { Text(stringResource(R.string.open_system_notification_settings)) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = allowed, onCheckedChange = { enable ->
-            notifications.enabled = enable
-            allowed = enable
-            if (enable && Build.VERSION.SDK_INT >= 33 && !notifications.notificationPermissionRequested &&
-                app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notifications.notificationPermissionRequested = true
-                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        })
-        Text(stringResource(R.string.background_notifications), Modifier.padding(start = 12.dp))
-    }
-    NotificationKind.entries.forEach { kind ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = kinds[kind] == true, enabled = allowed, onCheckedChange = {
-                kinds[kind] = it
-                notifications.setEnabled(kind, it)
-            })
-            Text(stringResource(kind.title), Modifier.padding(start = 12.dp))
-        }
-    }
 }
