@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -404,7 +402,7 @@ internal fun BookmarkEditor(model: ConnectionModel, edit: BookmarkEdit) {
             colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         )
         Column(
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().imePadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -420,7 +418,6 @@ internal fun BookmarkEditor(model: ConnectionModel, edit: BookmarkEdit) {
                 draft = draft.copy(login = login.copy(roomPassword = it))
             }
             IdentityPicker(model, login.identityUid) { draft = draft.copy(login = login.copy(identityUid = it)) }
-            Spacer(Modifier.height(36.dp))
         }
     }
 }
