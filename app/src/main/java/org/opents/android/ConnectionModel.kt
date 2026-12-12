@@ -911,10 +911,19 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         startConnection(failed)
     }
 
+    internal fun editConnectionAddress(value: String) {
+        login = login.withEditedAddress(value)
+        if (privilegeKeyServer != value.trim()) {
+            privilegeKey = ""
+            privilegeKeyServer = null
+        }
+        error = null
+    }
+
     fun receiveInvite(link: String) {
         cancelConnectionFailure()
         showConnectionForm = true
-        login = login.copy(address = link)
+        editConnectionAddress(link)
         prepareConnection()
     }
 

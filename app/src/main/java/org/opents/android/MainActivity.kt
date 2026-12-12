@@ -813,7 +813,7 @@ private fun ConnectionLoginFields(
         if (login.address.isBlank()) focus.requestFocus()
     }
     OutlinedTextField(login.address, {
-        model.login = login.copy(address = it)
+        model.editConnectionAddress(it)
         saving = false
     }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(stringResource(R.string.address_or_invite)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true)
@@ -907,7 +907,7 @@ private fun NewConnectionDraft(
                     save = { bookmark -> saveBookmark(bookmark); close() })
             }
         } else {
-            NewConnectionChoices(library, login.address, { update(login.copy(address = it)) },
+            NewConnectionChoices(library, login.address, model::editConnectionAddress,
                 choose = { bookmark ->
                     update(model.bookmarkLogin(bookmark))
                     model.connect()

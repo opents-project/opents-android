@@ -21,6 +21,11 @@ internal fun Login.resolvedConnection(defaultNickname: String = ""): ServerInvit
     ))
 }
 
+// Credentials hidden by the collapsed connection options must not follow an edited endpoint.
+internal fun Login.withEditedAddress(value: String): Login =
+    if (address.isBlank() || address.trim() == value.trim()) copy(address = value)
+    else copy(address = value, password = "", roomPassword = "")
+
 private val inviteFields = setOf("port", "nickname", "password", "channel", "cid", "channelpassword", "token")
 private val hostPattern = Regex("[A-Za-z0-9._-]+")
 private val numberPattern = Regex("[0-9]+")

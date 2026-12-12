@@ -41,6 +41,16 @@ class ServerInviteTest {
     }
 
     @Test
+    fun editingTheInviteEndpointDropsHiddenCredentials() {
+        val parsed = checkNotNull(parseServerInvite("ts3server://host?cid=2&password=s&channelpassword=r")).login
+        assertEquals("s", parsed.withEditedAddress(" host ").password)
+        val changed = parsed.withEditedAddress("another")
+        assertEquals("", changed.password)
+        assertEquals("", changed.roomPassword)
+        assertEquals("", changed.withEditedAddress("host").password)
+    }
+
+    @Test
     fun loadsOptionsWithTeamSpeakPrecedence() {
         val invite = parseServerInvite("ts3server://[::1]:9987/fallback?port=9991&channel=ignored&cid=7&nickname=Android%20QA&token=a+b")!!
         assertEquals("[::1]:9991", invite.login.address)
