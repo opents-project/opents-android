@@ -41,6 +41,13 @@ import uniffi.opents_core.storedIdentityUid
 import uniffi.opents_core.exportIdentityBackup
 import uniffi.opents_core.parseIdentityExport
 
+// Owned by the tab ViewModel. Passwords and pasted links never enter saved instance state.
+internal class BookmarkEdit(val original: Bookmark, val create: Boolean) {
+    var draft by mutableStateOf(original)
+    var saving by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+}
+
 class ConnectionModel(application: Application) : AndroidViewModel(application) {
     private var privilegeKeyServer: String? = null
     var privilegeKey by mutableStateOf("")
@@ -803,6 +810,52 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    internal var bookmarkEdit by mutableStateOf<BookmarkEdit?>(null)
+        private set
+
+    internal fun openBookmarkEditor(bookmark: Bookmark, create: Boolean = false) {
+        bookmarkEdit = BookmarkEdit(bookmark, create)
+    }
+
+    internal fun closeBookmarkEditor() {
+        if (bookmarkEdit?.saving != true) bookmarkEdit = null
+    }
+
+    internal fun saveBookmarkEditor() {
+        val editor = bookmarkEdit ?: return
+        if (editor.saving) return
+        val draft = editor.draft
+        val resolved = draft.login.resolvedConnection(store.preferredNickname())
+        if (resolved == null) {
+            editor.error = getApplication<Application>().getString(R.string.invalid_invite)
+            return
+        }
+        if (draft.login.address.requiresInviteParsing) {
+            // Let the user review the actual room and nickname before committing the decoded fields.
+            editor.draft = draft.copy(login = resolved.login)
+            editor.error = null
+            return
+        }
+        val edited = draft.copy(name = draft.name.trim(), login = resolved.login)
+        editor.saving = true
+        viewModelScope.launch {
+            try {
+                bookmarkLibrary = withContext(Dispatchers.IO) {
+                    store.updateBookmarks { library ->
+                        if (editor.create) library.save(edited, null) else library.editBookmark(editor.original, edited)
+                    }
+                }
+                if (bookmarkEdit === editor && draft == editor.draft) bookmarkEdit = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                editor.error = getApplication<Application>().getString(R.string.bookmark_save_failed)
+            } finally {
+                editor.saving = false
+            }
+        }
+    }
+
     internal fun duplicateBookmark(id: String) {
         val context = getApplication<Application>()
         updateBookmarks { library ->
@@ -861,19 +914,25 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun receiveInvite(link: String) {
         cancelConnectionFailure()
         showConnectionForm = true
-        val parsed = parseServerInvite(link)
-        if (parsed == null) error = getApplication<Application>().getString(R.string.invalid_invite)
-        else applyInvite(parsed)
+        login = login.copy(address = link)
+        prepareConnection()
     }
 
-    private fun applyInvite(invite: ServerInvite) {
+    internal fun prepareConnection(): Boolean {
+        val invited = login.address.requiresInviteParsing
+        val resolved = login.resolvedConnection(store.preferredNickname())
+        if (resolved == null) {
+            error = getApplication<Application>().getString(R.string.invalid_invite)
+            return false
+        }
+        if (invited || privilegeKeyServer != resolved.login.address) {
+            privilegeKey = resolved.privilegeKey.orEmpty()
+            privilegeKeyServer = resolved.login.address
+        }
         error = null
-        login = invite.login.copy(
-            nickname = invite.login.nickname.ifBlank { login.nickname.ifBlank { store.preferredNickname() } },
-            identityUid = login.identityUid,
-        )
-        privilegeKey = invite.privilegeKey.orEmpty()
-        privilegeKeyServer = invite.login.address
+        login = resolved.login
+        showConnectionForm = true
+        return true
     }
 
     fun redeemPrivilegeKey(key: String) {
@@ -910,17 +969,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun connect() {
         if (active) return
         val entered = login
-        if (entered.address.trim().startsWith("ts3server://", true) || entered.address.trim().startsWith("tsserver://", true)) {
-            val parsed = parseServerInvite(entered.address)
-            if (parsed == null) {
-                clientDiagnostics.begin().fail()
-                showConnectionForm = false
-                attemptedConnection = ConnectionAttempt(entered, "")
-                connectionFailure = ConnectionFailure.INVALID_INVITE
-                return
-            }
-            applyInvite(parsed)
-        }
+        if (entered.address.requiresInviteParsing && !prepareConnection()) return
         if (login.address.isBlank() || login.nickname.isBlank()) return
         val request = ConnectionAttempt(login, privilegeKey.takeIf { login.address.trim() == privilegeKeyServer }.orEmpty())
         startConnection(request)

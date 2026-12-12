@@ -4,6 +4,11 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,12 +56,7 @@ internal fun BookmarkManagement(
     var folderName by rememberSaveable { mutableStateOf("") }
     var editingFolder by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<BookmarkRow?>(null) }
-    var editor by remember { mutableStateOf<Bookmark?>(null) }
-    var isNew by remember { mutableStateOf(false) }
-    val openBookmark: (Bookmark) -> Unit = { bookmark ->
-        isNew = false
-        editor = bookmark
-    }
+    val openBookmark: (Bookmark) -> Unit = { model.openBookmarkEditor(it) }
 
     fun folderEditor(name: String?) {
         renaming = name
@@ -77,8 +77,7 @@ internal fun BookmarkManagement(
                     },
                     actions = {
                         BookmarkCreateAction(R.drawable.ic_home_add, R.string.bookmark_new_bookmark) {
-                            isNew = true
-                            editor = Bookmark("", model.newLogin())
+                            model.openBookmarkEditor(Bookmark("", model.newLogin()), create = true)
                         }
                         BookmarkCreateAction(R.drawable.ic_bookmark_folder_add, R.string.bookmark_new_group) {
                             folderEditor(null)
@@ -152,16 +151,6 @@ internal fun BookmarkManagement(
                         }
                     }
                 }
-            }
-        }
-
-        editor?.let { original ->
-            BookmarkEditor(model, original, close = { editor = null }) { edited ->
-                val create = isNew
-                model.updateBookmarks { library ->
-                    if (create) library.save(edited, null) else library.editBookmark(original, edited)
-                }
-                editor = null
             }
         }
 
@@ -263,6 +252,37 @@ internal fun EmptyBookmarkGroup(modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+internal fun Bookmark.subtitle(): String {
+    val address = login.address.substringBefore('?').substringBefore('#').substringAfter("://").substringAfterLast('@')
+    return listOf(login.nickname, login.room, address)
+        .filter { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
+        .distinct().joinToString(" · ")
+}
+
+@Composable
+internal fun BookmarkListItem(
+    bookmark: Bookmark,
+    modifier: Modifier,
+    colors: ListItemColors = ListItemDefaults.colors(),
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    val subtitle = bookmark.subtitle()
+    ListItem(
+        modifier = modifier,
+        colors = colors,
+        headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = if (subtitle.isBlank()) null else {
+            { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        },
+        leadingContent = {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { HomeIcon(R.drawable.ic_home_server) }
+            }
+        },
+        trailingContent = trailingContent,
+    )
+}
+
 @Composable
 private fun ManagedBookmark(
     bookmark: Bookmark,
@@ -274,12 +294,10 @@ private fun ManagedBookmark(
     remove: () -> Unit,
 ) {
     val open = { edit(bookmark) }
-    ListItem(
+    BookmarkListItem(
+        bookmark = bookmark,
         modifier = modifier.clickable(onClick = open),
         colors = bookmarkRowColors(highlighted),
-        headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = { HomeIcon(R.drawable.ic_home_server) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BookmarkOptions(R.string.home_bookmark_options, buildList {
@@ -340,55 +358,53 @@ private fun BookmarkOptions(@StringRes label: Int, actions: List<BookmarkAction>
     }
 }
 
-@Composable
-internal fun BookmarkDetailsDialog(
-    name: String,
-    nameChanged: (String) -> Unit,
-    close: () -> Unit,
-    save: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(stringResource(R.string.bookmark)) },
-        text = { Field(stringResource(R.string.name), name, edit = nameChanged) },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = save) { Text(stringResource(R.string.save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
-        },
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BookmarkEditor(
-    model: ConnectionModel,
-    bookmark: Bookmark,
-    close: () -> Unit,
-    save: (Bookmark) -> Unit,
-) {
-    var draft by remember(bookmark.id) { mutableStateOf(bookmark) }
+internal fun BookmarkEditor(model: ConnectionModel, edit: BookmarkEdit) {
+    var draft by edit::draft
     val login = draft.login
+    var discard by rememberSaveable { mutableStateOf(false) }
+    val close = {
+        if (!edit.saving) {
+            if (draft != edit.original) discard = true else model.closeBookmarkEditor()
+        }
+    }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { target ->
+        if (target != SheetValue.Hidden) true
+        else if (edit.saving) false
+        else if (edit.draft == edit.original) true
+        else { discard = true; false }
+    })
+    if (discard) AlertDialog(
+        onDismissRequest = { discard = false },
+        title = { Text(stringResource(R.string.talk_discard_changes)) },
+        confirmButton = { TextButton(onClick = model::closeBookmarkEditor) {
+            Text(stringResource(R.string.talk_discard), color = MaterialTheme.colorScheme.error)
+        } },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     ModalBottomSheet(
         onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheet,
     ) {
         CenterAlignedTopAppBar(
             title = { Text(stringResource(R.string.bookmark)) },
             navigationIcon = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
             actions = {
-                TextButton(enabled = draft.name.isNotBlank() && login.address.isNotBlank(), onClick = {
-                    save(draft.copy(name = draft.name.trim()))
-                }) { Text(stringResource(R.string.save)) }
+                TextButton(enabled = !edit.saving && draft.name.isNotBlank() && login.address.isNotBlank(),
+                    onClick = model::saveBookmarkEditor) {
+                    Text(stringResource(if (login.address.requiresInviteParsing) R.string.continue_connection else R.string.save))
+                }
             },
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
             colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         )
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            edit.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Field(stringResource(R.string.name), draft.name) { draft = draft.copy(name = it) }
             Field(stringResource(R.string.address), login.address) { draft = draft.copy(login = login.copy(address = it)) }
             Field(stringResource(R.string.nickname), login.nickname) { draft = draft.copy(login = login.copy(nickname = it)) }
@@ -400,6 +416,7 @@ internal fun BookmarkEditor(
                 draft = draft.copy(login = login.copy(roomPassword = it))
             }
             IdentityPicker(model, login.identityUid) { draft = draft.copy(login = login.copy(identityUid = it)) }
+            Spacer(Modifier.height(36.dp))
         }
     }
 }

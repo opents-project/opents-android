@@ -5,6 +5,22 @@ import java.net.URLDecoder
 
 internal data class ServerInvite(val login: Login, val privilegeKey: String?)
 
+internal val String.requiresInviteParsing: Boolean
+    get() = contains("://") || contains('?') || contains('#') || contains('@') ||
+        trimStart().startsWith("ts3server:", true) || trimStart().startsWith("tsserver:", true)
+
+/** Resolve the link before either connecting or creating a bookmark. Only the former keeps the token. */
+internal fun Login.resolvedConnection(defaultNickname: String = ""): ServerInvite? {
+    val address = address.trim()
+    if (address.isEmpty()) return null
+    if (!address.requiresInviteParsing) return ServerInvite(copy(address = address), null)
+    val invite = parseServerInvite(address) ?: return null
+    return invite.copy(login = invite.login.copy(
+        nickname = invite.login.nickname.ifBlank { nickname.ifBlank { defaultNickname } },
+        identityUid = identityUid,
+    ))
+}
+
 private val inviteFields = setOf("port", "nickname", "password", "channel", "cid", "channelpassword", "token")
 private val hostPattern = Regex("[A-Za-z0-9._-]+")
 private val numberPattern = Regex("[0-9]+")

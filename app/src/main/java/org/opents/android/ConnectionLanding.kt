@@ -260,27 +260,19 @@ private fun ConnectBookmark(
     model: ConnectionModel, bookmark: Bookmark, connect: (Bookmark) -> Unit,
 ) {
     var menu by remember(bookmark.id) { mutableStateOf(false) }
-    var editing by remember(bookmark.id) { mutableStateOf<Bookmark?>(null) }
     var removing by remember(bookmark.id) { mutableStateOf(false) }
     Box {
-        ListItem(
+        BookmarkListItem(bookmark,
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
             modifier = Modifier.clip(MaterialTheme.shapes.large).combinedClickable(
                 onClick = { connect(bookmark) },
                 onLongClick = { menu = true },
             ),
-            headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text(bookmark.login.address.substringBefore('?'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingContent = {
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { HomeIcon(R.drawable.ic_home_server) }
-                }
-            },
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             LandingMenuItem(R.string.edit_bookmark, R.drawable.ic_mail_compose) {
                 menu = false
-                editing = bookmark
+                model.openBookmarkEditor(bookmark)
             }
             LandingMenuItem(R.string.bookmark_copy, R.drawable.ic_bookmark_copy) {
                 menu = false
@@ -291,12 +283,6 @@ private fun ConnectBookmark(
                 leadingIcon = { Icon(painterResource(R.drawable.ic_mail_delete), null, tint = MaterialTheme.colorScheme.error) },
                 onClick = { menu = false; removing = true },
             )
-        }
-    }
-    editing?.let { original ->
-        BookmarkEditor(model, original, close = { editing = null }) { edited ->
-            model.updateBookmarks { it.editBookmark(original, edited) }
-            editing = null
         }
     }
     if (removing) {

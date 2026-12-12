@@ -188,7 +188,11 @@ class ConnectionStore private constructor(private val context: Context) {
                 ),
                 folder = entry.optString("folder"),
                 id = entry.optString("id").ifBlank { "legacy:$index" },
-            )
+            ).let { bookmark ->
+                // Legacy bookmarks may have stored a link verbatim. Do not carry its one-time token forward.
+                if (!bookmark.login.address.requiresInviteParsing) bookmark
+                else bookmark.login.resolvedConnection()?.let { bookmark.copy(login = it.login) } ?: bookmark
+            }
         }
         fun strings(key: String): List<String> {
             val array = JSONArray(preferences.getString(key, "[]"))

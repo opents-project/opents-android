@@ -27,6 +27,20 @@ class ServerInviteTest {
     }
 
     @Test
+    fun normalizedBookmarksPreserveIdentityAndSeparatePasswordsFromOneTimeKeys() {
+        val entered = Login("ts3server://example.invalid?cid=17&password=secret&channelpassword=room&token=once",
+            nickname = "Alias", identityUid = "Work")
+        val resolved = checkNotNull(entered.resolvedConnection())
+        assertEquals("once", resolved.privilegeKey)
+        assertEquals(Login("example.invalid", "Alias", "secret", "/17", "room", "Work"), resolved.login)
+        assertNull(resolved.login.resolvedConnection()?.privilegeKey)
+        assertNull(entered.copy(address = "ts3server://example.invalid?cid=0").resolvedConnection())
+        assertNull(entered.copy(address = "example.invalid?token=once").resolvedConnection())
+        assertEquals("Alias · /17", Bookmark("example.invalid", resolved.login).subtitle())
+        assertEquals("", Bookmark("example.invalid", Login("example.invalid")).subtitle())
+    }
+
+    @Test
     fun loadsOptionsWithTeamSpeakPrecedence() {
         val invite = parseServerInvite("ts3server://[::1]:9987/fallback?port=9991&channel=ignored&cid=7&nickname=Android%20QA&token=a+b")!!
         assertEquals("[::1]:9991", invite.login.address)

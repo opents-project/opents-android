@@ -19,4 +19,6 @@
     <string name="home_identity_management">Manage Identities</string>
     <string name="home_local_contacts">Local Contacts</string>
     <string name="home_delete_bookmark">Delete bookmark</string>
+    <string name="bookmark_save_failed">Could not save this bookmark. Please try again.</string>
+    <string name="address_or_invite">Server address or invite link</string>
 </resources>

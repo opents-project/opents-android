@@ -19,4 +19,6 @@
     <string name="home_identity_management">身份管理</string>
     <string name="home_local_contacts">本机联系人</string>
     <string name="home_delete_bookmark">删除书签</string>
+    <string name="bookmark_save_failed">书签保存失败，请重试。</string>
+    <string name="address_or_invite">服务器地址或邀请链接</string>
 </resources>
