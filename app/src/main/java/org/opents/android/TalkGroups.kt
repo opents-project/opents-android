@@ -199,6 +199,8 @@ internal class TalkGroups(
         private set
     var filters by mutableStateOf(preferences.getStringSet("filtered", emptySet()).orEmpty().toSet())
         private set
+    var mutedSenders by mutableStateOf(preferences.getStringSet("muted_live", emptySet()).orEmpty().toSet())
+        private set
     var showOwnHistory by mutableStateOf(!preferences.getBoolean("hide_own_history", false))
         private set
     val hasSenderFilters get() = filters.isNotEmpty() || !showOwnHistory
@@ -281,10 +283,15 @@ internal class TalkGroups(
         groups = next
     }
 
-    fun toggleFilter(uid: String, models: List<ConnectionModel>) {
+    fun toggleFilter(uid: String) {
         filters = if (uid in filters) filters - uid else filters + uid
         preferences.edit().putStringSet("filtered", filters).apply()
-        models.forEach { it.talkAudio?.filterTalkSenders(filters) }
+    }
+
+    fun toggleLiveMute(uid: String, models: List<ConnectionModel>) {
+        mutedSenders = if (uid in mutedSenders) mutedSenders - uid else mutedSenders + uid
+        preferences.edit().putStringSet("muted_live", mutedSenders).apply()
+        models.forEach { it.talkAudio?.filterTalkSenders(mutedSenders) }
     }
 
     fun toggleOwnHistory() {
@@ -292,11 +299,10 @@ internal class TalkGroups(
         preferences.edit().putBoolean("hide_own_history", !showOwnHistory).apply()
     }
 
-    fun clearSenderFilters(models: List<ConnectionModel>) {
+    fun clearSenderFilters() {
         filters = emptySet()
         showOwnHistory = true
         preferences.edit().remove("filtered").remove("hide_own_history").apply()
-        models.forEach { it.talkAudio?.filterTalkSenders(emptySet()) }
     }
 
     @SuppressLint("MissingPermission")

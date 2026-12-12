@@ -62,4 +62,10 @@
     <string name="talk_storage_reduce">调低对讲历史上限？</string>
     <string name="talk_storage_reduce_message">调低到 %1$s 会删除最早保存的对讲记录。</string>
     <string name="talk_storage_reduce_action">调低上限</string>
+    <string name="talk_muted_count">已静音 %1$d 人的实时对讲 · 管理</string>
+    <string name="talk_filtered_empty">没有符合条件的对讲</string>
+    <string name="talk_filter_hint">勾选发话人只筛选历史。点右侧扬声器可单独静音实时对讲。</string>
+    <string name="talk_mute_sender">静音 %1$s 的实时对讲</string>
+    <string name="talk_unmute_sender">取消静音 %1$s 的实时对讲</string>
+    <string name="talk_clear_all_prompt">将删除本机全部 %1$d 条对讲记录，包括被筛选隐藏的记录。此操作无法撤销。</string>
 </resources>

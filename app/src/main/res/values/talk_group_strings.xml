@@ -62,4 +62,10 @@
     <string name="talk_storage_reduce">Reduce the storage limit?</string>
     <string name="talk_storage_reduce_message">Reducing the limit to %1$s will remove the oldest saved messages.</string>
     <string name="talk_storage_reduce_action">Reduce limit</string>
+    <string name="talk_muted_count">Live talk muted for %1$d · Manage</string>
+    <string name="talk_filtered_empty">No matching talk messages</string>
+    <string name="talk_filter_hint">Check a name to show their history. Use the speaker to mute live talk separately.</string>
+    <string name="talk_mute_sender">Mute live talk from %1$s</string>
+    <string name="talk_unmute_sender">Unmute live talk from %1$s</string>
+    <string name="talk_clear_all_prompt">Delete all %1$d talk messages on this device, including hidden messages? This cannot be undone.</string>
 </resources>

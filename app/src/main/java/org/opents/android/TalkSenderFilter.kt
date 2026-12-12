@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -20,6 +21,8 @@ import androidx.compose.ui.window.DialogProperties
 internal fun TalkSenderFilter(
     senders: List<Pair<String, String?>>,
     excluded: Set<String>,
+    muted: Set<String>,
+    toggleMute: (String) -> Unit,
     showOwn: Boolean,
     close: () -> Unit,
     toggleSender: (String) -> Unit,
@@ -49,6 +52,8 @@ internal fun TalkSenderFilter(
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.talk_filter), style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(R.string.talk_filter_hint), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.talk_search_senders)) }, singleLine = true)
                         TalkSenderRow(stringResource(R.string.talk_self), showOwn, toggleOwn)
@@ -59,7 +64,19 @@ internal fun TalkSenderFilter(
                             Text(stringResource(if (senders.isEmpty()) R.string.talk_no_senders else R.string.talk_no_matching_senders))
                         }
                         items(choices, key = { it.first }) { (uid, name) ->
-                            TalkSenderRow(name, uid !in excluded) { toggleSender(uid) }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) {
+                                    TalkSenderRow(name, uid !in excluded) { toggleSender(uid) }
+                                }
+                                val silenced = uid in muted
+                                IconButton(onClick = { toggleMute(uid) }) {
+                                    Icon(
+                                        painterResource(if (silenced) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output),
+                                        stringResource(if (silenced) R.string.talk_unmute_sender else R.string.talk_mute_sender, name),
+                                        tint = if (silenced) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

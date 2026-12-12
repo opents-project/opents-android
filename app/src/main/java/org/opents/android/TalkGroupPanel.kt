@@ -106,7 +106,7 @@ internal fun TalkGroupPanel(
     }
     val knownSenders = (targets.filter { it.kind == TalkTargetKind.MEMBER }.map { it.id to it.name } +
         received.mapNotNull { clip -> clip.senderUid?.let { it to clip.name } }).distinctBy { it.first }.toMap()
-    val senders = (knownSenders.keys + groups.filters).map { it to knownSenders[it] }
+    val senders = (knownSenders.keys + groups.filters + groups.mutedSenders).map { it to knownSenders[it] }
     DisposableEffect(owner) {
         onDispose {
             groups.cancel(owner)
@@ -191,11 +191,22 @@ internal fun TalkGroupPanel(
                 }
             }
         }
+        if (groups.mutedSenders.isNotEmpty()) {
+            TextButton(onClick = { filter = true }, enabled = !groups.held, modifier = Modifier.padding(start = 8.dp)) {
+                Icon(painterResource(R.drawable.ic_voice_output_off), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.talk_muted_count, groups.mutedSenders.size))
+            }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (visibleClips.isEmpty()) item {
-                Text(stringResource(R.string.talk_empty), Modifier.padding(horizontal = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val filteredOut = history.clips.isNotEmpty() && groups.hasSenderFilters
+                Text(stringResource(if (filteredOut) R.string.talk_filtered_empty else R.string.talk_empty),
+                    Modifier.padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (filteredOut) TextButton(onClick = groups::clearSenderFilters) {
+                    Text(stringResource(R.string.talk_clear_sender_filter))
+                }
             }
             items(visibleClips, key = { it.id }) { clip ->
                 TalkClipBubble(clip, soleServer, history.playing == clip.id) { history.play(clip) }
@@ -259,13 +270,16 @@ internal fun TalkGroupPanel(
         excluded = groups.filters,
         showOwn = groups.showOwnHistory,
         close = { filter = false },
-        toggleSender = { groups.toggleFilter(it, models) },
+        toggleSender = groups::toggleFilter,
+        muted = groups.mutedSenders,
+        toggleMute = { groups.toggleLiveMute(it, models) },
         toggleOwn = groups::toggleOwnHistory,
-        clear = { groups.clearSenderFilters(models) },
+        clear = groups::clearSenderFilters,
     )
     if (clear) AlertDialog(
         onDismissRequest = { clear = false },
         title = { Text(stringResource(R.string.talk_clear)) },
+        text = { Text(stringResource(R.string.talk_clear_all_prompt, history.clips.size)) },
         confirmButton = { TextButton(onClick = {
             models.forEach { it.talkAudio?.clearTalkHistory() }
             history.clear()

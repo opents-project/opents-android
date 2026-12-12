@@ -1059,7 +1059,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                             { echoCancellation = it }, ::stopRecording, { automaticGainState = it }, sounds,
                         )
                         audio?.blockSpeakers(blockedUids)
-                        audio?.filterTalkSenders(talkGroups.filters)
+                        audio?.filterTalkSenders(talkGroups.mutedSenders)
                         audioGeneration = state.audioGeneration
                         refreshAudio()
                     }
