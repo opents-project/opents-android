@@ -34,8 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.text.DateFormat
 import java.util.Date
 
@@ -46,10 +44,7 @@ internal fun ClientDiagnosticsScreen(diagnostics: ClientDiagnostics, close: () -
     val context = LocalContext.current
     val entries = diagnostics.entries
     val shareLabel = stringResource(R.string.share_client_diagnostics)
-    Dialog(
-        onDismissRequest = close,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
+    FullScreenDialog(onDismissRequest = close) {
         Surface(Modifier.fillMaxSize()) {
             Scaffold(
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),

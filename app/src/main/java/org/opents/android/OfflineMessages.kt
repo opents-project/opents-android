@@ -23,8 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.text.DateFormat
 import java.util.Date
 import androidx.compose.ui.res.stringResource
@@ -214,8 +212,7 @@ internal fun OfflineMessages(
         selected != null -> R.string.offline_message_detail
         else -> R.string.offline_messages
     }
-    Dialog(onDismissRequest = { if (!busy) back() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(onDismissRequest = { if (!busy) back() }) {
         Surface(Modifier.fillMaxSize()) {
             Scaffold(
                 modifier = Modifier.imePadding(),
