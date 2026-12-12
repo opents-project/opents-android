@@ -42,4 +42,9 @@
     <string name="local_unmute_microphone">打开本机 OpenTS 麦克风</string>
     <string name="local_mute_output">静音本机 OpenTS 扬声器并暂停发言</string>
     <string name="local_unmute_output">恢复本机 OpenTS 扬声器</string>
+    <string name="speech_permission_denied">麦克风权限未开启</string>
+    <string name="speech_permission_retry">允许访问麦克风后，请重新按下发言按钮。</string>
+    <string name="talk_return_automatic">已返回房间语音激活模式</string>
+    <string name="talk_return_continuous">持续发言已停止，点按可重新开始。</string>
+    <string name="talk_room_paused">房间发言已暂停</string>
 </resources>

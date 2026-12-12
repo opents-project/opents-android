@@ -43,4 +43,9 @@
     <string name="local_unmute_microphone">Unmute OpenTS microphone on this device</string>
     <string name="local_mute_output">Mute OpenTS speakers and pause voice on this device</string>
     <string name="local_unmute_output">Unmute OpenTS speakers on this device</string>
+    <string name="speech_permission_denied">Microphone access is off</string>
+    <string name="speech_permission_retry">Allow microphone access, then press the talk button again.</string>
+    <string name="talk_return_automatic">Room mode · Voice activation</string>
+    <string name="talk_return_continuous">Continuous transmission stopped. Tap to start again.</string>
+    <string name="talk_room_paused">Room mic paused</string>
 </resources>

@@ -15,6 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -210,7 +211,7 @@ internal class TalkGroups(
     private var capture: Job? = null
     val held get() = hold != null
     val heldGroupId get() = hold?.group?.id
-    val latchedGroupId get() = hold?.takeIf { it.latched }?.group?.id
+    val latchedGroupId get() = hold?.takeIf { it.latched || it.timed }?.group?.id
 
     private data class Route(
         val audio: AndroidVoice, val token: ULong, val targets: List<TalkTarget>,
@@ -228,6 +229,7 @@ internal class TalkGroups(
         val press = TalkPress()
         val readyToRoute = CompletableDeferred<Unit>()
         var latched by mutableStateOf(false)
+        var timed by mutableStateOf(false)
         val suppressed = mutableListOf<AndroidVoice>()
         val routes = CopyOnWriteArrayList<Route>()
         val temporaryReturns = mutableSetOf<ConnectionModel>()
@@ -356,7 +358,7 @@ internal class TalkGroups(
                 publish(request, request.history.finish(request.routingAttempted))
                 if (hold === request) {
                     request.feedback.finish()
-                    if (request.latched) end()
+                    if (request.latched || request.timed) end()
                 }
             }
         }
@@ -370,8 +372,20 @@ internal class TalkGroups(
 
     fun latch(press: TalkPress): Boolean {
         val request = hold ?: return false
-        if (request.press !== press || capture?.isActive != true) return false
+        if (request.press !== press || !request.group.allowsContinuous || capture?.isActive != true) return false
         request.latched = true
+        return true
+    }
+
+    // A named accessibility action offers a bounded alternative to physically holding the button.
+    fun limitAccessiblePress(press: TalkPress): Boolean {
+        val request = hold ?: return false
+        if (request.press !== press || request.group.allowsContinuous || capture?.isActive != true) return false
+        request.timed = true
+        scope.launch {
+            delay(5_000L)
+            release(press)
+        }
         return true
     }
 
@@ -381,7 +395,7 @@ internal class TalkGroups(
 
     fun stopLatched(group: TalkGroup, owner: ConnectionModel): Boolean {
         val request = hold ?: return false
-        if (request.group.id != group.id || request.owner !== owner || !request.latched) return false
+        if (request.group.id != group.id || request.owner !== owner || (!request.latched && !request.timed)) return false
         end()
         return true
     }

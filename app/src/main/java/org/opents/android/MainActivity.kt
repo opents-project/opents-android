@@ -230,7 +230,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     VoiceSessionNotifications(hub)
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var requestedPanel by rememberSaveable(selected.id) { mutableStateOf<ServerPanel?>(null) }
-    var talkFullScreen by remember(selected.id, model.active) { mutableStateOf(false) }
+    var talkFullScreen by rememberSaveable(selected.id, model.active) { mutableStateOf(false) }
     model.hostMessagePrompt?.takeUnless { it in model.hostMessagePreferences }?.let { prompt ->
         var ignore by remember(prompt.id) { mutableStateOf(false) }
         AlertDialog(
@@ -495,7 +495,21 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                 if (model.active) {
                     Connected(model, split, connectionRows, hub.tabs.size > 1, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
                         chatEvent ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model },
-                        talkFullScreen, { talkFullScreen = it })
+                        talkFullScreen, { expanded ->
+                            if (expanded) {
+                                model.setVoiceControlsVisible(false)
+                                model.endTalk()
+                            } else if (talkFullScreen) {
+                                val notice = when (model.transmissionMode) {
+                                    TransmissionMode.VOICE_ACTIVATION -> R.string.talk_return_automatic
+                                    TransmissionMode.CONTINUOUS -> R.string.talk_return_continuous
+                                    else -> null
+                                }
+                                if (notice != null) android.widget.Toast.makeText(context, notice,
+                                    android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            talkFullScreen = expanded
+                        })
                 } else Connections(
                     model, { showContacts = true }, hub::openConnectionDraft, connectionRows, split,
                     multipleConnections = hub.tabs.size > 1,

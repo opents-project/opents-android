@@ -3,8 +3,8 @@ package org.opents.android
 import android.Manifest
 import android.content.pm.PackageManager
 import android.view.HapticFeedbackConstants
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -127,8 +127,18 @@ internal fun TalkGroupPanel(
         outputMuted -> R.string.voice_output_paused
         else -> null
     }
+    val requestPermission = rememberSpeechPermissionRequest()
     if (fullScreen) {
-        FullScreenTalkButtons(groups.groups, owner, models, blockedNotice)
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeGestures.only(WindowInsetsSides.Bottom))) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = toggleFullScreen) {
+                    Icon(painterResource(R.drawable.ic_talk_fullscreen_exit), stringResource(R.string.talk_exit_fullscreen))
+                }
+                Text(stringResource(R.string.talk_room_paused), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FullScreenTalkButtons(groups.groups, owner, models, blockedNotice, requestPermission)
+        }
         return
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -249,7 +259,7 @@ internal fun TalkGroupPanel(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(groups.groups, key = { it.id }) { group ->
-                                TalkHoldButton(group, owner, models, blockedNotice, Modifier.height(buttonHeight))
+                                TalkHoldButton(group, owner, models, blockedNotice, requestPermission, Modifier.height(buttonHeight))
                             }
                         }
                     }
@@ -292,6 +302,7 @@ internal fun TalkGroupPanel(
 @Composable
 private fun FullScreenTalkButtons(
     channels: List<TalkGroup>, owner: ConnectionModel, models: List<ConnectionModel>, blockedNotice: Int?,
+    requestPermission: () -> Unit,
 ) {
     if (channels.isEmpty()) return
 
@@ -319,7 +330,7 @@ private fun FullScreenTalkButtons(
                 ) {
                     for (channel in row) key(channel.id) {
                         TalkHoldButton(
-                            channel, owner, models, blockedNotice,
+                            channel, owner, models, blockedNotice, requestPermission,
                             Modifier.weight(1f).fillMaxHeight(), fullScreen = true,
                         )
                     }
@@ -335,18 +346,17 @@ private fun talkButtonMinimumHeight(fullScreen: Boolean) = with(LocalDensity.cur
     if (fullScreen) {
         maxOf(76.dp, typography.titleMedium.lineHeight.toDp() * 2 + typography.labelSmall.lineHeight.toDp() + 16.dp)
     } else {
-        maxOf(56.dp, typography.labelLarge.lineHeight.toDp() + 16.dp)
+        maxOf(60.dp, typography.labelLarge.lineHeight.toDp() + typography.labelSmall.lineHeight.toDp() + 16.dp)
     }
 }
 
 @Composable
 private fun TalkHoldButton(
     group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>, blocked: Int?,
-    modifier: Modifier, fullScreen: Boolean = false,
+    requestPermission: () -> Unit, modifier: Modifier, fullScreen: Boolean = false,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val peers by rememberUpdatedState(models)
     val oldOwner by rememberUpdatedState(owner)
     val groups = owner.talkGroups
@@ -356,28 +366,34 @@ private fun TalkHoldButton(
     val latched = enabled && groups.latchedGroupId == group.id
     val label = stringResource(blocked ?: when {
         anotherChannelHeld -> R.string.talk_other_channel_active
+        latched && !group.allowsContinuous -> R.string.talk_timed_sending
         latched && sending -> R.string.talk_continuous_sending
         latched -> R.string.talk_continuous_waiting
         sending -> R.string.talk_sending
         group.allowsContinuous -> R.string.talk_tap_or_hold
         else -> R.string.talk_hold
     })
-    val actionLabel = stringResource(if (latched) R.string.talk_stop_continuous else R.string.talk_start_continuous)
+    val boundedAction = !latched && !group.allowsContinuous
+    val actionLabel = stringResource(when {
+        latched -> R.string.talk_stop_continuous
+        boundedAction -> R.string.talk_timed_press
+        else -> R.string.talk_start_continuous
+    })
     val visibleLabel = when {
         latched -> stringResource(R.string.talk_tap_to_stop)
-        sending -> stringResource(R.string.talk_sending)
-        else -> group.name
+        else -> label
     }
     val icon = when {
         latched -> R.drawable.ic_talk_stop
         sending -> R.drawable.ic_tree_wave
         !enabled -> R.drawable.ic_tree_mic_off
+        group.allowsContinuous -> R.drawable.ic_talk_continuous
         else -> R.drawable.ic_tree_mic
     }
     fun begin(waitForLongPress: Boolean): TalkPress? {
         if (oldOwner.microphoneMuted || oldOwner.outputMuted || groups.held) return null
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            permission.launch(Manifest.permission.RECORD_AUDIO)
+            requestPermission()
             return null
         }
         return groups.begin(group, oldOwner, peers, waitForLongPress) {
@@ -425,25 +441,24 @@ private fun TalkHoldButton(
         shape = MaterialTheme.shapes.medium,
         color = when {
             !enabled -> colors.onSurface.copy(alpha = 0.12f)
-            sending || latched -> if (dark) Color(0xFF245438) else Color(0xFFBFEDC9)
+            latched && !sending -> colors.secondaryContainer
+            sending -> if (dark) Color(0xFF245438) else Color(0xFFBFEDC9)
             else -> colors.surfaceContainerHighest
         },
         contentColor = when {
             !enabled -> colors.onSurface.copy(alpha = 0.38f)
-            sending || latched -> if (dark) Color(0xFFD7F8DE) else Color(0xFF123B24)
+            latched && !sending -> colors.onSecondaryContainer
+            sending -> if (dark) Color(0xFFD7F8DE) else Color(0xFF123B24)
             else -> colors.onSurface
         },
         modifier = modifier.fillMaxWidth()
-            .then(holdGesture).androidTalkSemantics(group.name, enabled, label, actionLabel) {
-                if (groups.stopLatched(group, oldOwner)) true
+            .then(holdGesture).androidTalkSemantics(group.name, enabled, label, actionLabel, boundedAction) {
+                if (latched) groups.stopLatched(group, oldOwner)
                 else {
-                    val press = begin(waitForLongPress = false)
-                    if (press == null) false
-                    else if (groups.latch(press)) true
-                    else {
-                        groups.release(press)
-                        false
-                    }
+                    val press = begin(waitForLongPress = false) ?: return@androidTalkSemantics false
+                    val accepted = if (boundedAction) groups.limitAccessiblePress(press) else groups.latch(press)
+                    if (!accepted) groups.release(press)
+                    accepted
                 }
             },
     ) {
@@ -458,7 +473,7 @@ private fun TalkHoldButton(
             ) {
                 Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
                 Text(
-                    if (fullScreen) group.name else visibleLabel,
+                    group.name,
                     Modifier.clearAndSetSemantics { },
                     style = if (fullScreen) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
                     maxLines = if (fullScreen) 2 else 1,
@@ -466,28 +481,28 @@ private fun TalkHoldButton(
                     textAlign = TextAlign.Center,
                 )
             }
-            if (fullScreen && (sending || latched || blocked != null)) {
-                Text(
-                    if (blocked != null) label else visibleLabel,
-                    Modifier.clearAndSetSemantics { },
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            Text(
+                visibleLabel,
+                Modifier.clearAndSetSemantics { },
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                color = LocalContentColor.current.copy(alpha = if (enabled) 0.82f else 0.38f),
+            )
         }
     }
 }
 
 private fun Modifier.androidTalkSemantics(
-    name: String, enabled: Boolean, label: String, actionLabel: String, action: () -> Boolean,
+    name: String, enabled: Boolean, label: String, actionLabel: String, boundedAction: Boolean, action: () -> Boolean,
 ) = semantics(mergeDescendants = true) {
     role = Role.Button
     contentDescription = name
     stateDescription = label
     if (enabled) {
-        onClick(label = actionLabel, action = action)
+        if (boundedAction) customActions = listOf(CustomAccessibilityAction(actionLabel, action))
+        else onClick(label = actionLabel, action = action)
     } else {
         disabled()
     }

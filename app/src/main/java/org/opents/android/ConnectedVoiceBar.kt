@@ -73,11 +73,8 @@ internal fun ConnectedVoiceBar(
     if (showAudioSettings) MicrophoneTestScreen(model) { showAudioSettings = false }
     var showAudioMenu by remember { mutableStateOf(false) }
 
-    LaunchedEffect(shown) {
-        if (!shown && model.transmissionMode == TransmissionMode.PUSH_TO_TALK) model.endTalk()
-    }
-    DisposableEffect(model) {
-        model.setVoiceControlsVisible(true)
+    DisposableEffect(model, shown) {
+        model.setVoiceControlsVisible(shown)
         onDispose { model.setVoiceControlsVisible(false) }
     }
 
@@ -270,9 +267,7 @@ private fun ContinuousTransmission(model: ConnectionModel, unavailable: Int?, mo
     val context = LocalContext.current
     val active = model.sharingMicrophone
     val available by rememberUpdatedState(unavailable == null && !model.talkGroups.held)
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it && available) model.startContinuousAfterPermission()
-    }
+    val requestPermission = rememberSpeechPermissionRequest()
     val action = stringResource(if (active) R.string.voice_stop_talk else R.string.voice_start_continuous)
     val reason = if (active) null else unavailable
     val status = reason?.let { stringResource(it) }
@@ -294,7 +289,7 @@ private fun ContinuousTransmission(model: ConnectionModel, unavailable: Int?, mo
                 active -> model.endTalk()
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
                     model.beginTalk()
-                else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+                else -> requestPermission()
             }
         },
     ) {
@@ -305,7 +300,7 @@ private fun ContinuousTransmission(model: ConnectionModel, unavailable: Int?, mo
 @Composable
 private fun PushToTalk(model: ConnectionModel, unavailable: Int?, modifier: Modifier) {
     val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val requestPermission = rememberSpeechPermissionRequest()
     val active = model.sharingMicrophone
     val allowed by rememberUpdatedState(unavailable == null && !model.talkGroups.held)
     val hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
@@ -339,7 +334,7 @@ private fun PushToTalk(model: ConnectionModel, unavailable: Int?, modifier: Modi
             detectTapGestures(onPress = {
                 if (!allowed) return@detectTapGestures
                 if (!hasPermission()) {
-                    if (allowed) permission.launch(Manifest.permission.RECORD_AUDIO)
+                    if (allowed) requestPermission()
                 } else {
                     if (!model.beginTalk()) return@detectTapGestures
                     try {
@@ -358,7 +353,7 @@ private fun PushToTalk(model: ConnectionModel, unavailable: Int?, modifier: Modi
                 when {
                     active -> { model.endTalk(); true }
                     hasPermission() -> model.beginTalk()
-                    else -> { permission.launch(Manifest.permission.RECORD_AUDIO); true }
+                    else -> { requestPermission(); true }
                 }
             }
         },

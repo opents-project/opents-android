@@ -134,7 +134,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     internal val talkGroups get() = (getApplication<Application>() as OpenTsApplication).talkGroups
     internal val talkAudio get() = audio
     private var resumeContinuousAfterTalk: ActiveTransmission? = null
-    private var continuousAfterPermission: ActiveTransmission? = null
     internal fun currentTalkSnapshot(): Snapshot? = session?.snapshot()?.takeIf {
         !it.reconnecting && it.currentRoom != null && it.audioGeneration == audioGeneration
     }
@@ -664,7 +663,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (reason != null) {
             awayPreferences.recordManualAway(reason, skipFuturePrompt)
             resumeContinuousAfterTalk = null
-            continuousAfterPermission = null
             endTalk()
         }
         retryAwayAfter = 0
@@ -1128,7 +1126,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         awayRetryDelay = 800L
         awayInFlight = null
         retryAwayAfter = 0
-        continuousAfterPermission = null
         voiceConnectedAtMillis = 0
         notificationConnection = UUID.randomUUID().toString()
         cancelCalibration()
@@ -1246,7 +1243,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         }
         if (isVisible) markChatRead()
         if (!isVisible) {
-            if (!selected) continuousAfterPermission = null
             pauseTransientVoice()
             if (!hasBackgroundCapture()) endTalk()
             stopRecording()
@@ -1262,21 +1258,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         if (transmissionMode == TransmissionMode.PUSH_TO_TALK) endTalk()
     }
 
-    internal fun startContinuousAfterPermission() {
-        val state = currentTalkSnapshot() ?: return
-        val room = state.currentRoom ?: return
-        if (!selected || microphoneMuted || outputMuted || manuallyAway || transmissionMode != TransmissionMode.CONTINUOUS) return
-        continuousAfterPermission = ActiveTransmission(room, state.audioGeneration)
-        if (voiceApp.voiceActivityResumed) resumeForegroundVoice()
-    }
-
     internal fun resumeForegroundVoice() {
-        val granted = continuousAfterPermission
-        continuousAfterPermission = null
-        if (granted != null && transmissionMode == TransmissionMode.CONTINUOUS &&
-            currentTalkSnapshot()?.let(granted::stillAvailable) == true) {
-            beginTalk()
-        }
         if (visible && transmission != null && audio?.isRecording == true && transmissionMode.keepsCaptureInBackground) {
             voiceApp.requestForegroundMicrophone(notificationConnection)
         }
@@ -1317,7 +1299,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         audio?.muteInput(intent.microphone)
         if (intent.blocksSending) {
             resumeContinuousAfterTalk = null
-            continuousAfterPermission = null
             endTalk()
         }
         if (intent.output) stopRecording()
@@ -1482,6 +1463,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun beginTalk(): Boolean {
+        if (!voiceControlsVisible) return false
         if (microphoneTest.reservesMicrophone || talkGroups.held || sharingMicrophone || calibrating || microphoneMuted || outputMuted || manuallyAway) return false
         val state = currentTalkSnapshot() ?: return false
         val room = state.currentRoom ?: return false

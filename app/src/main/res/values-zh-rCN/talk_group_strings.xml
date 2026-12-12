@@ -68,4 +68,6 @@
     <string name="talk_mute_sender">静音 %1$s 的实时对讲</string>
     <string name="talk_unmute_sender">取消静音 %1$s 的实时对讲</string>
     <string name="talk_clear_all_prompt">将删除本机全部 %1$d 条对讲记录，包括被筛选隐藏的记录。此操作无法撤销。</string>
+    <string name="talk_timed_press">对讲最多 5 秒</string>
+    <string name="talk_timed_sending">限时对讲 · 点按停止</string>
 </resources>
