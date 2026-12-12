@@ -14,6 +14,16 @@ import uniffi.opents_core.WhisperTargets
 
 class VoiceAvailabilityTest {
     @Test
+    fun searchIncludesMembersInsideCollapsedRoomsWithoutMatchingPrivateIdentifiers() {
+        val peer = member(9u, "raw-id").copy(name = "Álice")
+        val rooms = listOf(room(1uL), room(2uL, peer).copy(name = "Lobby"))
+        assertEquals(listOf(TreeMatch(rooms.last(), peer)), searchRooms(rooms, " alice "))
+        assertEquals(listOf(TreeMatch(rooms.last())), searchRooms(rooms, "LOBBY"))
+        assertTrue(searchRooms(rooms, "raw-id").isEmpty())
+        assertTrue(searchRooms(rooms, " ").isEmpty())
+    }
+
+    @Test
     fun roomTalkPowerRequiresEnoughPowerOrExplicitGrant() {
         val local = member(1u, "local", self = true)
         val moderated = room(1uL, local).copy(neededTalkPower = 30)

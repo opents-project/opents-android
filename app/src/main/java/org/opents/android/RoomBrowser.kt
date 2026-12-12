@@ -1,6 +1,10 @@
 package org.opents.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,6 +64,23 @@ private fun roomEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): Lis
     }
 }
 
+internal data class TreeMatch(val room: Room, val member: RoomMember? = null) {
+    val key get() = if (member == null) "room:${room.id}" else "member:${room.id}:${member.clientId}"
+}
+
+internal fun searchRooms(rooms: List<Room>, query: String): List<TreeMatch> {
+    val term = query.trim().searchForm()
+    if (term.isEmpty()) return emptyList()
+    return buildList {
+        for (room in rooms) {
+            if (term in room.name.searchForm()) add(TreeMatch(room))
+            for (member in room.memberDetails) {
+                if (term in member.name.searchForm()) add(TreeMatch(room, member))
+            }
+        }
+    }
+}
+
 internal enum class RoomTreeAction(val label: Int) {
     EXPAND_ALL(R.string.tree_expand_all),
     COLLAPSE_ALL(R.string.tree_collapse_all),
@@ -111,14 +132,27 @@ internal fun RoomBrowser(
         mutableStateOf(prefs.getStringSet(server, emptySet()).orEmpty().mapNotNull { it.toULongOrNull() }.toSet())
     }
     var revealed by remember(server) { mutableStateOf(emptySet<ULong>()) }
-    val expanded = saved + revealed
-    val list = rememberLazyListState()
-    val path = remember(byId, current) {
-        buildSet {
-            var node = byId[current]
-            while (node != null && add(node.id)) node = byId[node.parent]
-        }
+    val focus = LocalFocusManager.current
+    var query by rememberSaveable(server, locateRequest) { mutableStateOf("") }
+    var locatedKey by rememberSaveable(server, query, locateRequest) { mutableStateOf<String?>(null) }
+    val matches = remember(ordered, query) {
+        if (query.isBlank()) emptyList() else searchRooms(ordered.map { it.first }, query)
     }
+    val located = matches.firstOrNull { it.key == locatedKey }
+    fun ancestors(id: ULong?): Set<ULong> = buildSet {
+        var node = byId[id]
+        while (node != null && add(node.id)) node = byId[node.parent]
+    }
+    val expanded = saved + revealed + ancestors(located?.room?.id)
+    val list = rememberLazyListState()
+    val locatedList = rememberLazyListState()
+    val path = remember(byId, current) { ancestors(current) }
+    fun clearSearch() {
+        query = ""
+        locatedKey = null
+        focus.clearFocus()
+    }
+    BackHandler(enabled = query.isNotEmpty()) { clearSearch() }
     fun save(ids: Set<ULong>) {
         saved = ids
         prefs.edit().putStringSet(server, ids.map { it.toString() }.toSet()).apply()
@@ -133,6 +167,10 @@ internal fun RoomBrowser(
     }
     LaunchedEffect(server, current, path, locateRequest) { if (path.isNotEmpty()) locate() }
     val entries = remember(ordered, expanded) { roomEntries(ordered, expanded) }
+    val resultIndex = if (located == null) -1 else entries.indexOfFirst { it.key == located.key }
+    LaunchedEffect(locatedKey, resultIndex) {
+        if (resultIndex >= 0) locatedList.scrollToItem(resultIndex + if (sidebarConnections == null) 0 else 1)
+    }
     val compactIndent = LocalDensity.current.fontScale >= 1.3f
     fun handleTreeAction(action: RoomTreeAction) {
         when (action) {
@@ -147,12 +185,44 @@ internal fun RoomBrowser(
     }
     LaunchedEffect(treeAction) {
         if (treeAction != null) {
+            clearSearch()
             handleTreeAction(treeAction)
             onTreeActionHandled()
         }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        LazyColumn(state = list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+        OutlinedTextField(
+            value = query, onValueChange = { query = it; locatedKey = null },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            placeholder = { Text(stringResource(R.string.tree_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_chat_search), null) },
+            trailingIcon = if (query.isEmpty()) null else {
+                { IconButton(onClick = ::clearSearch) { Icon(painterResource(R.drawable.ic_search_clear), stringResource(R.string.tree_search_clear)) } }
+            },
+            singleLine = true,
+        )
+        if (query.isNotBlank() && located == null) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (matches.isEmpty()) item {
+                    Text(stringResource(R.string.tree_search_empty), Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(matches, key = { it.key }) { result ->
+                    ListItem(
+                        headlineContent = { Text(result.member?.name ?: result.room.name) },
+                        supportingContent = result.member?.let { { Text(result.room.name) } },
+                        leadingContent = { TreeIcon(if (result.member == null) R.drawable.ic_tree_room else R.drawable.ic_tree_person) },
+                        modifier = Modifier.clickable {
+                            focus.clearFocus()
+                            locatedKey = result.key
+                        },
+                    )
+                }
+            }
+            return@Column
+        }
+        LazyColumn(state = if (located == null) list else locatedList, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
             if (sidebarConnections != null) item(key = "sidebar-heading") {
                 Column {
                     sidebarConnections()
@@ -161,6 +231,8 @@ internal fun RoomBrowser(
             }
             items(entries, key = { it.key }) { entry ->
                 val indent = if (compactIndent) (entry.depth.coerceAtMost(5) * 8).dp else (entry.depth.coerceAtMost(7) * 14).dp
+                val highlight = if (entry.key == located?.key) Modifier.clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer) else Modifier
                 when (entry) {
                     is TreeEntry.RoomItem -> {
                         val room = entry.room
@@ -174,8 +246,8 @@ internal fun RoomBrowser(
                                 add(pluralStringResource(R.plurals.tree_member_count, room.members.size, room.members.size))
                             }
                         }.joinToString()
-                        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                            .background(if (active) colors.secondaryContainer else Color.Transparent)
+                        Row(highlight.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                            .background(if (active && located?.key != entry.key) colors.secondaryContainer else Color.Transparent)
                             .padding(start = indent), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).combinedClickable(
                                 onClickLabel = stringResource(R.string.open_room_details), role = Role.Button,
@@ -198,7 +270,7 @@ internal fun RoomBrowser(
                                     }
                                     if (!state.reconnecting && serverInviteUrl(model.login.address, room.id) != null) {
                                         DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.tree_copy_room_invite)) },
+                                            text = { Text(stringResource(R.string.copy_room_invite_named, room.name)) },
                                             onClick = { showMenu = false; copyRoomInvite(room) },
                                         )
                                     }
@@ -220,6 +292,7 @@ internal fun RoomBrowser(
                             if (room.id in parents || room.memberDetails.isNotEmpty()) {
                                 val open = room.id in expanded
                                 IconButton(onClick = {
+                                    if (open && room.id in ancestors(located?.room?.id)) clearSearch()
                                     if (open) {
                                         revealed = revealed - room.id
                                         save(saved - room.id)
@@ -233,7 +306,7 @@ internal fun RoomBrowser(
                         }
                     }
                     is TreeEntry.Member -> TreeMemberRow(
-                        model, entry.member, entry.roomId, state.audioGeneration, Modifier.padding(start = indent),
+                        model, entry.member, entry.roomId, state.audioGeneration, highlight.padding(start = indent),
                         openMember, openMemberChat, editNickname,
                     )
                 }

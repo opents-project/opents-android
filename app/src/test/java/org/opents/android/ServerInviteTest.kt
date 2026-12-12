@@ -21,7 +21,7 @@ class ServerInviteTest {
 
         assertEquals(inspectedRoom.id, connected.roomInviteTarget(inspectedRoom.id))
         assertEquals(firstRoom.id, connected.roomInviteTarget(null))
-        assertEquals(firstRoom.id, connected.copy(rooms = listOf(firstRoom)).roomInviteTarget(inspectedRoom.id))
+        assertNull(connected.copy(rooms = listOf(firstRoom)).roomInviteTarget(inspectedRoom.id))
         assertNull(connected.copy(reconnecting = true).roomInviteTarget(inspectedRoom.id))
         assertNull(connected.copy(currentRoom = null).roomInviteTarget(inspectedRoom.id))
     }

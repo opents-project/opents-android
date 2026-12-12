@@ -52,6 +52,7 @@ internal fun ConnectedVoiceBar(
     snapshot: Snapshot,
     shown: Boolean,
     locateRoom: () -> Unit,
+    requestTalkPower: () -> Unit,
     showThreshold: () -> Unit,
     showRecordings: () -> Unit,
     showDiagnostics: () -> Unit,
@@ -161,7 +162,21 @@ internal fun ConnectedVoiceBar(
             }
             val actions: @Composable RowScope.() -> Unit = {
                 val action = Modifier.weight(1f).heightIn(min = 48.dp)
-                if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK) {
+                if (unavailable == R.string.tree_talk_power_required) {
+                    val pending = snapshot.selfMember()?.talkPowerRequest != null
+                    FilledTonalButton(
+                        modifier = action, enabled = !model.talkGroups.held,
+                        onClick = { if (pending) model.requestTalkPower(null) else requestTalkPower() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(stringResource(if (pending) R.string.tree_talk_requested else R.string.request_talk_power),
+                                textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+                            if (pending) Text(stringResource(R.string.cancel_talk_power_request),
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                } else if (model.transmissionMode == TransmissionMode.PUSH_TO_TALK) {
                     PushToTalk(model, unavailable, action)
                 } else if (model.transmissionMode == TransmissionMode.VOICE_ACTIVATION) {
                     VoiceActivationStatus(model, unavailable, action)

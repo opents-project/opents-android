@@ -31,6 +31,7 @@ import java.util.Date
 @Composable
 internal fun ChatScreen(
     model: ConnectionModel, state: Snapshot, selection: String?, targetMessage: String?,
+    openRoom: (uniffi.opents_core.Room) -> Unit, writeOffline: (OfflineMessageRecipient) -> Unit,
     onTargetOpened: () -> Unit, startPrivateChat: () -> Unit, select: (String?) -> Unit,
 ) {
     val current = state.currentRoom?.let { ChatScope.Room(it) }
@@ -186,7 +187,22 @@ internal fun ChatScreen(
             }
         }
         if (!canSend && !state.reconnecting) {
-            Text(stringResource(R.string.chat_cannot_send), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val room = rooms[roomId]
+                Text(stringResource(when {
+                    directUid != null -> R.string.chat_peer_offline
+                    room != null -> R.string.chat_outside_room
+                    else -> R.string.chat_cannot_send
+                }), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!directUid.isNullOrBlank() && !state.serverKey.isNullOrBlank() && state.identityUid.isNotBlank()) {
+                    TextButton(onClick = {
+                        writeOffline(OfflineMessageRecipient(directUid, name(destination), state.serverKey, state.identityUid))
+                    }) { Text(stringResource(R.string.write_offline_message)) }
+                } else if (room != null) {
+                    TextButton(onClick = { openRoom(room) }) { Text(stringResource(R.string.open_room_details)) }
+                }
+            }
         }
         val draft = model.draftsFor(scope)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,4 +215,4 @@ internal fun ChatScreen(
 }
 
 private val combiningMarks = Regex("\\p{M}+")
-private fun String.searchForm() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase()
+internal fun String.searchForm() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase()

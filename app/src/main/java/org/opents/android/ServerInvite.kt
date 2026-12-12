@@ -63,7 +63,8 @@ internal fun serverInviteUrl(address: String, room: ULong? = null): String? {
 
 internal fun uniffi.opents_core.Snapshot.roomInviteTarget(visibleRoom: ULong?): ULong? {
     if (reconnecting || currentRoom == null) return null
-    return visibleRoom?.takeIf { roomId -> rooms.any { it.id == roomId } } ?: currentRoom
+    val target = visibleRoom ?: currentRoom
+    return target.takeIf { rooms.any { room -> room.id == it } }
 }
 
 private fun decode(value: String) = URLDecoder.decode(value.replace("+", "%2B"), Charsets.UTF_8.name())

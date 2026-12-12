@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class ServerPanel {
     MY_IDENTITY, NICKNAME, INBOX, TALK, TALK_POWER_REQUEST,
-    SHOW_CURRENT_ROOM, TEMPORARY_PASSWORDS, PRIVILEGE_KEY, COPY_ROOM_INVITE,
+    SHOW_CURRENT_ROOM, TEMPORARY_PASSWORDS, PRIVILEGE_KEY,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
 
@@ -310,7 +310,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
         if (wide && hub.tabs.size > 1) {
             hub.tabs.forEachIndexed { index, tab ->
                 key(tab.id) {
-                    ConnectionTabRow(connectionSwitcherLabel(hub.tabs, index), selected.id == tab.id) {
+                    ConnectionTabRow(connectionSwitcherLabel(hub.tabs, index), selected.id == tab.id, tab.model.chatUnreadCount) {
                         hub.select(tab.id)
                     }
                 }
@@ -436,10 +436,15 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                                 copyPublicText(context, R.string.copy_server_invite, invite)
                                             }
                                         }
-                                        if (serverInvite != null) {
-                                            ConnectedMenuItem(R.string.tree_copy_room_invite, R.drawable.ic_menu_link) {
-                                                openPanel(ServerPanel.COPY_ROOM_INVITE)
-                                            }
+                                        if (serverInvite != null && currentRoom != null) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.copy_room_invite_named, currentRoom.name)) },
+                                                leadingIcon = { HomeIcon(R.drawable.ic_menu_link) },
+                                                onClick = {
+                                                    menu = null
+                                                    copyRoomInvite(context, model, state, currentRoom, global = true)
+                                                },
+                                            )
                                         }
                                         serverInvite?.let { invite ->
                                             ConnectedMenuItem(R.string.share_server_invite, R.drawable.ic_diagnostics_share) {
@@ -623,6 +628,13 @@ private fun connectionSwitcherLabel(tabs: List<ConnectionTab>, index: Int): Stri
     return if (identity == null) indexed else "$indexed · $identity"
 }
 
+private fun ConnectionModel.connectionSubtitle(): String? {
+    val state = snapshot ?: return null
+    val room = state.rooms.firstOrNull { it.id == state.currentRoom }?.name
+    val profile = identityAliases[state.identityUid]?.takeIf { it.isNotBlank() } ?: state.selfMember()?.name
+    return listOfNotNull(room, profile).filter(String::isNotBlank).joinToString(" · ").ifBlank { null }
+}
+
 @Composable
 private fun CompactConnectionMenu(
     tabs: List<ConnectionTab>,
@@ -633,11 +645,19 @@ private fun CompactConnectionMenu(
 ) {
     var open by remember(current.id) { mutableStateOf(false) }
     val showsSwitcher = tabs.size > 1
-    val labels = tabs.mapIndexed { index, tab -> connectionTabLabel(tab, index) }
+    val label = connectionTabLabel(current, tabs.indexOf(current))
+    val repeated = tabs.withIndex().any { (i, tab) -> current != tab && label == connectionTabLabel(tab, i) }
+    val title = if (repeated) stringResource(R.string.connection_duplicate_label, tabs.indexOf(current) + 1, label) else label
     Box {
         TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-            Text(labels[tabs.indexOf(current)], Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(title, style = if (showsSwitcher) MaterialTheme.typography.titleMedium
+                    else MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (showsSwitcher) current.model.connectionSubtitle()?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
+                }
+            }
             HomeIcon(R.drawable.ic_home_expand)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.width(320.dp)) {
@@ -650,8 +670,7 @@ private fun CompactConnectionMenu(
                     val currentRoom = state?.currentRoom
                     val status = when {
                         state?.reconnecting == true -> stringResource(R.string.reconnecting)
-                        currentRoom != null -> state.rooms.firstOrNull { it.id == currentRoom }
-                            ?.name?.takeIf { it.isNotBlank() }
+                        currentRoom != null -> model.connectionSubtitle()
                         model.active -> stringResource(R.string.connecting)
                         model.connectionFailure != null -> stringResource(R.string.diagnostics_connection_failed)
                         else -> null
@@ -669,6 +688,9 @@ private fun CompactConnectionMenu(
                                     }
                                 }
                             },
+                            trailingIcon = if (model.chatUnreadCount > 0) {
+                                { Badge { Text(model.chatUnreadCount.toString()) } }
+                            } else null,
                             onClick = { open = false; select(tab.id) },
                         )
 
@@ -687,13 +709,14 @@ private fun CompactConnectionMenu(
 }
 
 @Composable
-private fun ConnectionTabRow(label: String, selected: Boolean, select: () -> Unit) {
+private fun ConnectionTabRow(label: String, selected: Boolean, unread: Int, select: () -> Unit) {
     Surface(shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.surface) {
-        Text(label, Modifier.fillMaxWidth()
-            .selectable(selected, role = Role.Tab, onClick = select)
-            .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().selectable(selected, role = Role.Tab, onClick = select)
+            .heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (unread > 0) Badge { Text(unread.toString()) }
+        }
     }
 }
 
@@ -1130,13 +1153,6 @@ private fun Connected(
             ServerPanel.SHOW_CURRENT_ROOM -> showCurrentRoom()
             ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
             ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true
-            ServerPanel.COPY_ROOM_INVITE -> {
-                val visibleRoom = selected?.toULongOrNull().takeIf { tab == 0 }
-                val target = liveSnapshot()?.roomInviteTarget(visibleRoom)
-                target?.let { serverInviteUrl(model.login.address, it) }?.let {
-                    copyPublicText(context, R.string.tree_copy_room_invite, it)
-                }
-            }
             ServerPanel.TREE_EXPAND, ServerPanel.TREE_COLLAPSE, ServerPanel.TREE_CREATE, null -> return@LaunchedEffect
         }
         onPanelOpened()
@@ -1185,13 +1201,7 @@ private fun Connected(
                     showRoom(target)
                 }
             },
-            copyRoomInvite = { room ->
-                if (liveSnapshot()?.rooms?.any { it.id == room.id } == true) {
-                    serverInviteUrl(model.login.address, room.id)?.let { invite ->
-                        copyPublicText(context, R.string.tree_copy_room_invite, invite)
-                    }
-                }
-            },
+            copyRoomInvite = { room -> copyRoomInvite(context, model, state, room) },
             openMemberChat = ::openMemberChat,
             editNickname = { recipient ->
                 liveMember(recipient)?.takeIf { it.isSelf }?.let { nicknameDraft = it.name }
@@ -1240,6 +1250,7 @@ private fun Connected(
                     if (!wide) selected = null
                 },
                 subscription = { model.setSubscription(displayedRoom, it) },
+                copyInvite = { copyRoomInvite(context, model, state, displayedRoom) },
                 share = serverInviteUrl(model.login.address, displayedRoom.id)?.let { invite -> { shareInvite(context, invite) } },
                 files = { password ->
                     files = displayedRoom to password
@@ -1282,6 +1293,8 @@ private fun Connected(
                                     event?.takeIf { it.kind == NotificationKind.CHAT && it.chatKey == chatSelection }?.chatMessageId,
                                     onTargetOpened = onNotificationOpened,
                                     startPrivateChat = { showPrivateChat = true },
+                                    openRoom = ::showRoom,
+                                    writeOffline = { offlineRecipient = it },
                                     select = { chatSelection = it },
                                 )
                             }
@@ -1299,6 +1312,7 @@ private fun Connected(
             snapshot = state,
             shown = !fullScreenTalk,
             locateRoom = ::showCurrentRoom,
+            requestTalkPower = { showTalkRequest = true },
             showThreshold = { showThreshold = true },
             showRecordings = { showRecordings = true },
             showDiagnostics = { showAudioDiagnostics = true },
@@ -1338,10 +1352,7 @@ private fun Connected(
                 }) { Text(stringResource(R.string.request_talk_power)) }
             },
             dismissButton = {
-                TextButton(enabled = !state.reconnecting, onClick = {
-                    model.requestTalkPower(null)
-                    showTalkRequest = false
-                }) { Text(stringResource(R.string.cancel_talk_power_request)) }
+                TextButton(onClick = { showTalkRequest = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -1422,6 +1433,7 @@ private fun RoomDialog(
     details: (uniffi.opents_core.RoomMember) -> Unit,
     subscription: (Boolean) -> Unit,
     files: (String) -> Unit,
+    copyInvite: () -> Unit,
     share: (() -> Unit)?,
 ) {
     var password by remember(room.id) { mutableStateOf("") }
@@ -1548,7 +1560,12 @@ private fun RoomDialog(
                     TextButton(enabled = online && !joining, onClick = { subscription(true) }) {
                         Text(stringResource(if (room.subscribed) R.string.unsubscribe_subtree else R.string.subscribe_subtree))
                     }
-                    share?.let { TextButton(onClick = it) { Text(stringResource(R.string.share_invite)) } }
+                    share?.let {
+                        TextButton(enabled = online, onClick = copyInvite) {
+                            Text(stringResource(R.string.copy_room_invite_named, room.name))
+                        }
+                        TextButton(enabled = online, onClick = it) { Text(stringResource(R.string.share_invite)) }
+                    }
                 }
             }
             if (room.memberDetails.isNotEmpty()) item {
@@ -1587,6 +1604,19 @@ internal fun Field(label: String, value: String, secret: Boolean = false, hint: 
 internal fun copyPublicText(context: android.content.Context, label: Int, value: String) {
     context.getSystemService(ClipboardManager::class.java)
         ?.setPrimaryClip(ClipData.newPlainText(context.getString(label), value))
+}
+
+private fun copyRoomInvite(
+    context: android.content.Context, model: ConnectionModel, shown: Snapshot, room: Room, global: Boolean = false,
+) {
+    val current = model.snapshot ?: return
+    if (current.audioGeneration != shown.audioGeneration || current.serverKey != shown.serverKey) return
+    val target = current.roomInviteTarget(if (global) null else room.id)
+    if (target != room.id) return
+    val invite = serverInviteUrl(model.login.address, target) ?: return
+    copyPublicText(context, R.string.tree_copy_room_invite, invite)
+    android.widget.Toast.makeText(context, context.getString(R.string.copied_room_invite, room.name),
+        android.widget.Toast.LENGTH_SHORT).show()
 }
 
 private fun shareInvite(context: android.content.Context, invite: String) {

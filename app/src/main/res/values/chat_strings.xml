@@ -13,4 +13,6 @@
     <string name="chat_cannot_send">This conversation is unavailable for sending.</string>
     <string name="chat_destination">Chat destination</string>
     <string name="chat_destination_status">%1$s, %2$d unread</string>
+    <string name="chat_peer_offline">This person is offline</string>
+    <string name="chat_outside_room">Join this room to send messages</string>
 </resources>
