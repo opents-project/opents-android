@@ -179,7 +179,6 @@
     <string name="new_connection">新连接</string>
     <string name="connection_tab">连接 %1$d</string>
     <string name="connection_status_connected">已连接</string>
-    <string name="enter_server_address">输入服务器地址</string>
     <string name="continue_connection">继续</string>
     <string name="connection_duplicate_label">%1$d · %2$s</string>
     <string name="notifications_blocked_by_system">Android 已阻止 OpenTS 通知。</string>

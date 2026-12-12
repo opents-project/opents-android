@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -383,8 +384,13 @@ internal fun BookmarkEditor(model: ConnectionModel, edit: BookmarkEdit) {
         } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text(stringResource(R.string.cancel)) } },
     )
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
-        onDismissRequest = close,
+        onDismissRequest = {
+            // System Back can finish its hide animation before this callback despite the drag veto.
+            if (edit.saving || draft != edit.original) scope.launch { sheet.show() }
+            close()
+        },
         sheetState = sheet,
     ) {
         CenterAlignedTopAppBar(
