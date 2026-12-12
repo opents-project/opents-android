@@ -230,14 +230,26 @@ internal fun BookmarkGroupHeader(
     highlighted: Boolean = false,
     options: (@Composable () -> Unit)? = null,
 ) {
+    val title = @Composable {
+        Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (options == null) {
+        Row(
+            modifier = modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HomeIcon(R.drawable.ic_bookmark_folder)
+            title()
+        }
+        return
+    }
     ListItem(
         modifier = modifier,
         colors = bookmarkRowColors(highlighted),
         leadingContent = { HomeIcon(R.drawable.ic_bookmark_folder) },
-        headlineContent = {
-            Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
+        headlineContent = title,
         trailingContent = options,
     )
 }
