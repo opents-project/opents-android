@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -134,7 +135,12 @@ internal fun TalkGroupPanel(
                 IconButton(onClick = toggleFullScreen) {
                     Icon(painterResource(R.drawable.ic_talk_fullscreen_exit), stringResource(R.string.talk_exit_fullscreen))
                 }
-                Text(stringResource(R.string.talk_room_paused), style = MaterialTheme.typography.labelMedium,
+                val pauseNotice = when (owner.transmissionMode) {
+                    TransmissionMode.VOICE_ACTIVATION -> R.string.talk_room_paused_automatic
+                    TransmissionMode.CONTINUOUS -> R.string.talk_room_paused_continuous
+                    TransmissionMode.PUSH_TO_TALK -> R.string.talk_room_paused
+                }
+                Text(stringResource(pauseNotice), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FullScreenTalkButtons(groups.groups, owner, models, blockedNotice, requestPermission)
@@ -283,13 +289,14 @@ internal fun TalkGroupPanel(
         toggleSender = groups::toggleFilter,
         muted = groups.mutedSenders,
         toggleMute = { groups.toggleLiveMute(it, models) },
+        unmuteEveryone = { groups.unmuteEveryone(models) },
         toggleOwn = groups::toggleOwnHistory,
         clear = groups::clearSenderFilters,
     )
     if (clear) AlertDialog(
         onDismissRequest = { clear = false },
         title = { Text(stringResource(R.string.talk_clear)) },
-        text = { Text(stringResource(R.string.talk_clear_all_prompt, history.clips.size)) },
+        text = { Text(pluralStringResource(R.plurals.talk_clear_all_prompt, history.clips.size, history.clips.size)) },
         confirmButton = { TextButton(onClick = {
             models.forEach { it.talkAudio?.clearTalkHistory() }
             history.clear()

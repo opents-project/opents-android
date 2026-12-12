@@ -207,6 +207,20 @@ class VoiceAvailabilityTest {
     }
 
     @Test
+    fun accessibleReleaseCannotUpgradeAHoldOnlyChannelToContinuous() {
+        val holdOnly = TalkPress(allowsContinuous = false)
+        assertFalse(holdOnly.keepSending(TalkReleaseMode.CONTINUOUS))
+        assertFalse(holdOnly.handsFree)
+        assertTrue(holdOnly.keepSending(TalkReleaseMode.TIMED))
+        assertFalse(holdOnly.keepSending(TalkReleaseMode.CONTINUOUS))
+        assertFalse(holdOnly.keepSending(TalkReleaseMode.TIMED))
+        val continuous = TalkPress(allowsContinuous = true)
+        assertFalse(continuous.keepSending(TalkReleaseMode.TIMED))
+        assertTrue(continuous.keepSending(TalkReleaseMode.CONTINUOUS))
+        assertTrue(continuous.handsFree)
+    }
+
+    @Test
     fun talkPresetPersistenceDefaultsToHoldAndOnlyShortTapsCanLatch() {
         val legacy = """[{"id":"legacy","name":"Dispatch","targets":[]}]"""
         val disabled = decodeTalkGroups(legacy).single()

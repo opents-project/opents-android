@@ -67,7 +67,13 @@
     <string name="talk_filter_hint">Check a name to show their history. Use the speaker to mute live talk separately.</string>
     <string name="talk_mute_sender">Mute live talk from %1$s</string>
     <string name="talk_unmute_sender">Unmute live talk from %1$s</string>
-    <string name="talk_clear_all_prompt">Delete all %1$d talk messages on this device, including hidden messages? This cannot be undone.</string>
+    <plurals name="talk_clear_all_prompt">
+        <item quantity="one">Delete the only talk message on this device, even if hidden? This cannot be undone.</item>
+        <item quantity="other">Delete all %1$d talk messages on this device, including hidden messages? This cannot be undone.</item>
+    </plurals>
     <string name="talk_timed_press">Talk for up to 5 seconds</string>
     <string name="talk_timed_sending">Timed talk · Tap to stop</string>
+    <string name="talk_unmute_all">Unmute everyone</string>
+    <string name="talk_room_paused_automatic">Room mic paused · Voice activation resumes on exit</string>
+    <string name="talk_room_paused_continuous">Room mic paused · Tap to restart after exiting</string>
 </resources>

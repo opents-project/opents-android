@@ -23,6 +23,7 @@ internal fun TalkSenderFilter(
     excluded: Set<String>,
     muted: Set<String>,
     toggleMute: (String) -> Unit,
+    unmuteEveryone: () -> Unit,
     showOwn: Boolean,
     close: () -> Unit,
     toggleSender: (String) -> Unit,
@@ -31,7 +32,7 @@ internal fun TalkSenderFilter(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val unknown = stringResource(R.string.talk_unknown_sender)
-    val choices = senders.map { (uid, name) -> uid to (name ?: unknown) }
+    val choices = senders.map { (uid, name) -> uid to (name ?: "$unknown · ${uid.takeLast(8)}") }
         .filter { (_, name) -> name.contains(query.trim(), ignoreCase = true) }
         .sortedBy { (_, name) -> name.lowercase() }
     Dialog(onDismissRequest = close,
@@ -56,7 +57,12 @@ internal fun TalkSenderFilter(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.talk_search_senders)) }, singleLine = true)
-                        TalkSenderRow(stringResource(R.string.talk_self), showOwn, toggleOwn)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { TalkSenderRow(stringResource(R.string.talk_self), showOwn, toggleOwn) }
+                            if (muted.isNotEmpty()) TextButton(onClick = unmuteEveryone) {
+                                Text(stringResource(R.string.talk_unmute_all))
+                            }
+                        }
                         HorizontalDivider()
                     }
                     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {

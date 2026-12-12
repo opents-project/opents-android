@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -44,7 +45,18 @@ internal data class TalkGroup(
         allowsContinuous && heldMillis in 0L until longPressMillis
 }
 
-internal class TalkPress
+internal enum class TalkReleaseMode { TIMED, CONTINUOUS }
+
+internal class TalkPress(private val allowsContinuous: Boolean) {
+    var handsFree by mutableStateOf(false)
+        private set
+
+    fun keepSending(mode: TalkReleaseMode): Boolean {
+        if (handsFree || (mode == TalkReleaseMode.CONTINUOUS) != allowsContinuous) return false
+        handsFree = true
+        return true
+    }
+}
 
 internal val Snapshot.confirmedTalkAway: Boolean
     get() = connectedChatAccount() != null && selfMember()?.awayMessage != null
@@ -211,7 +223,7 @@ internal class TalkGroups(
     private var capture: Job? = null
     val held get() = hold != null
     val heldGroupId get() = hold?.group?.id
-    val latchedGroupId get() = hold?.takeIf { it.latched || it.timed }?.group?.id
+    val latchedGroupId get() = hold?.takeIf { it.press.handsFree }?.group?.id
 
     private data class Route(
         val audio: AndroidVoice, val token: ULong, val targets: List<TalkTarget>,
@@ -226,10 +238,8 @@ internal class TalkGroups(
         val owner: ConnectionModel, val group: TalkGroup, val room: ULong,
         val generation: ULong, val historyRevision: Long, val feedback: IntercomFeedback,
     ) {
-        val press = TalkPress()
+        val press = TalkPress(group.allowsContinuous)
         val readyToRoute = CompletableDeferred<Unit>()
-        var latched by mutableStateOf(false)
-        var timed by mutableStateOf(false)
         val suppressed = mutableListOf<AndroidVoice>()
         val routes = CopyOnWriteArrayList<Route>()
         val temporaryReturns = mutableSetOf<ConnectionModel>()
@@ -291,8 +301,14 @@ internal class TalkGroups(
     }
 
     fun toggleLiveMute(uid: String, models: List<ConnectionModel>) {
-        mutedSenders = if (uid in mutedSenders) mutedSenders - uid else mutedSenders + uid
-        preferences.edit().putStringSet("muted_live", mutedSenders).apply()
+        setLiveMutes(if (uid in mutedSenders) mutedSenders - uid else mutedSenders + uid, models)
+    }
+
+    fun unmuteEveryone(models: List<ConnectionModel>) = setLiveMutes(emptySet(), models)
+
+    private fun setLiveMutes(senders: Set<String>, models: List<ConnectionModel>) {
+        mutedSenders = senders
+        preferences.edit { putStringSet("muted_live", senders) }
         models.forEach { it.talkAudio?.filterTalkSenders(mutedSenders) }
     }
 
@@ -358,7 +374,7 @@ internal class TalkGroups(
                 publish(request, request.history.finish(request.routingAttempted))
                 if (hold === request) {
                     request.feedback.finish()
-                    if (request.latched || request.timed) end()
+                    if (request.press.handsFree) end()
                 }
             }
         }
@@ -372,16 +388,14 @@ internal class TalkGroups(
 
     fun latch(press: TalkPress): Boolean {
         val request = hold ?: return false
-        if (request.press !== press || !request.group.allowsContinuous || capture?.isActive != true) return false
-        request.latched = true
-        return true
+        if (request.press !== press || capture?.isActive != true) return false
+        return press.keepSending(TalkReleaseMode.CONTINUOUS)
     }
 
     // A named accessibility action offers a bounded alternative to physically holding the button.
     fun limitAccessiblePress(press: TalkPress): Boolean {
         val request = hold ?: return false
-        if (request.press !== press || request.group.allowsContinuous || capture?.isActive != true) return false
-        request.timed = true
+        if (request.press !== press || capture?.isActive != true || !press.keepSending(TalkReleaseMode.TIMED)) return false
         scope.launch {
             delay(5_000L)
             release(press)
@@ -395,7 +409,7 @@ internal class TalkGroups(
 
     fun stopLatched(group: TalkGroup, owner: ConnectionModel): Boolean {
         val request = hold ?: return false
-        if (request.group.id != group.id || request.owner !== owner || (!request.latched && !request.timed)) return false
+        if (request.group.id != group.id || request.owner !== owner || !request.press.handsFree) return false
         end()
         return true
     }
