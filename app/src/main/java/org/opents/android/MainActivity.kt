@@ -69,18 +69,7 @@ class MainActivity : ComponentActivity() {
                 dark -> darkColorScheme()
                 else -> lightColorScheme()
             }
-            val brandColors = if (dark) colors.copy(
-                primary = Color(0xFF9BC7FF), onPrimary = Color(0xFF00325D),
-                secondaryContainer = Color(0xFF213B55), onSecondaryContainer = Color(0xFFBCDBFF),
-                surface = Color(0xFF14181D), surfaceContainerLow = Color(0xFF101418),
-                surfaceContainerLowest = Color(0xFF1C2229),
-            ) else colors.copy(
-                primary = Color(0xFF1464AB), onPrimary = Color.White,
-                secondaryContainer = Color(0xFFE0EEFC), onSecondaryContainer = Color(0xFF235A88),
-                surface = Color(0xFFFCFDFF), surfaceContainerLow = Color(0xFFF3F6FA),
-                surfaceContainerLowest = Color.White,
-            )
-            MaterialTheme(colorScheme = brandColors) { OpenTS(hub) }
+            MaterialTheme(colorScheme = colors) { OpenTS(hub) }
         }
     }
 

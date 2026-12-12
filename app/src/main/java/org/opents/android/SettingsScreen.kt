@@ -167,11 +167,9 @@ private fun AwaySettings(model: ConnectionModel) {
     val preferences = model.awayPreferences
     SettingsToggleRow(R.string.away_prompt_on_set, preferences.promptsForReason, change = preferences::setPrompt)
 
-    var savedReason by remember(model) { mutableStateOf(model.lastAwayReason()) }
-    var reason by remember(model) { mutableStateOf(savedReason) }
-    Field(stringResource(R.string.away_default_reason), reason) { reason = it }
-    TextButton(
-        enabled = reason != savedReason,
-        onClick = { model.saveAwayDefaultReason(reason); savedReason = reason },
-    ) { Text(stringResource(R.string.save)) }
+    var reason by remember(model) { mutableStateOf(model.lastAwayReason()) }
+    Field(stringResource(R.string.away_default_reason), reason) {
+        reason = it
+        model.saveAwayDefaultReason(it)
+    }
 }
