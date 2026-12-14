@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.opents_core.ChatLine
 import uniffi.opents_core.ChatScope
+import uniffi.opents_core.ClientPoke
 import uniffi.opents_core.ConnectionQuality
 import uniffi.opents_core.GroupKind
 import uniffi.opents_core.ListedGroup
@@ -48,7 +49,10 @@ internal class BookmarkEdit(val original: Bookmark, val create: Boolean) {
     var error by mutableStateOf<String?>(null)
 }
 
-class ConnectionModel(application: Application) : AndroidViewModel(application) {
+class ConnectionModel internal constructor(
+    application: Application,
+    private val pokes: PokeInbox,
+) : AndroidViewModel(application) {
     private var privilegeKeyServer: String? = null
     var privilegeKey by mutableStateOf("")
         private set
@@ -136,8 +140,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         get() = chatAccount?.let(chatHistory::threads).orEmpty()
     val chatUnreadCount: Int
         get() = chatThreads.values.sumOf { it.unread.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    var poke by mutableStateOf<uniffi.opents_core.ClientPoke?>(null)
-        private set
     internal val talkGroups get() = (getApplication<Application>() as OpenTsApplication).talkGroups
     internal val talkAudio get() = audio
     private var resumeContinuousAfterTalk: ActiveTransmission? = null
@@ -754,6 +756,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
     fun toggleBlocked(uid: String) {
         blockedUids = if (uid in blockedUids) blockedUids - uid else blockedUids + uid
         store.saveBlockedUids(blockedUids)
+        pokes.removeIf { it.uid in blockedUids }
         session?.setBlockedSenders(blockedUids.toList())
         audio?.blockSpeakers(blockedUids)
     }
@@ -1034,6 +1037,9 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                 var lastReady: Snapshot? = null
                 while (true) {
                     val state = connected.snapshot()
+                    if (state.reconnecting || lastReady?.audioGeneration != state.audioGeneration) {
+                        pokes.retainSession(notificationConnection, state.audioGeneration.takeUnless { state.reconnecting })
+                    }
                     snapshot = visibleSnapshot(lastReady, state)
                     synchronizeAway()
                     memberGroupAccess.retain { memberGroupContext(it.target, state) == it }
@@ -1121,14 +1127,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
                     }
                     val incoming = connected.takeChat()
                     receiveChat(incoming)
-                    val pokes = connected.takePokes(state.audioGeneration)
-                    if (visible) pokes.lastOrNull()?.let { poke = it }
-                    else for (event in pokes) {
-                        alerts.post(NotificationEvent(
-                            NotificationKind.POKE, notificationConnection, state.server,
-                            getApplication<Application>().getString(R.string.mention_poke, event.sender), event.message,
-                        ))
-                    }
+                    receivePokes(state, connected.takePokes(state.audioGeneration))
                     refreshMicrophoneAccess()
                     sharingMicrophone = audio?.isRecording == true
                     talkGroups.ownerStateChanged(this@ConnectionModel, state)
@@ -1163,7 +1162,28 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         hostMessagePrompt = null
     }
 
-    fun dismissPoke() { poke = null }
+    private fun receivePokes(state: Snapshot, incoming: List<ClientPoke>) {
+        if (incoming.isEmpty() || state.reconnecting || state.error != null) return
+        val blocked = store.blockedUids()
+        // A different tab can be selected while this app is in the foreground.
+        val foreground = voiceApp.voiceActivityResumed
+        val received = pokes.receive(notificationConnection, state.audioGeneration,
+            incoming.filterNot { it.senderUid in blocked }, foreground)
+        if (received.isEmpty()) return
+        if (foreground) {
+            if (!outputMuted && sounds.enabled(RoomCue.POKE) && cues.allowPoke(SystemClock.elapsedRealtime())) {
+                sounds.play(RoomCue.POKE) { active && voiceApp.voiceActivityResumed && !outputMuted }
+            }
+            return
+        }
+        for (event in received) {
+            alerts.post(NotificationEvent(
+                NotificationKind.POKE, notificationConnection, state.server,
+                getApplication<Application>().getString(R.string.mention_poke, event.sender), event.message,
+                pokeId = event.id,
+            ))
+        }
+    }
 
     fun disconnect() {
         connectionDiagnostic?.disconnect()
@@ -1185,6 +1205,7 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         awayInFlight = null
         retryAwayAfter = 0
         voiceConnectedAtMillis = 0
+        pokes.retainSession(notificationConnection, null)
         notificationConnection = UUID.randomUUID().toString()
         cancelCalibration()
         updateRoomCues(null)
@@ -1207,7 +1228,6 @@ class ConnectionModel(application: Application) : AndroidViewModel(application) 
         recordingPending = false
         snapshot = null
         hostMessagePrompt = null
-        poke = null
         sharingMicrophone = false
         active = false
     }

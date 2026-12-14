@@ -39,6 +39,7 @@ internal data class NotificationEvent(
     val message: String,
     val chatKey: String? = null,
     val chatMessageId: String? = null,
+    val pokeId: String? = null,
 )
 
 class ClientNotifications(private val app: Context) {
@@ -72,7 +73,7 @@ class ClientNotifications(private val app: Context) {
             NotificationChannel(kind.channel, app.getString(kind.title), NotificationManager.IMPORTANCE_DEFAULT),
         )
         if (manager.getNotificationChannel(kind.channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
-        val id = UUID.randomUUID().toString()
+        val id = event.pokeId ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val existing = receipts.all.mapNotNull { (key, value) ->
             val timestamp = (value as? String)?.receipt()?.optLong("timestamp") ?: 0
@@ -113,6 +114,12 @@ class ClientNotifications(private val app: Context) {
         }
     }
 
+    internal fun cancelPoke(id: String) {
+        if (!receipts.contains(id)) return
+        receipts.edit().remove(id).apply()
+        manager.cancel(id, EVENT_NOTIFICATION_ID)
+    }
+
     internal fun receive(intent: Intent): NotificationEvent? {
         val id = intent.data?.takeIf { it.scheme == "opents-notification" && it.host == "event" }
             ?.pathSegments?.singleOrNull()?.takeIf { it.length == 36 } ?: return null
@@ -125,7 +132,8 @@ class ClientNotifications(private val app: Context) {
             NotificationEvent(notificationKind, entry.getString("connection"),
                 entry.getString("server"), entry.getString("heading"), entry.getString("message"),
                 entry.optString("chatKey").takeIf { !entry.isNull("chatKey") },
-                entry.optString("chatMessageId").takeIf { !entry.isNull("chatMessageId") })
+                entry.optString("chatMessageId").takeIf { !entry.isNull("chatMessageId") },
+                id.takeIf { notificationKind == NotificationKind.POKE })
         }.getOrNull()
     }
 

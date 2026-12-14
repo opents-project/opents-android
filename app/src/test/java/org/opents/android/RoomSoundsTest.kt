@@ -4,6 +4,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RoomSoundsTest {
+    @Test fun limitsPokeSoundsPerConnectionWithoutExtendingTheCooldown() {
+        val tracker = RoomCueTracker()
+        assertEquals(true, tracker.allowPoke(100L))
+        assertEquals(false, tracker.allowPoke(100L))
+        assertEquals(false, tracker.allowPoke(2_099L))
+        assertEquals(true, RoomCueTracker().allowPoke(100L))
+        assertEquals(true, tracker.allowPoke(2_100L))
+    }
+
     @Test fun emitsOnlyRealTransitionsAndRebasesAfterReconnect() {
         val tracker = RoomCueTracker()
         assertEquals(emptyList<RoomCue>(), tracker.update(null))

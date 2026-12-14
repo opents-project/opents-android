@@ -187,6 +187,12 @@
     <string name="app_settings">设置</string>
     <string name="background_notifications">后台活动提醒</string>
     <string name="chat_notifications">聊天消息</string>
+    <string name="pending_pokes">%1$d 条待处理的戳一戳</string>
+    <string name="poke_collapse">收起戳一戳</string>
+    <string name="poke_clear_all">全部清除</string>
+    <string name="poke_from">%1$s 戳了你一下</string>
+    <string name="poke_reply">回复私聊</string>
+    <string name="poke_dismiss">关闭来自 %1$s 的戳一戳</string>
     <string name="poke_notifications">戳一戳</string>
     <string name="talk_group_notifications">对讲</string>
     <string name="mention_poke">%1$s 戳了你一下。</string>

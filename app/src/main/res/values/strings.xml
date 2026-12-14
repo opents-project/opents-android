@@ -187,6 +187,12 @@
     <string name="app_settings">Settings</string>
     <string name="background_notifications">Background activity alerts</string>
     <string name="chat_notifications">Chat messages</string>
+    <string name="pending_pokes">Pending pokes: %1$d</string>
+    <string name="poke_collapse">Collapse poke</string>
+    <string name="poke_clear_all">Clear all</string>
+    <string name="poke_from">%1$s poked you</string>
+    <string name="poke_reply">Reply privately</string>
+    <string name="poke_dismiss">Dismiss poke from %1$s</string>
     <string name="poke_notifications">Pokes</string>
     <string name="talk_group_notifications">Talk</string>
     <string name="mention_poke">%1$s poked you.</string>

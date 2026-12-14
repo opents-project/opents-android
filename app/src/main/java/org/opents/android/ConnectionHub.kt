@@ -11,9 +11,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import uniffi.opents_core.ChatScope
 
 class ConnectionTab internal constructor(
     val id: Long,
@@ -22,9 +25,13 @@ class ConnectionTab internal constructor(
 )
 
 class ConnectionHub(application: Application) : AndroidViewModel(application) {
-    private val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(application)
+    internal val pokes = PokeInbox(ClientNotifications(application)::cancelPoke)
+    private val factory = viewModelFactory {
+        initializer { ConnectionModel(application, pokes) }
+    }
     private var generation = 0L
-    private var visible = false
+    internal var windowVisible by mutableStateOf(false)
+        private set
     private val layoutPreferences = application.getSharedPreferences("connection_layout", Context.MODE_PRIVATE)
     internal var sidebarFraction by mutableFloatStateOf(layoutPreferences.getFloat("sidebar_fraction", 0f))
         private set
@@ -109,7 +116,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         selected.model.setVisible(false)
         selectedId = tab.id
         tab.model.refreshLocalData()
-        tab.model.setVisible(visible, selected = true)
+        tab.model.setVisible(windowVisible, selected = true)
     }
 
     fun close(id: Long) {
@@ -133,8 +140,8 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     }
 
     fun setVisible(isVisible: Boolean) {
-        visible = isVisible
-        selected.model.setVisible(visible, selected = true)
+        windowVisible = isVisible
+        selected.model.setVisible(windowVisible, selected = true)
     }
 
     fun receiveInvite(link: String) {
@@ -232,7 +239,26 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         return voiceSessionStatus()?.connections?.firstOrNull { it.target == target }.offersOpenTalk()
     }
 
+    internal fun replyToPoke(poke: PendingPoke) {
+        if (pokes.entries.none { it.id == poke.id }) return
+        val tab = tabs.firstOrNull { it.model.notificationConnection == poke.connection } ?: return
+        val state = tab.model.snapshot ?: return
+        val member = poke.recipient(tab.model.notificationConnection, state) ?: return
+        val key = ChatScope.Direct(member.clientId, member.uid ?: return).draftKey()
+        tab.model.nameChat(key, member.name)
+        select(tab.id)
+        notificationEvent = NotificationEvent(NotificationKind.POKE, poke.connection, state.server,
+            poke.sender, poke.message, chatKey = key, pokeId = poke.id)
+        pokes.dismiss(poke.id)
+        pokes.close()
+    }
+
     internal fun receiveNotification(event: NotificationEvent) {
+        if (event.kind == NotificationKind.POKE) {
+            // A stale notification must not resurrect a dismissed, blocked or disconnected poke.
+            pokes.openNotification(event.connection, event.pokeId)
+            return
+        }
         tabs.firstOrNull { it.model.active && it.model.notificationConnection == event.connection }
             ?.let { select(it.id) }
         notificationEvent = event

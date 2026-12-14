@@ -273,6 +273,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
             message.id == it.chatMessageId
         } == true
     }
+    val pokeReply = connectedEvent?.takeIf { it.kind == NotificationKind.POKE && it.chatKey != null }
     val talkEvent = connectedEvent?.takeIf { it.kind == NotificationKind.TALK_GROUP }
     val snackbar = remember(selected.id) { SnackbarHostState() }
     val endedConnection = hub.endedConnection
@@ -350,6 +351,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                         if (hasRoomTree && showRoomActionsInToolbar) {
                             RoomTreeMenu(state?.reconnecting == true) { openPanel(it.panel()) }
                         }
+                        PokeButton(hub.pokes)
                         val away = model.manuallyAway
                         IconButton(onClick = {
                             when {
@@ -488,7 +490,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
                     Connected(model, split, connectionRows, hub.tabs.size > 1, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
-                        chatEvent ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model },
+                        chatEvent ?: pokeReply ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model },
                         talkFullScreen, { expanded ->
                             if (expanded) {
                                 model.setVoiceControlsVisible(false)
@@ -503,7 +505,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                     android.widget.Toast.LENGTH_SHORT).show()
                             }
                             talkFullScreen = expanded
-                        })
+                        }) {
+                        if (hub.windowVisible) PokeBanner(hub)
+                    }
                 } else Connections(
                     model, { showContacts = true }, hub::openConnectionDraft, connectionRows, split,
                     multipleConnections = hub.tabs.size > 1,
@@ -517,6 +521,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
             }
         }
     }
+    PokeSheet(hub)
     hub.connectionDraft?.let { draft ->
         key(draft) {
             NewConnectionDraft(draft, model.bookmarkLibrary, wide, hub::dismissConnectionDraft, suggestedBookmarkName,
@@ -538,7 +543,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     if (showSettings) SettingsScreen(model, updates) { showSettings = false }
     if (showContacts) ContactsDialog(model) { showContacts = false }
     if (showClientDiagnostics) ClientDiagnosticsScreen(model.clientDiagnostics) { showClientDiagnostics = false }
-    if (event != null && event != chatEvent && event != talkEvent) {
+    if (event != null && event != chatEvent && event != pokeReply && event != talkEvent) {
         AlertDialog(
             onDismissRequest = hub::dismissNotification,
             title = { Text(event.heading.ifBlank { stringResource(event.kind.title) }) },
@@ -552,14 +557,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                 }
             },
             confirmButton = { TextButton(onClick = hub::dismissNotification) { Text(stringResource(R.string.close)) } },
-        )
-    }
-    model.poke?.takeIf { event == null }?.let { poke ->
-        AlertDialog(
-            onDismissRequest = model::dismissPoke,
-            title = { Text(poke.sender) },
-            text = { Text(poke.message.ifBlank { stringResource(R.string.poked_you) }) },
-            confirmButton = { TextButton(onClick = model::dismissPoke) { Text(stringResource(R.string.close)) } },
         )
     }
     hub.voiceDisconnectConfirmation?.let { confirmation ->
@@ -601,7 +598,7 @@ private fun connectionTabLabel(tab: ConnectionTab, index: Int): String =
         ?: stringResource(R.string.connection_tab, index + 1)
 
 @Composable
-private fun connectionSwitcherLabel(tabs: List<ConnectionTab>, index: Int): String {
+internal fun connectionSwitcherLabel(tabs: List<ConnectionTab>, index: Int): String {
     val tab = tabs[index]
     val label = connectionTabLabel(tab, index)
     val duplicate = tabs.withIndex().any { (otherIndex, other) ->
@@ -1018,6 +1015,7 @@ private fun Connected(
     multipleConnections: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     models: List<ConnectionModel>, talkFullScreen: Boolean, setTalkFullScreen: (Boolean) -> Unit,
+    pokeBanner: @Composable () -> Unit,
 ) {
     val wide = split != null
     val state = model.snapshot
@@ -1153,6 +1151,7 @@ private fun Connected(
         } else {
             chatSelection = event.chatKey
             tab = 1
+            if (event.kind == NotificationKind.POKE) onNotificationOpened()
         }
     }
     fun showRoom(room: Room) {
@@ -1290,6 +1289,7 @@ private fun Connected(
                             setTalkFullScreen(!fullScreenTalk)
                         }
                     }
+                    if (!talkFullScreen) Box(Modifier.align(Alignment.TopCenter)) { pokeBanner() }
                 }
             }
         }

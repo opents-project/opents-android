@@ -23,6 +23,7 @@ internal enum class RoomCue(val clip: Int, val label: Int, val preferenceKey: St
     ROOM_CHANGED(R.raw.cue_room_changed, R.string.cue_room_changed, "CHANNEL_CHANGED"),
     MEMBER_JOINED(R.raw.cue_member_joined, R.string.cue_member_joined),
     MEMBER_LEFT(R.raw.cue_member_left, R.string.cue_member_left),
+    POKE(R.raw.cue_poke, R.string.poke_notifications),
 }
 
 internal enum class IntercomCue(val clip: Int) {
@@ -34,6 +35,13 @@ internal data class RoomPresence(val room: ULong, val peers: Set<UShort>)
 
 internal class RoomCueTracker {
     private var previous: RoomPresence? = null
+    private var nextPokeAt = 0L
+
+    fun allowPoke(nowMillis: Long): Boolean {
+        if (nowMillis < nextPokeAt) return false
+        nextPokeAt = nowMillis + 2_000
+        return true
+    }
 
     fun update(current: RoomPresence?): List<RoomCue> {
         val before = previous
