@@ -16,6 +16,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import uniffi.opents_core.ConnectionQuality
 import uniffi.opents_core.RoomMember
@@ -33,11 +36,14 @@ internal fun rememberMemberQuality(
     var sample by remember(model, generation, member.clientId, member.databaseId, member.uid, roomId, ready) {
         mutableStateOf<ConnectionQuality?>(null)
     }
-    LaunchedEffect(model, generation, member.clientId, member.databaseId, member.uid, roomId, ready) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, model, generation, member.clientId, member.databaseId, member.uid, roomId, ready) {
         if (!ready || generation == null) return@LaunchedEffect
-        while (true) {
-            sample = model.memberQuality(member, generation, roomId)
-            delay(1_000)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                sample = model.memberQuality(member, generation, roomId)
+                delay(1_000)
+            }
         }
     }
     return sample

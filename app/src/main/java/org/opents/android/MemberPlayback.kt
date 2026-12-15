@@ -21,6 +21,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -65,16 +68,19 @@ internal fun MemberPlayback(
     val chooseAvatar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
         if (source != null && currentMember()?.isSelf == true) model.changeAvatar(source)
     }
-    LaunchedEffect(canAct, member.clientId, member.databaseId, member.uid) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, model, canAct, member.clientId, member.databaseId, member.uid) {
         if (!canAct) {
             onClose()
             return@LaunchedEffect
         }
         currentMember()?.let { model.requestMemberDetails(it, generation) }
-        while (true) {
-            val latest = currentMember()
-            speaking = latest?.let(model::isSpeaking) == true
-            delay(250)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val latest = currentMember()
+                speaking = latest?.let(model::isSpeaking) == true
+                delay(250)
+            }
         }
     }
 
@@ -100,12 +106,14 @@ internal fun MemberPlayback(
         member.serverGroups, member.roomGroup, member.inheritedRoomGroupFrom,
     )
     var canChangePriority by remember(*priorityPermissionKeys) { mutableStateOf(false) }
-    LaunchedEffect(*priorityPermissionKeys) {
+    LaunchedEffect(lifecycle, *priorityPermissionKeys) {
         if (generation == null || targetRoom == null || actor == null) return@LaunchedEffect
-        while (true) {
-            canChangePriority = false
-            canChangePriority = model.canChangePrioritySpeaker(member, targetRoom, generation)
-            delay(30_000)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                canChangePriority = false
+                canChangePriority = model.canChangePrioritySpeaker(member, targetRoom, generation)
+                delay(30_000)
+            }
         }
     }
     val memberRoom = connection?.rooms?.firstOrNull { room ->
@@ -115,11 +123,13 @@ internal fun MemberPlayback(
     val groupAccess = model.knownMemberGroupAccess(assignmentContext)
     var openingGroupPicker by remember(assignmentContext) { mutableStateOf(false) }
     val groupPickerScope = rememberCoroutineScope()
-    LaunchedEffect(assignmentContext, assigningGroups == null) {
+    LaunchedEffect(lifecycle, assignmentContext, assigningGroups == null) {
         if (assignmentContext == null || assigningGroups != null) return@LaunchedEffect
-        while (true) {
-            model.refreshMemberGroupAccess(assignmentContext)
-            delay(30_000)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                model.refreshMemberGroupAccess(assignmentContext)
+                delay(30_000)
+            }
         }
     }
     fun openGroupPicker(kind: GroupKind) {

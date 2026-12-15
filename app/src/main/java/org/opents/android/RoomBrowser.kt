@@ -34,6 +34,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import uniffi.opents_core.Room
 import uniffi.opents_core.RoomMember
@@ -335,12 +338,15 @@ private fun TreeMemberRow(
     var speaking by remember(generation, member.clientId, member.databaseId) { mutableStateOf(false) }
     var locallyMuted by remember(generation, member.databaseId) { mutableStateOf(false) }
     val blocked = member.uid in model.blockedUids
-    LaunchedEffect(generation, member.clientId, member.databaseId, blocked) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, model, generation, member.clientId, member.databaseId, member.uid, blocked) {
         speaking = false
-        while (true) {
-            locallyMuted = !member.isSelf && model.speakerMix(member)?.muted == true
-            speaking = !blocked && !locallyMuted && model.isSpeaking(member)
-            delay(250)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                locallyMuted = !member.isSelf && model.speakerMix(member)?.muted == true
+                speaking = !blocked && !locallyMuted && model.isSpeaking(member)
+                delay(250)
+            }
         }
     }
     val quality = rememberMemberQuality(model, member, generation, roomId)
