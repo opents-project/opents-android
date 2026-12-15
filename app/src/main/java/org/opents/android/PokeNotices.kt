@@ -2,6 +2,7 @@ package org.opents.android
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -108,6 +109,9 @@ private fun PokeRow(hub: ConnectionHub, poke: PendingPoke, preview: Boolean) {
     val canReply = poke.recipient(tab.model.notificationConnection, tab.model.snapshot) != null
     val open = if (preview) Modifier.clickable(onClickLabel = stringResource(R.string.poke_notifications)) {
         hub.pokes.open(poke.id)
+    } else if (hub.pokes.focusId == poke.id) {
+        Modifier.background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.large)
+            .semantics { selected = true }
     } else Modifier
     Row(open.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
         Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
