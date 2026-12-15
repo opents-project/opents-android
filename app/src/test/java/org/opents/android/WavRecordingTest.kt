@@ -17,6 +17,8 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class WavRecordingTest {
     @get:Rule val directory = TemporaryFolder()
@@ -128,6 +130,80 @@ class WavRecordingTest {
         }
         assertEquals("preserved", previous.readText())
         assertFalse(File(directory.root, "busy.wav.part").exists())
+    }
+
+    @Test
+    fun blockedWriterKeepsItsFrameAndQueuedFramesUntilEachWriteFinishes() = runBlocking {
+        val target = File(directory.root, "slow.wav")
+        val firstWrite = CompletableDeferred<Unit>()
+        val drained = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val buffers = mutableSetOf<ByteArray>()
+        coroutineScope {
+            val recorder = WavRecording(target, this, open = { file ->
+                object : RandomAccessFile(file, "rw") {
+                    override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                        if (length == 4) {
+                            if (firstWrite.complete(Unit)) check(resume.await(5, TimeUnit.SECONDS))
+                            buffers.add(bytes)
+                            if (filePointer == 44L + 64 * 4) drained.complete(Unit)
+                        }
+                        super.write(bytes, offset, length)
+                    }
+                }
+            }) { throw AssertionError(it) }
+            fun render(value: Int) {
+                val level = value / 32767f
+                recorder.render(floatArrayOf(level, -level))
+            }
+            try {
+                render(1)
+                withTimeout(5_000) { firstWrite.await() }
+                // 64 more fit, the rest must not overwrite pending audio.
+                for (value in 2..200) render(value)
+                resume.countDown()
+                withTimeout(5_000) { drained.await() }
+                render(66) // The previously rejected buffer returns first.
+                render(67) // A completed write must now supply this buffer.
+            } finally {
+                resume.countDown()
+                recorder.close()
+            }
+            render(68)
+        }
+        assertEquals(66, buffers.size)
+        assertWavLength(target, 67 * 4)
+        val data = ByteBuffer.wrap(target.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        data.position(44)
+        for (value in 1..67) {
+            assertEquals(value, data.short.toInt())
+            assertEquals(-value, data.short.toInt())
+        }
+    }
+
+    @Test
+    fun microphoneKeepsNewestSixSnapshotsAndClearsTheTailOnReuse() = runBlocking {
+        val target = File(directory.root, "inputs.wav")
+        coroutineScope {
+            val recorder = WavRecording(target, this) { throw AssertionError(it) }
+            val samples = ShortArray(2)
+            for (value in 1..8) {
+                samples.fill(value.toShort())
+                recorder.capture(samples)
+            }
+            samples.fill(100)
+            repeat(6) { recorder.render(FloatArray(4)) }
+            recorder.capture(shortArrayOf(9))
+            recorder.render(FloatArray(4))
+            recorder.render(FloatArray(4))
+            recorder.close()
+        }
+        assertWavLength(target, 8 * 8)
+        val data = ByteBuffer.wrap(target.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        data.position(44)
+        for (value in 3..8) repeat(4) { assertEquals(value, data.short.toInt()) }
+        repeat(2) { assertEquals(9, data.short.toInt()) }
+        repeat(6) { assertEquals(0, data.short.toInt()) }
     }
 
     private fun assertWavLength(target: File, expectedSize: Int) {

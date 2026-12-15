@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ArrayBlockingQueue
 import kotlin.math.roundToInt
 
 internal class WavRecording(
@@ -19,8 +20,12 @@ internal class WavRecording(
     open: (File) -> RandomAccessFile = { RandomAccessFile(it, "rw") },
     report: (String) -> Unit,
 ) {
-    private val frames = Channel<ByteArray>(capacity = 64)
+    private val frames = Channel<ByteBuffer>(capacity = WAV_QUEUE_CAPACITY)
+    // One writer, one renderer, and at most WAV_QUEUE_CAPACITY queued frames.
+    private val freeFrames = ArrayBlockingQueue<ByteBuffer>(WAV_QUEUE_CAPACITY + 2)
     private val microphone = ArrayDeque<ShortArray>()
+    private val freeInputs = ArrayDeque<ShortArray>()
+    @Volatile private var closed = false
 
     init {
         require(maxDataBytes in WAV_BLOCK_BYTES..WAV_DATA_LIMIT && maxDataBytes % WAV_BLOCK_BYTES == 0)
@@ -34,10 +39,14 @@ internal class WavRecording(
                     stream.write(wavHeader(0))
                     try {
                         for (frame in frames) {
-                            val count = minOf(frame.size, maxDataBytes - size)
-                            stream.write(frame, 0, count)
+                            val count = minOf(frame.position(), maxDataBytes - size)
+                            stream.write(frame.array(), 0, count)
+                            // Only a completed write gives the renderer ownership again.
+                            freeFrames.offer(frame)
                             size += count
-                            if (size == maxDataBytes) break
+                            if (size == maxDataBytes) {
+                                break
+                            }
                         }
                     } catch (failure: CancellationException) {
                         cancellation = failure
@@ -50,35 +59,53 @@ internal class WavRecording(
             } catch (failure: IOException) {
                 report(failure.localizedMessage ?: "Recording could not be saved.")
             } finally {
-                frames.close()
+                close()
                 partial.delete()
             }
             cancellation?.let { throw it }
-        }.invokeOnCompletion { frames.cancel() }
+        }.invokeOnCompletion {
+            closed = true
+            frames.cancel()
+        }
     }
 
     @Synchronized
     fun capture(samples: ShortArray) {
-        if (microphone.size >= 6) microphone.removeFirst()
-        microphone.addLast(samples.copyOf())
+        if (closed) return
+        require(samples.size <= CAPTURE_FRAME)
+        val slot = if (microphone.size == MIC_QUEUE_CAPACITY) {
+            microphone.removeFirst()
+        } else {
+            freeInputs.removeFirstOrNull() ?: ShortArray(CAPTURE_FRAME)
+        }
+        samples.copyInto(slot)
+        if (samples.size < slot.size) slot.fill(0, samples.size)
+        microphone.addLast(slot)
     }
 
     fun render(output: FloatArray) {
-        require(output.size % WAV_CHANNELS == 0)
+        if (closed) return
+        require(output.size <= PLAYBACK_SAMPLES && output.size % WAV_CHANNELS == 0)
         val input = synchronized(this) { microphone.removeFirstOrNull() }
-        val bytes = ByteBuffer.allocate(output.size * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        val bytes = freeFrames.poll()
+            ?: ByteBuffer.allocate(PLAYBACK_SAMPLES * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.clear()
         output.forEachIndexed { channelSample, received ->
-            val local = input?.getOrNull(channelSample / 2)?.div(32768f) ?: 0f
+            val local = if (input == null) 0f else input[channelSample / WAV_CHANNELS] / 32768f
             bytes.putShort(((received + local).coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
         }
-        frames.trySend(bytes.array())
+        if (input != null) synchronized(this) { freeInputs.addLast(input) }
+        if (!frames.trySend(bytes).isSuccess) freeFrames.offer(bytes)
     }
 
     fun close() {
+        closed = true
         frames.close()
     }
 }
 
+private const val MIC_QUEUE_CAPACITY = 6
+private const val WAV_QUEUE_CAPACITY = 64
 private const val WAV_CHANNELS = 2
 private const val WAV_BLOCK_BYTES = WAV_CHANNELS * Short.SIZE_BYTES
 private const val WAV_DATA_LIMIT = 1_500_000_000
