@@ -32,8 +32,6 @@
     <string name="audio_current_output">当前输出 · %1$s</string>
     <string name="audio_playback_volume">语音播放音量</string>
     <string name="audio_volume_percent">%1$d%%</string>
-    <string name="audio_intercom_sounds">对讲提示音</string>
-    <string name="audio_intercom_sounds_description">在自己开始或结束发话，以及收到的对讲结束时播放短提示音。</string>
     <string name="audio_duck">通话时降低其他应用音量</string>
     <string name="audio_duck_description">其他应用可能会降低音量或暂停播放。</string>
     <string name="audio_duck_adaptive">自适应压低</string>
@@ -248,7 +246,6 @@
     <string name="start_recording">开始录音</string>
     <string name="stop_recording">停止录音</string>
     <string name="recording_exported">录音已保存</string>
-    <string name="room_sounds">房间提示音</string>
     <string name="cue_connected">连接服务器</string>
     <string name="cue_disconnected">断开服务器</string>
     <string name="cue_room_changed">切换房间</string>

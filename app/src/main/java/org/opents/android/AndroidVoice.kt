@@ -81,7 +81,12 @@ internal class AndroidVoice(
     private val reportGain: (AutomaticGainState) -> Unit,
     private val sounds: RoomSounds,
 ) {
-    private val updateIntercomReceiveTone = voice::setIntercomReceiveToneEnabled
+    // Let the mixer own the tail. Only it knows whether a whisper was actually heard.
+    private val updateIntercomReceiveTone: (Boolean, ByteArray, Float) -> Unit = { enabled, pcm, volume ->
+        val audible = enabled && volume > 0f
+        if (audible) voice.setIntercomReceiveTone(pcm, volume)
+        voice.setIntercomReceiveToneEnabled(audible)
+    }
 
     init {
         sounds.addIntercomListener(updateIntercomReceiveTone)

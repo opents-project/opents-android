@@ -157,7 +157,6 @@ private fun AudioRouteOption.displayName(): String = when (type) {
 @Composable
 private fun AudioSettingsControls(model: ConnectionModel) {
     val audio = model.audioDevice
-    val sounds = RoomSounds.get(LocalContext.current)
     val standard = audio.inputMode == AudioInputMode.STANDARD
     val gain = if (model.microphoneTest.busy) model.microphoneTest.automaticGainState else model.automaticGainState
     val default = stringResource(R.string.audio_system_default)
@@ -200,10 +199,6 @@ private fun AudioSettingsControls(model: ConnectionModel) {
     if (audio.reduceOtherApps) {
         AudioSwitch(R.string.audio_duck_adaptive, R.string.audio_duck_adaptive_description, audio.adaptiveDucking, audio::setAdaptiveDucking)
     }
-    AudioSwitch(
-        R.string.audio_intercom_sounds, R.string.audio_intercom_sounds_description,
-        sounds.intercomSoundsEnabled, sounds::setIntercomEnabled,
-    )
 }
 
 @Composable

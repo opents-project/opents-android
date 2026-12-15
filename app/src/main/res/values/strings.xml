@@ -32,8 +32,6 @@
     <string name="audio_current_output">Current output · %1$s</string>
     <string name="audio_playback_volume">Voice playback volume</string>
     <string name="audio_volume_percent">%1$d%%</string>
-    <string name="audio_intercom_sounds">Intercom sounds</string>
-    <string name="audio_intercom_sounds_description">Play short sounds when your intercom transmission starts or stops, or when received intercom speech ends.</string>
     <string name="audio_duck">Lower other apps during calls</string>
     <string name="audio_duck_description">Other apps may lower their volume or pause playback.</string>
     <string name="audio_duck_adaptive">Adaptive ducking</string>
@@ -248,7 +246,6 @@
     <string name="start_recording">Start recording</string>
     <string name="stop_recording">Stop recording</string>
     <string name="recording_exported">Recording saved</string>
-    <string name="room_sounds">Room sounds</string>
     <string name="cue_connected">Server connected</string>
     <string name="cue_disconnected">Server disconnected</string>
     <string name="cue_room_changed">Room switched</string>

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close: () -> Unit) {
+    var showSounds by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showUpdates by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     FullScreenDialog(onDismissRequest = close) {
         Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
@@ -73,7 +74,7 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
                     HorizontalDivider()
                     SettingsSection(R.string.notifications) { NotificationSettings() }
                     HorizontalDivider()
-                    SettingsSection(R.string.room_sounds) { RoomSoundSettings() }
+                    SoundSettingsLink { showSounds = true }
                     HorizontalDivider()
                     SettingsSection(R.string.talk_history) { HistoryStorageSettings(model.talkGroups.history) }
                     HorizontalDivider()
@@ -82,6 +83,7 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
             }
         }
     }
+    if (showSounds) SoundSettingsScreen { showSounds = false }
     if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
 }
 
@@ -134,7 +136,7 @@ private fun HistoryStorageSettings(history: TalkGroupHistory) {
 }
 
 @Composable
-private fun SettingsSection(title: Int, content: @Composable () -> Unit) {
+internal fun SettingsSection(title: Int, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(title), Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
