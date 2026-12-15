@@ -1467,7 +1467,7 @@ class ConnectionModel internal constructor(
         val connection = session ?: return emptyList()
         val state = currentTalkSnapshot() ?: return emptyList()
         val account = state.connectedChatAccount() ?: return emptyList()
-        val listed = connection.listGroups(GroupKind.SERVER, state.audioGeneration)
+        val listed = connection.listPermissionDirectoryGroups(GroupKind.SERVER, state.audioGeneration)
         if (session !== connection || currentTalkSnapshot()?.audioGeneration != state.audioGeneration) return emptyList()
         return listed.groups.map {
             TalkTarget(account.server, account.identity, state.server, TalkTargetKind.SERVER_GROUP, it.id.toString(), it.name)
