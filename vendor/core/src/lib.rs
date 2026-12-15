@@ -390,6 +390,15 @@ impl Session {
         self.state.lock().unwrap().snapshot.clone()
     }
 
+    /// Cheap idle probe. Check each lock separately, without consuming any event.
+    /// A concurrent publication remains pending until the next poll.
+    pub fn has_pending_updates(&self, after: u64) -> bool {
+        if self.state.lock().unwrap().revision != after {
+            return true;
+        }
+        self.inbox.lock().unwrap().has_pending()
+    }
+
     /// Pass None for the initial snapshot, then the last revision from this session.
     pub fn snapshot_if_changed(&self, after: Option<u64>) -> Option<SnapshotUpdate> {
         self.state.lock().unwrap().changed_since(after)

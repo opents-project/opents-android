@@ -117,6 +117,10 @@ pub(crate) struct Inbox {
 }
 
 impl Inbox {
+    pub(crate) fn has_pending(&self) -> bool {
+        !self.lines.is_empty() || !self.pokes.is_empty() || self.host_message.is_some()
+    }
+
     pub(crate) fn set_server(&mut self, key: String) {
         self.server_key = key;
     }
@@ -263,6 +267,36 @@ mod tests {
             },
             message: "测试 text".into(),
         }
+    }
+
+    #[test]
+    fn idle_probe_never_consumes_events_and_covers_each_queue() {
+        let mut inbox = Inbox::default();
+        assert!(!inbox.has_pending());
+        inbox.host_message(1, Some("host".into()));
+        assert!(inbox.has_pending());
+        assert!(inbox.take_host_message(2).is_none());
+        assert!(inbox.has_pending());
+        assert_eq!(inbox.take_host_message(1).as_deref(), Some("host"));
+        assert!(!inbox.has_pending());
+
+        inbox.log_host_message("server".into(), "notice".into());
+        assert!(inbox.has_pending());
+        assert_eq!(inbox.drain().len(), 1);
+        assert!(!inbox.has_pending());
+
+        inbox.reset_pokes(3);
+        inbox.receive(
+            vec![message(MessageTarget::Poke(ClientId(1)), 2)],
+            ClientId(1),
+            Some(42),
+            |_| Some("peer".into()),
+        );
+        assert!(inbox.has_pending());
+        assert!(inbox.drain_pokes(2).is_empty());
+        assert!(inbox.has_pending());
+        assert_eq!(inbox.drain_pokes(3).len(), 1);
+        assert!(!inbox.has_pending());
     }
 
     #[test]

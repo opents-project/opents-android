@@ -1037,7 +1037,11 @@ class ConnectionModel internal constructor(
                 var lastReady: Snapshot? = null
                 var latest: SnapshotUpdate? = null
                 while (true) {
-                    val change = connected.snapshotIfChanged(latest?.revision)
+                    // Inboxes can change without a new room snapshot. Probe all of them
+                    // together, but never defer the audio, timeout or away checks below.
+                    val revision = latest?.revision
+                    val pending = revision == null || connected.hasPendingUpdates(revision)
+                    val change = if (pending) connected.snapshotIfChanged(revision) else null
                     val state = checkNotNull(change ?: latest).snapshot
                     if (change != null) {
                         latest = change
@@ -1079,7 +1083,7 @@ class ConnectionModel internal constructor(
                     }
                     // Inboxes, timeouts and audio advance independently of room state.
                     val hostMessageServer = state.serverKey
-                    if (!state.reconnecting && state.currentRoom != null && hostMessageServer != null) {
+                    if (pending && !state.reconnecting && state.currentRoom != null && hostMessageServer != null) {
                         connected.takeHostMessage(state.audioGeneration)?.let { message ->
                             val prompt = HostMessagePrompt(state.server, hostMessageServer, message, state.audioGeneration)
                             if (prompt !in hostMessagePreferences) hostMessagePrompt = prompt
@@ -1133,9 +1137,10 @@ class ConnectionModel internal constructor(
                         audioGeneration = state.audioGeneration
                         refreshAudio()
                     }
-                    val incoming = connected.takeChat()
-                    receiveChat(incoming)
-                    receivePokes(state, connected.takePokes(state.audioGeneration))
+                    if (pending) {
+                        receiveChat(connected.takeChat())
+                        receivePokes(state, connected.takePokes(state.audioGeneration))
+                    }
                     refreshMicrophoneAccess()
                     sharingMicrophone = audio?.isRecording == true
                     talkGroups.ownerStateChanged(this@ConnectionModel, state)
