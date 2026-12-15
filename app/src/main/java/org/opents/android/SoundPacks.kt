@@ -8,6 +8,8 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.json.JSONObject
 import uniffi.opents_core.soundPackExport
 import uniffi.opents_core.soundPackImport
@@ -231,8 +233,8 @@ internal class SoundPackStore(private val app: Context) {
     }
 }
 
-// Both the generated assets and the codec use canonical PCM16 mono at 24 kHz.
-internal fun readReceiveTone(wav: ByteArray): ByteArray {
+// Original room cues use 48 kHz, imported sounds and generated packs use 24 kHz.
+private fun pcmRange(wav: ByteArray, receive: Boolean): IntRange {
     val buffer = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
     require(buffer.getInt(0) == 0x46464952 && buffer.getInt(8) == 0x45564157)
     var pcm = false
@@ -244,14 +246,39 @@ internal fun readReceiveTone(wav: ByteArray): ByteArray {
         require(size in 0..wav.size - start)
         when (chunk) {
             0x20746d66 -> pcm = size >= 16 && buffer.getShort(start).toInt() == 1 &&
-                buffer.getShort(start + 2).toInt() == 1 && buffer.getInt(start + 4) == 24_000 &&
+                buffer.getShort(start + 2).toInt() == 1 &&
+                (buffer.getInt(start + 4) == 24_000 || (!receive && buffer.getInt(start + 4) == 48_000)) &&
                 buffer.getShort(start + 14).toInt() == 16
             0x61746164 -> {
                 require(pcm && size % 2 == 0 && size in 2..480_000)
-                return wav.copyOfRange(start, start + size)
+                return start until start + size
             }
         }
         start += size + size % 2
     }
     error("Missing PCM samples")
+}
+
+internal fun readReceiveTone(wav: ByteArray) = wav.sliceArray(pcmRange(wav, receive = true))
+
+internal const val MAX_SOUND_VOLUME = 2f
+internal fun soundVolume(value: Float) =
+    if (value.isFinite()) value.coerceIn(0f, MAX_SOUND_VOLUME) else 1f
+
+// SoundPool and the native receive player both cap their own gain at unity.
+// Prepare one boosted copy with a constant gain per clip. A lower requested
+// level is obtained by attenuation, without changing dynamics or clipping.
+internal fun playbackLevel(volume: Float, appliedGain: Float) =
+    (volume / appliedGain).coerceIn(0f, 1f)
+
+internal fun boostSound(wav: ByteArray): Float {
+    val range = pcmRange(wav, receive = false)
+    val pcm = java.nio.ByteBuffer.wrap(wav, range.first, range.last - range.first + 1)
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+    var peak = 0
+    for (index in 0 until pcm.limit()) peak = maxOf(peak, abs(pcm[index].toInt()))
+    if (peak == 0 || peak >= Short.MAX_VALUE) return 1f
+    val gain = minOf(MAX_SOUND_VOLUME, Short.MAX_VALUE.toFloat() / peak)
+    for (index in 0 until pcm.limit()) pcm.put(index, (pcm[index] * gain).roundToInt().toShort())
+    return gain
 }

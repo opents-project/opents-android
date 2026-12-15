@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -21,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -191,13 +194,22 @@ private fun SoundVolume(sounds: RoomSounds) {
     val label = stringResource(R.string.sound_volume)
     // Only send the potentially large receive clip to native sessions when the adjustment ends.
     var value by remember(sounds.volume) { mutableFloatStateOf(sounds.volume) }
+    val percent = stringResource(R.string.audio_volume_percent, (value * 100).roundToInt())
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label)
-            Text(stringResource(R.string.audio_volume_percent, (value * 100).roundToInt()))
+            Text(percent)
         }
-        Slider(value = value, steps = 0, onValueChange = { value = it },
+        val mark = MaterialTheme.colorScheme.onSurfaceVariant
+        Slider(value = value, valueRange = 0f..MAX_SOUND_VOLUME, steps = 0,
+            onValueChange = { value = (it * 100).roundToInt() / 100f },
             onValueChangeFinished = { sounds.changeVolume(value) },
-            modifier = Modifier.semantics { contentDescription = label })
+            modifier = Modifier.semantics {
+                contentDescription = label
+                stateDescription = percent
+            }.drawBehind {
+                drawLine(mark, Offset(center.x, center.y + 13.dp.toPx()),
+                    Offset(center.x, center.y + 20.dp.toPx()), 2.dp.toPx())
+            })
     }
 }

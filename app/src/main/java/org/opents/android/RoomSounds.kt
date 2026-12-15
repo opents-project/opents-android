@@ -11,7 +11,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -59,6 +61,20 @@ internal class RoomCueTracker {
     }
 }
 
+internal class SoundLevelPreference(
+    read: (String, Float) -> Float,
+    private val write: (String, Float) -> Unit,
+) {
+    private val key = "volume"
+    var value by mutableFloatStateOf(soundVolume(read(key, 1f)))
+        private set
+
+    fun set(requested: Float) {
+        value = soundVolume(requested)
+        write(key, value)
+    }
+}
+
 // SoundPool's load callbacks and session/UI callers run on the main thread.
 internal class RoomSounds private constructor(context: Context) {
     private val app = context.applicationContext as android.app.Application
@@ -71,15 +87,19 @@ internal class RoomSounds private constructor(context: Context) {
     private val cueEvents = soundEvents.values.filter { it.room != null }.associateBy { it.room }
     private val lastPlayed = mutableMapOf<String, Long>()
     private val intercomListeners = mutableSetOf<(Boolean, ByteArray, Float) -> Unit>()
-    private var receiveTone = byteArrayOf()
+    private class Tone(val pcm: ByteArray, val gain: Float = 1f)
+    private var receiveTone = Tone(byteArrayOf())
+    private var boostedTone = receiveTone
     private var bank: Samples? = null
 
     var packs by mutableStateOf(SoundPack.builtIns)
         private set
     var pack by mutableStateOf(SoundPack.builtIns.first())
         private set
-    var volume by mutableFloatStateOf(preferences.getFloat("volume", 1f))
-        private set
+    private val soundLevel = SoundLevelPreference(preferences::getFloat) { key, value ->
+        preferences.edit { putFloat(key, value) }
+    }
+    val volume: Float get() = soundLevel.value
     var busy by mutableStateOf(true)
         private set
 
@@ -126,15 +146,19 @@ internal class RoomSounds private constructor(context: Context) {
     }
 
     fun changeVolume(value: Float) {
-        volume = value.coerceIn(0f, 1f)
-        preferences.edit { putFloat("volume", volume) }
+        soundLevel.set(value)
         bank?.adjustVolume()
         updateListeners()
     }
 
     fun addIntercomListener(listener: (Boolean, ByteArray, Float) -> Unit) {
         intercomListeners += listener
-        listener(enabled(RECEIVE_END), receiveTone, volume)
+        notifyTone(listener)
+    }
+
+    private fun notifyTone(listener: (Boolean, ByteArray, Float) -> Unit) {
+        val tone = if (volume > 1f) boostedTone else receiveTone
+        listener(enabled(RECEIVE_END), tone.pcm, playbackLevel(volume, tone.gain))
     }
 
     fun removeIntercomListener(listener: (Boolean, ByteArray, Float) -> Unit) {
@@ -142,7 +166,7 @@ internal class RoomSounds private constructor(context: Context) {
     }
 
     private fun updateListeners() {
-        intercomListeners.forEach { it(enabled(RECEIVE_END), receiveTone, volume) }
+        intercomListeners.forEach(::notifyTone)
     }
 
     fun play(cue: RoomCue, allowed: () -> Boolean) = playEvent(cueEvents.getValue(cue).key, allowed)
@@ -172,13 +196,20 @@ internal class RoomSounds private constructor(context: Context) {
         pack = next
         val samples = Samples(next)
         bank = samples
+        samples.adjustVolume()
         val clip = next.source(soundEvents.getValue(RECEIVE_END))
         scope.launch {
-            val pcm = withContext(Dispatchers.IO) {
-                runCatching { clip.open(app).use { readReceiveTone(it.readBytes()) } }.getOrDefault(byteArrayOf())
+            val (original, boosted) = withContext(Dispatchers.IO) {
+                runCatching {
+                    val wav = clip.open(app).use { it.readBytes() }
+                    val normal = Tone(readReceiveTone(wav))
+                    val gain = boostSound(wav)
+                    normal to Tone(readReceiveTone(wav), gain)
+                }.getOrElse { Tone(byteArrayOf()) to Tone(byteArrayOf()) }
             }
             if (bank === samples) {
-                receiveTone = pcm
+                receiveTone = original
+                boostedTone = boosted
                 updateListeners()
             }
         }
@@ -224,7 +255,8 @@ internal class RoomSounds private constructor(context: Context) {
     }
 
     // Keep only the active pack in memory. Normalized clips fit SoundPool's per-sample cap.
-    private inner class Samples(selected: SoundPack) {
+    private class Sample(val id: Int, val gain: Float)
+    private inner class Samples(private val selected: SoundPack) {
         private val pool = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
@@ -233,9 +265,12 @@ internal class RoomSounds private constructor(context: Context) {
         private val failed = mutableSetOf<Int>()
         // A short sound can end before an older, longer one. Track live streams by sample,
         // not by the last three requests, so changing a section can stop every matching clip.
-        private val streams = mutableMapOf<Int, Int>()
+        private val streams = mutableMapOf<Int, Sample>()
+        private val boosted = mutableMapOf<Int, Sample>()
+        private val originalByBoosted = mutableMapOf<Int, Int>()
+        private var preparation: Job? = null
         private val pending = mutableMapOf<Int, () -> Boolean>()
-        private var previewStream = 0
+        private var previewStream: Sample? = null
         private var previewSample = 0
         private var previewPending = 0
         private val ids: Map<String, Int>
@@ -243,22 +278,9 @@ internal class RoomSounds private constructor(context: Context) {
         init {
             pool.setOnLoadCompleteListener { _, sample, status ->
                 if (bank !== this) return@setOnLoadCompleteListener
-                val request = pending.remove(sample)
-                if (status != 0) {
-                    failed.add(sample)
-                    if (previewPending == sample) {
-                        previewPending = 0
-                        previewFailed()
-                    }
-                } else {
-                    loaded.add(sample)
-                    if (previewPending == sample) {
-                        previewPending = 0
-                        previewLoaded(sample)
-                    } else if (request?.invoke() == true) {
-                        playLive(sample)
-                    }
-                }
+                val original = originalByBoosted[sample] ?: sample
+                if (status == 0) loaded.add(sample) else failed.add(sample)
+                flush(original)
             }
             ids = soundEvents.mapValues { (_, event) ->
                 when (val clip = selected.source(event)) {
@@ -269,9 +291,66 @@ internal class RoomSounds private constructor(context: Context) {
             }
         }
 
+        // Keep the original bank live during preparation, including time-critical
+        // press/release feedback. Reuse boosted samples for every later adjustment.
+        private fun prepareBoost() {
+            if (preparation != null) return
+            preparation = scope.launch(Dispatchers.IO) {
+                for (event in soundEvents.values) {
+                    val original = ids.getValue(event.key)
+                    if (original == 0) continue
+                    var file: File? = null
+                    try {
+                        val gain = runCatching {
+                            val wav = selected.source(event).open(app).use { it.readBytes() }
+                            val gain = boostSound(wav)
+                            if (gain > 1f) {
+                                val temp = File.createTempFile("cue-", ".wav", app.cacheDir)
+                                file = temp
+                                temp.writeBytes(wav)
+                            }
+                            gain
+                        }.getOrDefault(1f)
+                        withContext(Dispatchers.Main.immediate) {
+                            if (bank !== this@Samples) return@withContext
+                            val id = file?.takeIf { gain > 1f }?.let { pool.load(it.path, 1) } ?: 0
+                            if (id != 0) {
+                                originalByBoosted[id] = original
+                                boosted[original] = Sample(id, gain)
+                            } else {
+                                boosted[original] = Sample(original, 1f)
+                                flush(original)
+                            }
+                        }
+                    } finally {
+                        file?.delete()
+                    }
+                }
+            }
+        }
+
+        private fun ready(sample: Int): Boolean {
+            if (volume > 1f) {
+                val id = boosted[sample]?.id ?: return false
+                if (id !in failed) return id in loaded
+            }
+            return sample in loaded
+        }
+
+        private fun flush(sample: Int) {
+            if (!ready(sample) && sample !in failed) return
+            val request = pending.remove(sample)
+            if (previewPending == sample) {
+                previewPending = 0
+                if (ready(sample)) previewLoaded(sample) else previewFailed()
+            } else if (ready(sample) && request?.invoke() == true) {
+                playLive(sample)
+            }
+        }
+
         fun play(event: SoundEvent, allowed: () -> Boolean) {
             val sample = ids.getValue(event.key)
-            if (sample in loaded) playLive(sample)
+            if (ready(sample) || (event.transmission != null && sample in loaded)) playLive(sample)
             // A delayed intercom sound would no longer match the live transition.
             else if (sample != 0 && sample !in failed && event.transmission == null) pending[sample] = allowed
         }
@@ -280,7 +359,7 @@ internal class RoomSounds private constructor(context: Context) {
             val sample = ids.getValue(key)
             if (sample == 0) return
             pending.remove(sample)
-            streams.remove(sample)?.let(pool::stop)
+            streams.remove(sample)?.let { pool.stop(it.id) }
             if (sample == previewPending || sample == previewSample) stopPreview()
         }
 
@@ -288,7 +367,7 @@ internal class RoomSounds private constructor(context: Context) {
             stopPreview()
             val sample = ids.getValue(event.key)
             when {
-                sample in loaded -> previewLoaded(sample)
+                ready(sample) -> previewLoaded(sample)
                 sample == 0 || sample in failed -> previewFailed()
                 else -> previewPending = sample
             }
@@ -297,7 +376,7 @@ internal class RoomSounds private constructor(context: Context) {
         private fun previewLoaded(sample: Int) {
             previewSample = sample
             previewStream = playSample(sample)
-            if (previewStream == 0) previewFailed()
+            if (previewStream == null) previewFailed()
         }
 
         private fun previewFailed() {
@@ -307,41 +386,52 @@ internal class RoomSounds private constructor(context: Context) {
         fun stopPreview() {
             previewPending = 0
             previewSample = 0
-            if (previewStream != 0) pool.stop(previewStream)
-            previewStream = 0
+            previewStream?.let { pool.stop(it.id) }
+            previewStream = null
         }
 
         fun adjustVolume() {
-            streams.values.forEach { pool.setVolume(it, volume, volume) }
-            if (previewStream != 0) pool.setVolume(previewStream, volume, volume)
+            if (volume == 0f) return stopAll()
+            if (volume > 1f) prepareBoost()
+            fun adjust(stream: Sample) {
+                val level = playbackLevel(volume, stream.gain)
+                pool.setVolume(stream.id, level, level)
+            }
+            streams.values.forEach(::adjust)
+            previewStream?.let(::adjust)
+            ids.values.forEach(::flush)
         }
 
         fun stopAll() {
             pending.clear()
             stopPreview()
-            streams.values.forEach(pool::stop)
+            streams.values.forEach { pool.stop(it.id) }
             streams.clear()
         }
 
         fun release() {
+            preparation?.cancel()
             stopAll()
             pool.setOnLoadCompleteListener(null)
             pool.release()
         }
 
         private fun playLive(sample: Int) {
-            streams.remove(sample)?.let(pool::stop)
+            streams.remove(sample)?.let { pool.stop(it.id) }
             val stream = playSample(sample)
-            if (stream != 0) streams[sample] = stream
+            if (stream != null) streams[sample] = stream
         }
 
-        private fun playSample(id: Int): Int {
-            val stream = pool.play(id, volume, volume, 1, 0, 1f)
+        private fun playSample(id: Int): Sample? {
+            val boostedSample = boosted[id]?.takeIf { volume > 1f && it.id in loaded }
+            val gain = boostedSample?.gain ?: 1f
+            val level = playbackLevel(volume, gain)
+            val stream = pool.play(boostedSample?.id ?: id, level, level, 1, 0, 1f)
             if (BuildConfig.DEBUG) {
                 val key = ids.entries.firstOrNull { it.value == id }?.key
                 android.util.Log.d("OpenTSRoomSound", "$key SoundPool stream=$stream")
             }
-            return stream
+            return if (stream == 0) null else Sample(stream, gain)
         }
     }
 
