@@ -142,7 +142,7 @@ class ConnectionModel internal constructor(
         get() = chatThreads.values.sumOf { it.unread.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     internal val talkGroups get() = (getApplication<Application>() as OpenTsApplication).talkGroups
     internal val talkAudio get() = audio
-    private var resumeContinuousAfterTalk: ActiveTransmission? = null
+    private val roomResume = RoomCaptureResume()
     internal fun currentTalkSnapshot(): Snapshot? = session?.snapshot()?.takeIf {
         !it.reconnecting && it.currentRoom != null && it.audioGeneration == audioGeneration
     }
@@ -181,7 +181,6 @@ class ConnectionModel internal constructor(
     private var transmission by mutableStateOf<ActiveTransmission?>(null)
     internal var voiceConnectedAtMillis by mutableStateOf(0L)
         private set
-    private var voiceControlsVisible = false
     private var activationAttempted = false
     var locallySpeaking by mutableStateOf(false)
         private set
@@ -671,7 +670,7 @@ class ConnectionModel internal constructor(
         voiceApp.setManualAway(reason)
         if (reason != null) {
             awayPreferences.recordManualAway(reason, skipFuturePrompt)
-            resumeContinuousAfterTalk = null
+            roomResume.cancel()
             endTalk()
         }
         retryAwayAfter = 0
@@ -1234,7 +1233,7 @@ class ConnectionModel internal constructor(
 
     private fun releaseAudio() {
         audio?.let { talkGroups.connectionAudioLost(this, it) }
-        resumeContinuousAfterTalk = null
+        roomResume.cancel()
         endTalk()
         archiveTalkHistory(true)
         if (recordingVoice || recordingPending) stopRecording()
@@ -1330,7 +1329,7 @@ class ConnectionModel internal constructor(
 
     internal fun pauseTransientVoice(keepMicrophonePermissionRequest: Boolean = false) {
         talkGroups.cancel(this)
-        resumeContinuousAfterTalk = null
+        roomResume.cancel()
         if (!keepMicrophonePermissionRequest || microphoneTest.state != MicrophoneTest.State.REQUESTING) microphoneTest.stop()
         cancelCalibration()
         if (transmissionMode == TransmissionMode.PUSH_TO_TALK) endTalk()
@@ -1376,7 +1375,7 @@ class ConnectionModel internal constructor(
     private fun applyVoiceMute(intent: VoiceMuteIntent) {
         audio?.muteInput(intent.microphone)
         if (intent.blocksSending) {
-            resumeContinuousAfterTalk = null
+            roomResume.cancel()
             endTalk()
         }
         if (intent.output) stopRecording()
@@ -1402,7 +1401,7 @@ class ConnectionModel internal constructor(
     fun changeTransmissionMode(mode: TransmissionMode) {
         if (transmissionMode == mode || calibrating) return
         talkGroups.cancel(this)
-        resumeContinuousAfterTalk = null
+        roomResume.cancel()
         endTalk()
         transmissionMode = mode
         captureServer?.let { capturePreferences.mode(it, mode) }
@@ -1500,9 +1499,7 @@ class ConnectionModel internal constructor(
     }
 
     internal fun pauseRoomCapture() {
-        resumeContinuousAfterTalk = transmission?.takeIf {
-            transmissionMode == TransmissionMode.CONTINUOUS && sharingMicrophone
-        }
+        roomResume.pause(transmissionMode, transmission.takeIf { sharingMicrophone })
         endTalk()
     }
 
@@ -1511,7 +1508,7 @@ class ConnectionModel internal constructor(
     }
 
     fun setVoiceControlsVisible(shown: Boolean) {
-        voiceControlsVisible = shown
+        roomResume.controlsVisible = shown
         if (!shown) voiceControlsDismissed()
     }
 
@@ -1527,21 +1524,19 @@ class ConnectionModel internal constructor(
 
     private fun updateAutomaticCapture(state: Snapshot) {
         val input = audio ?: return
-        if (microphoneTest.reservesMicrophone || talkGroups.held || !visible || !voiceApp.voiceActivityResumed || !voiceControlsVisible || calibrating || microphoneMuted || outputMuted || manuallyAway ||
+        if (!roomResume.controlsVisible || microphoneTest.reservesMicrophone || talkGroups.held || !visible ||
+            !voiceApp.voiceActivityResumed || calibrating || microphoneMuted || outputMuted || manuallyAway ||
             state.confirmedTalkAway || state.reconnecting || state.audioGeneration != audioGeneration || !input.canCapture ||
             sharingMicrophone || !input.captureIdle ||
             state.rooms.firstOrNull { it.id == state.currentRoom }?.mayTransmit() != true) return
-        val interrupted = resumeContinuousAfterTalk
-        resumeContinuousAfterTalk = null
-        if (interrupted != null && interrupted.stillAvailable(state) && transmissionMode == TransmissionMode.CONTINUOUS) {
-            beginTalk()
-        } else if (transmissionMode == TransmissionMode.VOICE_ACTIVATION && !activationAttempted) {
-            activationAttempted = beginTalk()
+        if (roomResume.consumeAutomaticStart(transmissionMode, state, activationAttempted)) {
+            val started = beginTalk()
+            if (transmissionMode == TransmissionMode.VOICE_ACTIVATION) activationAttempted = started
         }
     }
 
     fun beginTalk(): Boolean {
-        if (!voiceControlsVisible) return false
+        if (!roomResume.controlsVisible) return false
         if (microphoneTest.reservesMicrophone || talkGroups.held || sharingMicrophone || calibrating || microphoneMuted || outputMuted || manuallyAway) return false
         val state = currentTalkSnapshot() ?: return false
         val room = state.currentRoom ?: return false

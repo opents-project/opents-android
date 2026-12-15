@@ -88,6 +88,46 @@ class VoiceAvailabilityTest {
     }
 
     @Test
+    fun fullScreenIntercomOnlyRestartsVoiceActivationAfterExit() {
+        val state = snapshot(room(1uL, member(1u, "local", self = true)))
+        val talk = ActiveTransmission(1uL, 1uL)
+        for (mode in TransmissionMode.entries) {
+            val resume = RoomCaptureResume()
+            resume.controlsVisible = true
+            resume.pause(mode, talk)
+            resume.controlsVisible = false
+            // Exiting immediately must clear the intent even before the next audio poll.
+            resume.controlsVisible = true
+            assertEquals(mode == TransmissionMode.VOICE_ACTIVATION, resume.consumeAutomaticStart(mode, state, false))
+
+            resume.controlsVisible = false
+            assertFalse(resume.consumeAutomaticStart(mode, state, false))
+            resume.pause(mode, null)
+            assertFalse(resume.consumeAutomaticStart(mode, state, false))
+            resume.controlsVisible = true
+            assertEquals(mode == TransmissionMode.VOICE_ACTIVATION, resume.consumeAutomaticStart(mode, state, false))
+            assertFalse(resume.consumeAutomaticStart(mode, state, true))
+        }
+    }
+
+    @Test
+    fun inlineIntercomRestoresContinuousSpeechOnceAndOnlyInOriginalRoom() {
+        val state = snapshot(room(1uL, member(1u, "local", self = true)))
+        val mode = TransmissionMode.CONTINUOUS
+        val resume = RoomCaptureResume()
+        resume.controlsVisible = true
+        val talk = ActiveTransmission(1uL, 1uL)
+        resume.pause(mode, talk)
+        assertTrue(resume.consumeAutomaticStart(mode, state, false))
+        assertFalse(resume.consumeAutomaticStart(mode, state, false))
+        resume.pause(mode, talk)
+        assertFalse(resume.consumeAutomaticStart(mode, state.copy(audioGeneration = 2uL), false))
+        resume.pause(mode, talk)
+        resume.cancel()
+        assertFalse(resume.consumeAutomaticStart(mode, state, false))
+    }
+
+    @Test
     fun migratesLegacyTargetsUsingStableServerRoomAndMemberIdentifiers() {
         val peer = member(9u, "stable-peer")
         val state = snapshot(room(1uL), room(ULong.MAX_VALUE, peer))
