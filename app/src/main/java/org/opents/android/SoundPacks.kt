@@ -3,6 +3,7 @@ package org.opents.android
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.runtime.mutableStateMapOf
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -36,8 +37,10 @@ internal data class SoundEvent(
     }
 }
 
+internal data class SoundSection(val preference: String, @StringRes val title: Int)
+
 internal val soundSections = linkedMapOf(
-    R.string.sounds_connections to listOf(
+    SoundSection("section.connections", R.string.sounds_connections) to listOf(
         SoundEvent("server.connected", R.string.cue_connected, RoomCue.CONNECTED),
         SoundEvent("server.disconnected", R.string.cue_disconnected, RoomCue.DISCONNECTED),
         SoundEvent("server.lost", R.string.sound_lost, inherit = RoomCue.DISCONNECTED),
@@ -46,31 +49,64 @@ internal val soundSections = linkedMapOf(
         SoundEvent("room.joined", R.string.cue_member_joined, RoomCue.MEMBER_JOINED),
         SoundEvent("room.left", R.string.cue_member_left, RoomCue.MEMBER_LEFT),
     ),
-    R.string.sounds_voice to listOf(
+    SoundSection("section.voice", R.string.sounds_voice) to listOf(
         SoundEvent("mic.muted", R.string.sound_mic_muted),
         SoundEvent("mic.unmuted", R.string.sound_mic_unmuted),
         SoundEvent("speaker.muted", R.string.sound_speaker_muted),
         SoundEvent("speaker.unmuted", R.string.sound_speaker_unmuted),
     ),
-    R.string.sounds_messages to listOf(
+    SoundSection("section.messages", R.string.sounds_messages) to listOf(
         SoundEvent("message.private", R.string.sound_private),
         SoundEvent("message.room", R.string.sound_room_message),
         SoundEvent("message.server", R.string.sound_server_message),
         SoundEvent("poke", R.string.poke_notifications, RoomCue.POKE),
     ),
-    R.string.sounds_intercom to listOf(
+    SoundSection("section.intercom", R.string.sounds_intercom) to listOf(
         SoundEvent("intercom.start", R.string.sound_start, transmission = IntercomCue.START),
         SoundEvent("intercom.end", R.string.sound_end, transmission = IntercomCue.END),
         SoundEvent(RECEIVE_END, R.string.sound_receive_end),
         SoundEvent("intercom.failed", R.string.sound_failed),
     ),
-    R.string.sounds_other to listOf(
+    SoundSection("section.other", R.string.sounds_other) to listOf(
         SoundEvent("self.moved", R.string.sound_moved, inherit = RoomCue.ROOM_CHANGED),
         SoundEvent("self.kicked", R.string.sound_kicked, inherit = RoomCue.DISCONNECTED),
         SoundEvent("permission.denied", R.string.sound_denied),
     ),
 )
 internal val soundEvents = soundSections.values.flatten().associateBy { it.key }
+
+private val sectionByEvent = buildMap {
+    soundSections.forEach { (section, events) -> events.forEach { put(it.key, section) } }
+}
+
+// Section switches gate playback without rewriting the user's individual choices.
+internal class SoundSwitches(
+    read: (String, Boolean) -> Boolean,
+    private val write: (String, Boolean) -> Unit,
+) {
+    private val flags = mutableStateMapOf<String, Boolean>()
+
+    init {
+        for (section in soundSections.keys) flags[section.preference] = read(section.preference, true)
+        for (event in soundEvents.values) flags[event.key] = event.initialValue(read)
+    }
+
+    fun selected(key: String) = flags[key] == true
+    fun enabled(section: SoundSection) = selected(section.preference)
+    fun groupEnabled(key: String) = sectionByEvent[key]?.let(::enabled) == true
+    fun enabled(key: String) = selected(key) && groupEnabled(key)
+
+    fun set(section: SoundSection, value: Boolean) {
+        flags[section.preference] = value
+        write(section.preference, value)
+    }
+
+    fun set(event: SoundEvent, value: Boolean) {
+        if (!groupEnabled(event.key)) return
+        flags[event.key] = value
+        write(event.preference, value)
+    }
+}
 
 internal data class SoundPack(
     val id: String,

@@ -6,6 +6,7 @@
     <string name="sound_pack_radio">Radio</string>
     <string name="sound_pack_minimal">Minimal</string>
     <string name="sound_pack_zh">Chinese Voice</string>
+    <string name="sound_group_switch">%1$s sound effects</string>
     <string name="sound_volume">Sound effects volume</string>
     <string name="sound_import">Import…</string>
     <string name="sound_export">Export…</string>

@@ -1330,13 +1330,14 @@ class ConnectionModel internal constructor(
                     is ChatScope.Room -> "message.room"
                     ChatScope.Server -> "message.server"
                 }
-                val inApp = voiceApp.voiceActivityResumed && session != null && sounds.enabled(key)
+                val foreground = voiceApp.voiceActivityResumed
+                val inApp = foreground && session != null && sounds.enabled(key)
                 if (inApp) sounds.playEvent(key) { active && voiceApp.voiceActivityResumed && !outputMuted }
                 if (visible) continue
                 alerts.post(NotificationEvent(
                     NotificationKind.CHAT, notificationConnection, snapshot?.server.orEmpty(),
                     line.sender, line.text, line.scope.draftKey(), message.id,
-                ), silent = inApp)
+                ), silent = inApp || (foreground && !sounds.groupEnabled(key)))
             }
         }
     }

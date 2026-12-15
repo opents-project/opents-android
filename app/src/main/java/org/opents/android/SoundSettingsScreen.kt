@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,6 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,16 +111,30 @@ internal fun SoundSettingsScreen(close: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SoundVolume(sounds)
-                    soundSections.forEach { (title, events) ->
+                    soundSections.forEach { (section, events) ->
                         HorizontalDivider()
-                        SettingsSection(title) {
+                        val enabled = sounds.enabled(section)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val title = stringResource(section.title)
+                            val masterLabel = stringResource(R.string.sound_group_switch, title)
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .toggleable(enabled, role = Role.Switch) { sounds.setEnabled(section, it) }
+                                    .semantics { heading() },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(title, Modifier.weight(1f).clearAndSetSemantics { contentDescription = masterLabel },
+                                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Switch(checked = enabled, onCheckedChange = null)
+                            }
                             events.forEach { event ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val preview = stringResource(R.string.sound_preview, stringResource(event.label))
-                                    IconButton(enabled = sounds.volume > 0f, onClick = { sounds.preview(event) }) {
+                                    IconButton(enabled = enabled && sounds.volume > 0f, onClick = { sounds.preview(event) }) {
                                         HomeIcon(R.drawable.ic_talk_play, preview)
                                     }
-                                    SettingsToggleRow(event.label, sounds.enabled(event.key)) {
+                                    SettingsToggleRow(event.label, sounds.selected(event), enabled = enabled) {
                                         sounds.setEnabled(event, it)
                                     }
                                 }
@@ -179,7 +196,7 @@ private fun SoundVolume(sounds: RoomSounds) {
             Text(label)
             Text(stringResource(R.string.audio_volume_percent, (value * 100).roundToInt()))
         }
-        Slider(value = value, onValueChange = { value = it },
+        Slider(value = value, steps = 0, onValueChange = { value = it },
             onValueChangeFinished = { sounds.changeVolume(value) },
             modifier = Modifier.semantics { contentDescription = label })
     }

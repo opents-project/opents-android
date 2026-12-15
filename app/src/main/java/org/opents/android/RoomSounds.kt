@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -66,7 +65,9 @@ internal class RoomSounds private constructor(context: Context) {
     private val preferences = app.getSharedPreferences("channelSounds", Context.MODE_PRIVATE)
     private val storage = SoundPackStore(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val flags = mutableStateMapOf<String, Boolean>()
+    private val switches = SoundSwitches(preferences::getBoolean) { key, value ->
+        preferences.edit { putBoolean(key, value) }
+    }
     private val cueEvents = soundEvents.values.filter { it.room != null }.associateBy { it.room }
     private val lastPlayed = mutableMapOf<String, Long>()
     private val intercomListeners = mutableSetOf<(Boolean, ByteArray, Float) -> Unit>()
@@ -85,11 +86,9 @@ internal class RoomSounds private constructor(context: Context) {
     init {
         preferences.edit {
             for (event in soundEvents.values) {
-                val value = event.initialValue(preferences::getBoolean)
-                flags[event.key] = value
                 // Snapshot legacy choices once so the new switches stay independent on later launches.
                 if (event.inherit != null && !preferences.contains(event.preference)) {
-                    putBoolean(event.preference, value)
+                    putBoolean(event.preference, switches.selected(event.key))
                 }
             }
         }
@@ -103,13 +102,25 @@ internal class RoomSounds private constructor(context: Context) {
     }
 
     fun enabled(cue: RoomCue) = enabled(cueEvents.getValue(cue).key)
-    fun enabled(key: String) = flags[key] == true
+    fun enabled(key: String) = switches.enabled(key)
+    fun selected(event: SoundEvent) = switches.selected(event.key)
+    fun enabled(section: SoundSection) = switches.enabled(section)
+    fun groupEnabled(key: String) = switches.groupEnabled(key)
+
+    fun setEnabled(section: SoundSection, enabled: Boolean) {
+        switches.set(section, enabled)
+        val events = soundSections.getValue(section)
+        if (!enabled) for (event in events) {
+            bank?.cancel(event.key)
+            lastPlayed.remove(event.key)
+        }
+        if (events.any { it.key == RECEIVE_END }) updateListeners()
+    }
 
     fun setEnabled(cue: RoomCue, enabled: Boolean) = setEnabled(cueEvents.getValue(cue), enabled)
 
     fun setEnabled(event: SoundEvent, enabled: Boolean) {
-        flags[event.key] = enabled
-        preferences.edit { putBoolean(event.preference, enabled) }
+        switches.set(event, enabled)
         if (!enabled) bank?.cancel(event.key)
         if (event.key == RECEIVE_END) updateListeners()
     }
@@ -150,7 +161,9 @@ internal class RoomSounds private constructor(context: Context) {
     fun playIntercom(cue: IntercomCue) =
         playEvent(if (cue == IntercomCue.START) "intercom.start" else "intercom.end")
 
-    fun preview(event: SoundEvent) = bank?.preview(event)
+    fun preview(event: SoundEvent) {
+        if (volume > 0f && groupEnabled(event.key)) bank?.preview(event)
+    }
     fun stopPreview() = bank?.stopPreview()
     fun stopAll() = bank?.stopAll()
 
@@ -218,9 +231,12 @@ internal class RoomSounds private constructor(context: Context) {
         ).build()
         private val loaded = mutableSetOf<Int>()
         private val failed = mutableSetOf<Int>()
-        private val streams = ArrayDeque<Int>()
+        // A short sound can end before an older, longer one. Track live streams by sample,
+        // not by the last three requests, so changing a section can stop every matching clip.
+        private val streams = mutableMapOf<Int, Int>()
         private val pending = mutableMapOf<Int, () -> Boolean>()
         private var previewStream = 0
+        private var previewSample = 0
         private var previewPending = 0
         private val ids: Map<String, Int>
 
@@ -240,7 +256,7 @@ internal class RoomSounds private constructor(context: Context) {
                         previewPending = 0
                         previewLoaded(sample)
                     } else if (request?.invoke() == true) {
-                        playSample(sample)
+                        playLive(sample)
                     }
                 }
             }
@@ -255,13 +271,17 @@ internal class RoomSounds private constructor(context: Context) {
 
         fun play(event: SoundEvent, allowed: () -> Boolean) {
             val sample = ids.getValue(event.key)
-            if (sample in loaded) playSample(sample)
+            if (sample in loaded) playLive(sample)
             // A delayed intercom sound would no longer match the live transition.
             else if (sample != 0 && sample !in failed && event.transmission == null) pending[sample] = allowed
         }
 
         fun cancel(key: String) {
-            pending.remove(ids.getValue(key))
+            val sample = ids.getValue(key)
+            if (sample == 0) return
+            pending.remove(sample)
+            streams.remove(sample)?.let(pool::stop)
+            if (sample == previewPending || sample == previewSample) stopPreview()
         }
 
         fun preview(event: SoundEvent) {
@@ -275,6 +295,7 @@ internal class RoomSounds private constructor(context: Context) {
         }
 
         private fun previewLoaded(sample: Int) {
+            previewSample = sample
             previewStream = playSample(sample)
             if (previewStream == 0) previewFailed()
         }
@@ -285,18 +306,20 @@ internal class RoomSounds private constructor(context: Context) {
 
         fun stopPreview() {
             previewPending = 0
+            previewSample = 0
             if (previewStream != 0) pool.stop(previewStream)
             previewStream = 0
         }
 
         fun adjustVolume() {
-            streams.forEach { pool.setVolume(it, volume, volume) }
+            streams.values.forEach { pool.setVolume(it, volume, volume) }
+            if (previewStream != 0) pool.setVolume(previewStream, volume, volume)
         }
 
         fun stopAll() {
             pending.clear()
             stopPreview()
-            streams.forEach(pool::stop)
+            streams.values.forEach(pool::stop)
             streams.clear()
         }
 
@@ -306,12 +329,14 @@ internal class RoomSounds private constructor(context: Context) {
             pool.release()
         }
 
+        private fun playLive(sample: Int) {
+            streams.remove(sample)?.let(pool::stop)
+            val stream = playSample(sample)
+            if (stream != 0) streams[sample] = stream
+        }
+
         private fun playSample(id: Int): Int {
             val stream = pool.play(id, volume, volume, 1, 0, 1f)
-            if (stream != 0) {
-                if (streams.size == 3) streams.removeFirst()
-                streams.addLast(stream)
-            }
             if (BuildConfig.DEBUG) {
                 val key = ids.entries.firstOrNull { it.value == id }?.key
                 android.util.Log.d("OpenTSRoomSound", "$key SoundPool stream=$stream")

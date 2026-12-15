@@ -181,7 +181,11 @@ internal fun encodeTalkGroups(value: List<TalkGroup>): String = JSONArray(value.
     }))
 }).toString()
 
-internal class IntercomFeedback(private val emit: (IntercomCue) -> Unit) {
+internal class IntercomFeedback(
+    private val emit: (IntercomCue) -> Unit,
+    private val haptic: () -> Unit = {},
+) {
+    private var reportedFailure = false
     private var started = false
     private var finished = false
 
@@ -189,12 +193,22 @@ internal class IntercomFeedback(private val emit: (IntercomCue) -> Unit) {
         if (started || finished) return
         started = true
         emit(IntercomCue.START)
+        haptic()
     }
 
-    fun finish() {
+    fun finish(failed: Boolean = false, playFailure: () -> Boolean = { false }) {
+        // A receipt may arrive after release. Keep immediate end feedback, but if the
+        // failure is already known use its enabled cue instead of playing both.
+        val replaced = if (failed && !reportedFailure) {
+            reportedFailure = true
+            playFailure()
+        } else false
         if (finished) return
         finished = true
-        if (started) emit(IntercomCue.END)
+        if (started) {
+            if (!replaced) emit(IntercomCue.END)
+            haptic()
+        }
     }
 }
 
@@ -246,7 +260,7 @@ internal class TalkGroups(
         @Volatile var openingComplete = false
         @Volatile var released = false
         var routingAttempted = false
-        var failed = false
+        @Volatile var failed = false
         val disconnectedTargets = mutableListOf<TalkTarget>()
         val history = TalkSendHistory(group)
     }
@@ -332,10 +346,9 @@ internal class TalkGroups(
         if (hold != null || !owner.canStartTalkGroup) return null
         val state = owner.currentTalkSnapshot() ?: return null
         val room = state.currentRoom ?: return null
-        val feedback = IntercomFeedback { cue ->
+        val feedback = IntercomFeedback(emit = { cue ->
             if (!owner.outputMuted) sounds.playIntercom(cue)
-            haptic()
-        }
+        }, haptic = haptic)
         val request = Hold(owner, group, room, state.audioGeneration, history.revision, feedback)
         hold = request
         models.mapNotNull { it.talkAudio }.distinct().forEach {
@@ -373,11 +386,8 @@ internal class TalkGroups(
                 finishTemporaryReturns(request)
                 request.history.markUnavailable(request.disconnectedTargets)
                 publish(request, request.history.finish(request.routingAttempted))
-                if (request.failed) {
-                    sounds.playEvent("intercom.failed") { !request.owner.outputMuted && (hold == null || hold === request) }
-                }
+                finishFeedback(request)
                 if (hold === request) {
-                    request.feedback.finish()
                     if (request.press.handsFree) end()
                 }
             }
@@ -559,12 +569,22 @@ internal class TalkGroups(
         if (hold?.owner === owner) end()
     }
 
+    private fun finishFeedback(request: Hold) {
+        request.feedback.finish(request.failed) {
+            val enabled = sounds.enabled("intercom.failed")
+            if (enabled) sounds.playEvent("intercom.failed") {
+                !request.owner.outputMuted && (hold == null || hold === request)
+            }
+            enabled
+        }
+    }
+
     fun end() {
         val request = hold ?: return
         request.released = true
         closeRoutes(request)
         hold = null
-        request.feedback.finish()
+        finishFeedback(request)
         capture?.cancel()
         finishTemporaryReturns(request)
         request.suppressed.forEach { it.suppressRoom(false) }

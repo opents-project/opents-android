@@ -46,6 +46,50 @@ class SoundPacksTest {
         assertTrue(soundEvents.getValue("intercom.start").initialValue { k, _ -> k == "intercom.start" })
     }
 
+    @Test fun sectionGatesPersistWithoutOverwritingEventChoices() {
+        // RoomSounds snapshots inherited flags once on first launch.
+        val saved = soundEvents.values.filter { it.inherit != null }
+            .associate { it.preference to it.initialValue { _, fallback -> fallback } }.toMutableMap()
+        fun readBack() = SoundSwitches({ key, fallback -> saved[key] ?: fallback }) { key, value ->
+            saved[key] = value
+        }
+        assertEquals(5, soundSections.size)
+        for ((section, events) in soundSections) {
+            val sounds = readBack()
+            assertTrue(sounds.enabled(section))
+            events.forEachIndexed { index, event -> sounds.set(event, index % 2 == 0) }
+            val before = soundEvents.mapValues { sounds.enabled(it.key) }
+            sounds.set(section, false)
+            val restored = readBack()
+            assertFalse(restored.enabled(section))
+            for ((key, event) in soundEvents) {
+                if (event in events) {
+                    assertFalse(restored.groupEnabled(key))
+                    assertFalse(restored.enabled(key))
+                    restored.set(event, !restored.selected(key))
+                    assertEquals(before.getValue(key), restored.selected(key))
+                } else {
+                    assertTrue(restored.groupEnabled(key))
+                    assertEquals(before.getValue(key), restored.enabled(key))
+                }
+            }
+            restored.set(section, true)
+            val reopened = readBack()
+            assertEquals(before, soundEvents.mapValues { reopened.enabled(it.key) })
+        }
+    }
+
+    @Test fun intercomSectionAppliesToTheReceiveTailAndFailureCue() {
+        val sounds = SoundSwitches({ _, _ -> true }) { _, _ -> }
+        val section = soundSections.entries.single { (_, events) -> events.any { it.key == RECEIVE_END } }.key
+        sounds.set(section, false)
+        for (key in listOf(RECEIVE_END, "intercom.start", "intercom.end", "intercom.failed")) {
+            assertFalse(sounds.enabled(key))
+            assertTrue(sounds.selected(key))
+        }
+        assertTrue(sounds.enabled("poke"))
+    }
+
     @Test fun partialPacksUseKnownFilenamesOnlyAndFallbackToDefault() {
         val root = Files.createTempDirectory("pack").toFile()
         try {

@@ -30,4 +30,32 @@ class IntercomFeedbackTest {
         canceledWhileSending.finish()
         assertEquals(listOf(IntercomCue.START, IntercomCue.END), cues)
     }
+
+    @Test fun knownFailureReplacesEndOnlyWhenAudibleAndRetainsHaptics() {
+        for (enabled in listOf(false, true)) {
+            val cues = mutableListOf<IntercomCue>()
+            var haptics = 0
+            var failureRequests = 0
+            val feedback = IntercomFeedback(cues::add) { haptics++ }
+            feedback.sent()
+            repeat(2) { feedback.finish(failed = true) { failureRequests++; enabled } }
+            assertEquals(1, failureRequests)
+            assertEquals(2, haptics)
+            assertEquals(if (enabled) listOf(IntercomCue.START) else IntercomCue.entries, cues)
+        }
+    }
+
+    @Test fun lateFailureDoesNotReplayTheEndOrRepeatHaptics() {
+        val cues = mutableListOf<IntercomCue>()
+        var haptics = 0
+        var failures = 0
+        val feedback = IntercomFeedback(cues::add) { haptics++ }
+        feedback.sent()
+        feedback.finish()
+        assertEquals(listOf(IntercomCue.START, IntercomCue.END), cues)
+        repeat(2) { feedback.finish(failed = true) { failures++; true } }
+        assertEquals(1, failures)
+        assertEquals(2, haptics)
+        assertEquals(listOf(IntercomCue.START, IntercomCue.END), cues)
+    }
 }

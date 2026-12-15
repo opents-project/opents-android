@@ -6,6 +6,7 @@
     <string name="sound_pack_radio">手台</string>
     <string name="sound_pack_minimal">极简</string>
     <string name="sound_pack_zh">中文语音</string>
+    <string name="sound_group_switch">%1$s音效总开关</string>
     <string name="sound_volume">音效音量</string>
     <string name="sound_import">导入…</string>
     <string name="sound_export">导出…</string>
