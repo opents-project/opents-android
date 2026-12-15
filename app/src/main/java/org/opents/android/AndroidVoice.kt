@@ -34,9 +34,6 @@ enum class EchoCancellation(val label: Int) {
 
 enum class AutomaticGainState { IDLE, ENABLED, DISABLED, UNAVAILABLE }
 
-internal const val SAMPLE_RATE = 48000
-internal const val CAPTURE_FRAME = 960
-
 // Ignore near-silent PCM and codec noise when deciding whether to duck other apps.
 private const val VOICE_ACTIVITY_PEAK = 0.002f
 internal fun ShortArray.hasAudibleVoice() = any { abs(it.toInt()) > VOICE_ACTIVITY_PEAK * 32768f }
@@ -134,7 +131,7 @@ internal class AndroidVoice(
     fun groupWhisperHasSent(token: ULong) = voice.groupWhisperHasSent(token)
     fun endGroupWhisper(token: ULong) = voice.endGroupWhisper(token)
     fun groupWhisperReceipt(token: ULong, segment: ULong) = voice.groupWhisperReceipt(token, segment)
-    fun submitGroupPcm(token: ULong, segment: ULong, frame: List<Float>) = voice.submitGroupPcm(token, segment, frame)
+    fun submitGroupPcm(token: ULong, segment: ULong, frame: ByteArray) = voice.submitGroupPcmI16(token, segment, frame)
     fun blockSpeakers(uids: Set<String>) = voice.setBlockedSpeakerUids(uids.toList())
     fun memberQuality(member: uniffi.opents_core.RoomMember) = if (member.isSelf) {
         voice.connectionQuality()
@@ -209,6 +206,7 @@ internal class AndroidVoice(
             var volume = device.playbackVolume
             track.setVolume(volume)
             track.play()
+            val pcm = PlaybackPcm()
             outputRoute.attach(track)
             while (kotlin.coroutines.coroutineContext.isActive) {
                 val latestVolume = device.playbackVolume
@@ -216,9 +214,10 @@ internal class AndroidVoice(
                     track.setVolume(latestVolume)
                     volume = latestVolume
                 }
-                val frame = voice.playbackFrame().toFloatArray()
+                val bytes = voice.playbackPcm()
+                val frame = pcm.decode(bytes)
                 wavRecording?.render(frame)
-                if (volume > 0f && frame.hasAudibleVoice()) device.noteVoiceActivity()
+                if (bytes.isNotEmpty() && volume > 0f && frame.hasAudibleVoice()) device.noteVoiceActivity()
                 check(track.write(frame, 0, frame.size, AudioTrack.WRITE_BLOCKING) == frame.size) {
                     "Audio output was interrupted."
                 }
@@ -242,6 +241,7 @@ internal class AndroidVoice(
         activationGate = gate
         captureJob = scope.launch {
             try {
+                val pcm = CapturePcm()
                 var levelFrame = 0
                 var epoch = 0uL
                 device.captureAudio(
@@ -270,7 +270,7 @@ internal class AndroidVoice(
                     }
                     if (gate?.shouldSend(samples) != false) {
                         wavRecording?.capture(samples)
-                        voice.submitPcm(epoch, samples.map { sample -> sample / 32768f })
+                        voice.submitPcmI16(epoch, pcm.encode(samples))
                         if (samples.hasAudibleVoice() && voice.captureEpoch() == epoch) device.noteVoiceActivity()
                     }
                 }

@@ -493,6 +493,7 @@ internal class TalkGroups(
                 publish(request, request.history.segment(next.time, actual, next.samples, missingMembers))
             }
         }
+        val capturePcm = CapturePcm()
         var reportedSending = false
         try {
             device.captureAudio { samples ->
@@ -522,11 +523,9 @@ internal class TalkGroups(
                     }
                 }
                 if (alive.isNotEmpty()) {
-                    val frame = samples.map { it / 32768f }
+                    val frame = capturePcm.encode(samples)
                     alive.forEach { it.audio.submitGroupPcm(it.token, segment, frame) }
                     if (!request.released && nowSending && samples.hasAudibleVoice()) device.noteVoiceActivity()
-                }
-                if (alive.isNotEmpty()) {
                     if (size == 0) {
                         timestamp = System.currentTimeMillis()
                     }
