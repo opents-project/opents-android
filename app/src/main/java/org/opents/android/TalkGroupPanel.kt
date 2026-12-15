@@ -82,39 +82,14 @@ internal fun TalkGroupPanel(
     var filter by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     var manage by remember { mutableStateOf(false) }
-    var serverGroups by remember { mutableStateOf(emptyList<TalkTarget>()) }
-    val connectedSnapshots = models.map { model ->
-        model.snapshot?.let { it.connectedChatAccount() to it.audioGeneration }
+    val visibleClips = remember(history.clips, groups.filters, groups.showOwnHistory) {
+        if (!groups.hasSenderFilters) history.clips
+        else history.clips.filter { it.matchesSenderFilter(groups.filters, groups.showOwnHistory) }
     }
-    LaunchedEffect(editor != null, models, connectedSnapshots) {
-        if (editor != null) {
-            serverGroups = coroutineScope { models.map { async { it.talkServerGroups() } }.awaitAll().flatten() }
-        }
-    }
-    val soleServer = singleConnectedTalkServer(models.mapNotNull { model ->
-        val state = model.snapshot ?: return@mapNotNull null
-        state.connectedChatAccount()?.server?.let { it to state.server }
-    })
-    val readyTargets = models.flatMap { it.snapshot?.talkTargets().orEmpty() }
-    val connectedAccounts = readyTargets.map { it.account }.toSet()
-    val targets = (serverGroups.filter { it.account in connectedAccounts } + readyTargets).distinctBy { it.key }
-    val identityNames = models.mapNotNull { model ->
-        val state = model.snapshot ?: return@mapNotNull null
-        val account = state.connectedChatAccount() ?: return@mapNotNull null
-        val member = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }.firstOrNull { it.isSelf }
-        val name = model.identityAliases[account.identity]?.takeIf(String::isNotBlank)
-            ?: member?.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-        account to name
-    }.toMap()
-    val received = history.clips.filterNot { it.outgoing }
-    val visibleClips = history.clips.filter { it.matchesSenderFilter(groups.filters, groups.showOwnHistory) }
     LaunchedEffect(history.playing, visibleClips) {
         val playing = history.playing
         if (playing != null && visibleClips.none { it.id == playing }) history.stop()
     }
-    val knownSenders = (targets.filter { it.kind == TalkTargetKind.MEMBER }.map { it.id to it.name } +
-        received.mapNotNull { clip -> clip.senderUid?.let { it to clip.name } }).distinctBy { it.first }.toMap()
-    val senders = (knownSenders.keys + groups.filters + groups.mutedSenders).map { it to knownSenders[it] }
     DisposableEffect(owner) {
         onDispose {
             groups.cancel(owner)
@@ -154,6 +129,10 @@ internal fun TalkGroupPanel(
         }
         return
     }
+    val soleServer = singleConnectedTalkServer(models.mapNotNull { model ->
+        val state = model.snapshot ?: return@mapNotNull null
+        state.connectedChatAccount()?.server?.let { it to state.server }
+    })
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -281,6 +260,24 @@ internal fun TalkGroupPanel(
         }
     }
     editor?.let { group ->
+        var serverGroups by remember { mutableStateOf(emptyList<TalkTarget>()) }
+        val connectedSnapshots = models.map { model ->
+            model.snapshot?.let { it.connectedChatAccount() to it.audioGeneration }
+        }
+        LaunchedEffect(models, connectedSnapshots) {
+            serverGroups = coroutineScope { models.map { async { it.talkServerGroups() } }.awaitAll().flatten() }
+        }
+        val readyTargets = models.flatMap { it.snapshot?.talkTargets().orEmpty() }
+        val connectedAccounts = readyTargets.map { it.account }.toSet()
+        val targets = (serverGroups.filter { it.account in connectedAccounts } + readyTargets).distinctBy { it.key }
+        val identityNames = models.mapNotNull { model ->
+            val state = model.snapshot ?: return@mapNotNull null
+            val account = state.connectedChatAccount() ?: return@mapNotNull null
+            val member = state.rooms.asSequence().flatMap { it.memberDetails.asSequence() }.firstOrNull { it.isSelf }
+            val name = model.identityAliases[account.identity]?.takeIf(String::isNotBlank)
+                ?: member?.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            account to name
+        }.toMap()
         TalkChannelEditor(group, targets, identityNames, close = { editor = null }, save = {
             groups.save(it)
             editor = null
@@ -288,18 +285,34 @@ internal fun TalkGroupPanel(
             { groups.delete(group.id); editor = null }
         })
     }
-    if (filter) TalkSenderFilter(
-        senders = senders,
-        excluded = groups.filters,
-        showOwn = groups.showOwnHistory,
-        close = { filter = false },
-        toggleSender = groups::toggleFilter,
-        muted = groups.mutedSenders,
-        toggleMute = { groups.toggleLiveMute(it, models) },
-        unmuteEveryone = { groups.unmuteEveryone(models) },
-        toggleOwn = groups::toggleOwnHistory,
-        clear = groups::clearSenderFilters,
-    )
+    if (filter) {
+        val snapshots = models.mapNotNull { it.snapshot }
+        val knownSenders = remember(snapshots, history.clips) {
+            buildMap<String, String> {
+                for (snapshot in snapshots) {
+                    for (target in snapshot.talkTargets()) {
+                        if (target.kind == TalkTargetKind.MEMBER) putIfAbsent(target.id, target.name)
+                    }
+                }
+                for (clip in history.clips) {
+                    if (!clip.outgoing) clip.senderUid?.let { putIfAbsent(it, clip.name) }
+                }
+            }
+        }
+        val senders = (knownSenders.keys + groups.filters + groups.mutedSenders).map { it to knownSenders[it] }
+        TalkSenderFilter(
+            senders = senders,
+            excluded = groups.filters,
+            showOwn = groups.showOwnHistory,
+            close = { filter = false },
+            toggleSender = groups::toggleFilter,
+            muted = groups.mutedSenders,
+            toggleMute = { groups.toggleLiveMute(it, models) },
+            unmuteEveryone = { groups.unmuteEveryone(models) },
+            toggleOwn = groups::toggleOwnHistory,
+            clear = groups::clearSenderFilters,
+        )
+    }
     if (clear) AlertDialog(
         onDismissRequest = { clear = false },
         title = { Text(stringResource(R.string.talk_clear)) },
