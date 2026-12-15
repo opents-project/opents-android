@@ -11,6 +11,7 @@ internal data class VoiceMuteIntent(val microphone: Boolean = false, val output:
 // Models and UI access the local intent on the main thread.
 internal class LocalVoiceMute(
     initial: VoiceMuteIntent,
+    private val feedback: (String) -> Unit = {},
     private val changed: (VoiceMuteIntent) -> Unit,
 ) {
     var intent by mutableStateOf(initial)
@@ -31,8 +32,15 @@ internal class LocalVoiceMute(
     fun toggleOutput() = update(intent.copy(output = !intent.output))
 
     private fun update(next: VoiceMuteIntent) {
+        val previous = intent
         intent = next
         changed(next)
         listeners.forEach { it(next) }
+        // One action can update several sessions. Emit once, after applying mute to all of them.
+        if (previous.output != next.output) {
+            feedback(if (next.output) "speaker.muted" else "speaker.unmuted")
+        } else if (!next.output && previous.microphone != next.microphone) {
+            feedback(if (next.microphone) "mic.muted" else "mic.unmuted")
+        }
     }
 }

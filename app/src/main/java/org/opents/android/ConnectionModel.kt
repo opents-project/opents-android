@@ -396,8 +396,11 @@ class ConnectionModel internal constructor(
             return uniffi.opents_core.OfflineMessageResponse.Failed("Connection unavailable.")
         }
         val result = current.offlineMessage(action, state.audioGeneration)
-        return if (session === current && snapshot?.audioGeneration == state.audioGeneration) result
-        else uniffi.opents_core.OfflineMessageResponse.Failed("Connection changed.")
+        if (session !== current || snapshot?.audioGeneration != state.audioGeneration) {
+            return OfflineMessageResponse.Failed("Connection changed.")
+        }
+        if (result is OfflineMessageResponse.PermissionDenied) playDenial()
+        return result
     }
 
     internal fun sendOfflineDraft(
@@ -426,6 +429,8 @@ class ConnectionModel internal constructor(
                 removed = drafts.finishSend(slot, sent, confirmed = response == OfflineMessageResponse.Confirmed,
                     uncertain = offlineDeliveryUnconfirmed(response))
             }
+            if (session === current && snapshot?.audioGeneration == generation &&
+                response is OfflineMessageResponse.PermissionDenied) playDenial()
             OfflineDraftSendResult(response, removed)
         }
     }
@@ -609,7 +614,7 @@ class ConnectionModel internal constructor(
             options.none { it.id == change.group.id } -> OperationIssue(R.string.operation_permission_denied)
             else -> change.send(target)?.let(::coreOperationIssue)
         }
-        if (liveGroupMember(target) == null) null else MemberGroupResult(options, issue)
+        if (liveGroupMember(target) == null) null else MemberGroupResult(options, issue?.also(::playDenial))
     }
 
     internal suspend fun canChangePrioritySpeaker(member: RoomMember, room: ULong, generation: ULong): Boolean =
@@ -797,7 +802,17 @@ class ConnectionModel internal constructor(
 
     private fun coreOperationIssue(message: String) = OperationIssue.fromCore(message, R.string.operation_failed)
 
-    private fun operationMessage(issue: OperationIssue) = issue.message(getApplication<Application>())
+    private fun playDenial(issue: OperationIssue? = null) {
+        if (issue == null || issue.label == R.string.operation_permission_denied ||
+            issue.label == R.string.chat_send_permission_denied || issue.label == R.string.recording_permission_denied) {
+            sounds.playEvent("permission.denied") { selected && !outputMuted }
+        }
+    }
+
+    private fun operationMessage(issue: OperationIssue): String {
+        playDenial(issue)
+        return issue.message(getApplication<Application>())
+    }
 
     private fun command(action: suspend (Session, ULong) -> OperationIssue?) {
         val current = session ?: return
@@ -1069,11 +1084,16 @@ class ConnectionModel internal constructor(
                             lastReady?.currentRoom != state.currentRoom) {
                             stopRecording()
                         }
-                        if (state.reconnecting || state.error != null) {
-                            updateRoomCues(null)
+                        if (state.reconnecting || state.error != null ||
+                            (change.selfMovement == "self.kicked" && state.currentRoom == null)) {
+                            updateRoomCues(null, change.selfMovement ?: "server.lost")
                         } else if (state.server.isNotEmpty()) {
                             state.currentRoom?.let { room ->
-                                updateRoomCues(RoomPresence(room, state.peerIds.toSet()))
+                                val reconnected = established && lastReady?.audioGeneration != state.audioGeneration
+                                // A quick reconnect can skip the intermediate disconnected snapshot.
+                                if (reconnected) cues.update(null)
+                                updateRoomCues(RoomPresence(room, state.peerIds.toSet()),
+                                    if (reconnected) "server.reconnected" else change.selfMovement)
                             }
                         }
                         if (!state.reconnecting && state.currentRoom != null) lastReady = state
@@ -1155,6 +1175,7 @@ class ConnectionModel internal constructor(
                 throw failure
             } catch (failure: Exception) {
                 diagnostic.fail()
+                if (established) updateRoomCues(null, "server.lost")
                 if (established) error = failure.localizedMessage ?:
                     getApplication<Application>().getString(R.string.connection_session_error)
                 else connectionFailure = ConnectionFailure.fromCore(failure.localizedMessage.orEmpty(), connection.nickname)
@@ -1301,12 +1322,21 @@ class ConnectionModel internal constructor(
                 }
             } else emptyMap()
             val messages = chatHistory.receive(account, batch, readingChat.takeIf { selected && visible }, names)
-            if (!visible && selected) for ((line, message) in batch.zip(messages)) {
+            if (selected) for ((line, message) in batch.zip(messages)) {
                 if (line.outgoing || (line.scope as? ChatScope.Direct)?.uid?.let(blockedUids::contains) == true) continue
+                // Background delivery belongs to the notification channel. Never duplicate its alert.
+                val key = when (line.scope) {
+                    is ChatScope.Direct -> "message.private"
+                    is ChatScope.Room -> "message.room"
+                    ChatScope.Server -> "message.server"
+                }
+                val inApp = voiceApp.voiceActivityResumed && session != null && sounds.enabled(key)
+                if (inApp) sounds.playEvent(key) { active && voiceApp.voiceActivityResumed && !outputMuted }
+                if (visible) continue
                 alerts.post(NotificationEvent(
                     NotificationKind.CHAT, notificationConnection, snapshot?.server.orEmpty(),
                     line.sender, line.text, line.scope.draftKey(), message.id,
-                ))
+                ), silent = inApp)
             }
         }
     }
@@ -1318,9 +1348,14 @@ class ConnectionModel internal constructor(
             ?.firstOrNull { it.uid == scope.uid && !it.isSelf }?.name
     }
 
-    private fun updateRoomCues(presence: RoomPresence?) {
+    private fun updateRoomCues(presence: RoomPresence?, cause: String? = null) {
         val changes = cues.update(presence)
-        if (selected && !outputMuted) changes.forEach { cue -> sounds.play(cue) { selected && !outputMuted } }
+        if (!selected || outputMuted) return
+        for (cue in changes) {
+            val key = cue.specificEvent(cause)
+            if (key != null) sounds.playEvent(key) { selected && !outputMuted }
+            else sounds.play(cue) { selected && !outputMuted }
+        }
     }
 
     fun setVisible(isVisible: Boolean, selected: Boolean = isVisible) {
@@ -1579,7 +1614,7 @@ class ConnectionModel internal constructor(
         if (session !== current || snapshot?.audioGeneration != state.audioGeneration) {
             return OperationIssue(R.string.operation_interrupted)
         }
-        return failure?.let(OperationIssue::fromJoin)
+        return failure?.let(OperationIssue::fromJoin)?.also(::playDenial)
     }
 
     internal suspend fun changeRoom(change: uniffi.opents_core.RoomChange): OperationIssue? {
@@ -1591,6 +1626,7 @@ class ConnectionModel internal constructor(
         val failure = current.changeRoom(change, state.audioGeneration)
         return if (session === current && snapshot?.audioGeneration == state.audioGeneration) {
             failure?.let { OperationIssue.fromCore(it, R.string.operation_room_change_failed) }
+                ?.also { if (change !is uniffi.opents_core.RoomChange.ReadDescription) playDenial(it) }
         } else OperationIssue(R.string.operation_interrupted)
     }
 
@@ -1656,4 +1692,13 @@ internal fun uniffi.opents_core.Room.mayTransmit(): Boolean {
     val required = neededTalkPower ?: return true
     val self = memberDetails.firstOrNull { it.isSelf } ?: return true
     return self.talkPowerGranted || self.talkPower >= required
+}
+
+// Specific cues replace the generic transition. A retained movement cause must
+// never replace subsequent member changes in the same room.
+internal fun RoomCue.specificEvent(cause: String?): String? = when (this) {
+    RoomCue.CONNECTED -> cause?.takeIf { it == "server.reconnected" }
+    RoomCue.DISCONNECTED -> cause?.takeIf { it == "server.lost" || it == "self.kicked" }
+    RoomCue.ROOM_CHANGED -> cause?.takeIf { it == "self.moved" || it == "self.kicked" }
+    else -> null
 }

@@ -66,7 +66,7 @@ class ClientNotifications(private val app: Context) {
         (Build.VERSION.SDK_INT < 33 ||
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
-    internal fun post(event: NotificationEvent) {
+    internal fun post(event: NotificationEvent, silent: Boolean = false) {
         val kind = event.kind
         if (!enabled || !enabled(kind) || !systemAllowsNotifications()) return
         manager.createNotificationChannel(
@@ -99,6 +99,7 @@ class ClientNotifications(private val app: Context) {
         val target = PendingIntent.getActivity(app, 0, launch, PendingIntent.FLAG_IMMUTABLE)
         val item = NotificationCompat.Builder(app, kind.channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSilent(silent)
             .setContentTitle(event.server.ifBlank { "OpenTS" })
             .setContentText(event.heading)
             .setContentIntent(target)

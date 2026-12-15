@@ -112,6 +112,7 @@ class OpenTsApplication : Application() {
         val preferences = getSharedPreferences("local_voice_mute", MODE_PRIVATE)
         LocalVoiceMute(
             VoiceMuteIntent(preferences.getBoolean("microphone", false), preferences.getBoolean("output", false)),
+            feedback = { key -> RoomSounds.get(this).playEvent(key) },
         ) { intent ->
             if (intent.blocksSending) talkGroups.end()
             if (intent.output) RoomSounds.get(this).stopAll()

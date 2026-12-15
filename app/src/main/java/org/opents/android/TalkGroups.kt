@@ -246,6 +246,7 @@ internal class TalkGroups(
         @Volatile var openingComplete = false
         @Volatile var released = false
         var routingAttempted = false
+        var failed = false
         val disconnectedTargets = mutableListOf<TalkTarget>()
         val history = TalkSendHistory(group)
     }
@@ -372,6 +373,9 @@ internal class TalkGroups(
                 finishTemporaryReturns(request)
                 request.history.markUnavailable(request.disconnectedTargets)
                 publish(request, request.history.finish(request.routingAttempted))
+                if (request.failed) {
+                    sounds.playEvent("intercom.failed") { !request.owner.outputMuted && (hold == null || hold === request) }
+                }
                 if (hold === request) {
                     request.feedback.finish()
                     if (request.press.handsFree) end()
@@ -461,9 +465,10 @@ internal class TalkGroups(
     }
 
     private fun publish(request: Hold, entry: TalkSendHistory.Entry?) {
-        if (entry != null) scope.launch {
-            history.add(entry.clip, entry.samples, request.historyRevision)
-        }
+        if (entry == null) return
+        // Several segments can fail in a single hold. Report once after all receipts have arrived.
+        if (entry.clip.failedTargets.isNotEmpty() || entry.clip.microphoneFailed) request.failed = true
+        scope.launch { history.add(entry.clip, entry.samples, request.historyRevision) }
     }
 
     private suspend fun record(request: Hold) {
