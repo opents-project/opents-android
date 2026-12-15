@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,6 +103,9 @@ internal fun PokeSheet(hub: ConnectionHub) {
     }
 }
 
+private const val CollapsedMessageLines = 4
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PokeRow(hub: ConnectionHub, poke: PendingPoke, preview: Boolean) {
     val index = hub.tabs.indexOfFirst { it.model.notificationConnection == poke.connection }
@@ -128,18 +132,36 @@ private fun PokeRow(hub: ConnectionHub, poke: PendingPoke, preview: Boolean) {
                     color = MaterialTheme.colorScheme.primary, maxLines = if (preview) 1 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis)
             }
-            if (poke.message.isNotBlank()) {
-                if (preview) Text(poke.message, style = MaterialTheme.typography.bodyMedium,
+            if (preview) {
+                if (poke.message.isNotBlank()) Text(poke.message, style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                else SelectionContainer { Text(poke.message, style = MaterialTheme.typography.bodyMedium) }
-            }
-            if (!preview) {
-                if (canReply) {
-                    TextButton(onClick = { hub.replyToPoke(poke) }, contentPadding = PaddingValues(0.dp)) {
-                        Text(stringResource(R.string.poke_reply))
+            } else {
+                var expanded by rememberSaveable(poke.id) { mutableStateOf(false) }
+                var expandable by remember(poke.id) { mutableStateOf(false) }
+                if (poke.message.isNotBlank()) SelectionContainer {
+                    Text(
+                        poke.message, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = if (expanded) Int.MAX_VALUE else CollapsedMessageLines,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layout ->
+                            expandable = layout.lineCount > CollapsedMessageLines ||
+                                layout.isLineEllipsized(layout.lineCount - 1)
+                        },
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (expandable) {
+                        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                            Text(stringResource(if (expanded) R.string.poke_less else R.string.poke_more))
+                        }
                     }
-                } else Text(stringResource(R.string.member_unavailable), Modifier.padding(vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    if (canReply) {
+                        TextButton(onClick = { hub.replyToPoke(poke) }, contentPadding = PaddingValues(0.dp)) {
+                            Text(stringResource(R.string.poke_reply))
+                        }
+                    } else Text(stringResource(R.string.member_unavailable), Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         if (preview && canReply) {

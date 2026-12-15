@@ -188,6 +188,8 @@
     <string name="background_notifications">Background activity alerts</string>
     <string name="chat_notifications">Chat messages</string>
     <string name="pending_pokes">Pending pokes: %1$d</string>
+    <string name="poke_more">Show more</string>
+    <string name="poke_less">Show less</string>
     <string name="poke_collapse">Collapse poke</string>
     <string name="poke_clear_all">Clear all</string>
     <string name="poke_from">%1$s poked you</string>

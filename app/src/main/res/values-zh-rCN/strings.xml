@@ -188,6 +188,8 @@
     <string name="background_notifications">后台活动提醒</string>
     <string name="chat_notifications">聊天消息</string>
     <string name="pending_pokes">%1$d 条待处理的戳一戳</string>
+    <string name="poke_more">展开全文</string>
+    <string name="poke_less">收起</string>
     <string name="poke_collapse">收起戳一戳</string>
     <string name="poke_clear_all">全部清除</string>
     <string name="poke_from">%1$s 戳了你一下</string>
