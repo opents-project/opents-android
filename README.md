@@ -2,6 +2,8 @@
 
 Native Kotlin and Material 3 client for TeamSpeak 3. The Rust client core is imported from the revision recorded in `vendor/APPLE_REVISION` and exposed through generated UniFFI Kotlin bindings.
 
+[Sound pack format and TS3 import / 音效包制作与 TS3 导入](SOUND_PACKS.md)
+
 ## Build and check
 
 Use JDK 17, Android SDK Platform 36, NDK 29.0.14206865, CMake, Rust and cargo-ndk 4.1.2. Set `ANDROID_HOME` to the SDK and `ANDROID_NDK_HOME` to the matching NDK.
