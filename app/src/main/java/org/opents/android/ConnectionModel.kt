@@ -94,8 +94,8 @@ class ConnectionModel internal constructor(
         private set
     var calibrationFailed by mutableStateOf(false)
         private set
-    var captureLevel by mutableStateOf(-100f)
-        private set
+    @Volatile private var calibrationLevel = -100f
+    internal val captureLevel get() = if (calibrating) calibrationLevel else audio?.inputLevel ?: -100f
     val canCalibrate: Boolean
         get() = visible && !calibrating && !microphoneTest.busy && !recordingVoice &&
             transmissionMode == TransmissionMode.VOICE_ACTIVATION &&
@@ -1450,9 +1450,7 @@ class ConnectionModel internal constructor(
                         val level = levelDbfs(rms(samples))
                         if (levels.size < 150) {
                             levels.add(level)
-                            if (levels.size % 4 == 0) viewModelScope.launch {
-                                if (calibrating) captureLevel = level
-                            }
+                            calibrationLevel = level
                         }
                     }
                 }
@@ -1466,7 +1464,7 @@ class ConnectionModel internal constructor(
                 calibrationFailed = true
             } finally {
                 calibrating = false
-                captureLevel = -100f
+                calibrationLevel = -100f
                 echoCancellation = EchoCancellation.IDLE
                 automaticGainState = AutomaticGainState.IDLE
             }
@@ -1557,7 +1555,7 @@ class ConnectionModel internal constructor(
         if (state.confirmedTalkAway || !visible || !voiceApp.voiceActivityResumed || state.rooms.firstOrNull { it.id == room }?.mayTransmit() != true) return false
         refreshMicrophoneAccess()
         val gate = if (transmissionMode == TransmissionMode.VOICE_ACTIVATION) VoiceActivity(voiceThreshold) else null
-        if (audio?.talk(gate) { captureLevel = it } != true) return false
+        if (audio?.talk(gate) != true) return false
         transmission = ActiveTransmission(room, state.audioGeneration)
         sharingMicrophone = true
         resumeForegroundVoice()
@@ -1568,7 +1566,6 @@ class ConnectionModel internal constructor(
         activationAttempted = false
         transmission = null
         locallySpeaking = false
-        captureLevel = -100f
         audio?.stopTalking()
         sharingMicrophone = false
         voiceApp.releaseForegroundMicrophone(notificationConnection)

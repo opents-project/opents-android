@@ -16,6 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.log10
 import kotlin.math.roundToInt
@@ -79,6 +83,16 @@ internal fun ActivationThresholdSheet(model: ConnectionModel, close: () -> Unit)
         if (it) model.startCalibration()
     }
     DisposableEffect(model) { onDispose { model.cancelCalibration() } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var level by remember(model) { mutableFloatStateOf(model.captureLevel) }
+    LaunchedEffect(model, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                level = model.captureLevel
+                delay(80)
+            }
+        }
+    }
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,7 +103,7 @@ internal fun ActivationThresholdSheet(model: ConnectionModel, close: () -> Unit)
             Text(stringResource(R.string.current_input_level))
             val marker = MaterialTheme.colorScheme.onSurface
             LinearProgressIndicator(
-                progress = { ((model.captureLevel - MIN_THRESHOLD) / -MIN_THRESHOLD).coerceIn(0f, 1f) },
+                progress = { ((level - MIN_THRESHOLD) / -MIN_THRESHOLD).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().drawWithContent {
                     drawContent()
                     val fraction = (model.voiceThreshold - MIN_THRESHOLD) / -MIN_THRESHOLD

@@ -192,7 +192,7 @@ internal class AndroidVoice(
     }
 
     @SuppressLint("MissingPermission")
-    internal fun talk(gate: VoiceActivity?, reportLevel: (Float) -> Unit): Boolean {
+    internal fun talk(gate: VoiceActivity?): Boolean {
         if (!canCapture) return false
         if (recording) return true
         if (captureJob?.isCompleted == false) return false
@@ -205,7 +205,6 @@ internal class AndroidVoice(
         captureJob = scope.launch {
             try {
                 val pcm = CapturePcm()
-                var levelFrame = 0
                 var epoch = 0uL
                 device.captureAudio(
                     reportEcho = { echo ->
@@ -221,16 +220,8 @@ internal class AndroidVoice(
                         captureRunning = false
                         gate?.reset()
                         updateDevices()
-                        reportLevel(-100f)
                     },
                 ) { samples ->
-                    if (gate != null && ++levelFrame % 4 == 0) {
-                        val level = levelDbfs(rms(samples))
-                        val reportedEpoch = epoch
-                        scope.launch {
-                            if (recording && voice.captureEpoch() == reportedEpoch) reportLevel(level)
-                        }
-                    }
                     if (gate?.shouldSend(samples) != false) {
                         wavRecording?.capture(samples)
                         voice.submitPcmI16(epoch, pcm.encode(samples))
@@ -246,11 +237,12 @@ internal class AndroidVoice(
                 errorLabel = R.string.voice_microphone_interrupted
             } finally {
                 if (recording) stopTalking()
-                reportLevel(-100f)
             }
         }
         return true
     }
+
+    val inputLevel get() = levelDbfs(activationGate?.amplitude ?: 0f)
 
     fun changeThreshold(db: Float) { activationGate?.changeThreshold(db) }
 

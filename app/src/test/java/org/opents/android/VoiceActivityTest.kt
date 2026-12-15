@@ -1,10 +1,40 @@
 package org.opents.android
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceActivityTest {
+    @Test
+    fun captureMeterUsesTheSameFrameWithoutChangingTheGate() {
+        val gate = VoiceActivity(-30f)
+        val loud = ShortArray(960) { Short.MIN_VALUE }
+        val quiet = ShortArray(960) { -16 }
+        assertEquals(0f, gate.amplitude, 0f)
+        assertTrue(gate.shouldSend(loud))
+        assertEquals(1f, gate.amplitude, 0f)
+        assertTrue(gate.shouldSend(quiet))
+        assertEquals(16 / 32768f, gate.amplitude, 0f)
+        gate.reset()
+        assertEquals(0f, gate.amplitude, 0f)
+        assertFalse(gate.shouldSend(quiet))
+    }
+
+    @Test
+    fun integerEnergyMatchesNormalizedDoubleCalculation() {
+        assertEquals(0f, rms(shortArrayOf()), 0f)
+        val random = kotlin.random.Random(141)
+        repeat(50) {
+            val samples = ShortArray(960) { random.nextInt().toShort() }
+            val reference = kotlin.math.sqrt(samples.sumOf {
+                val sample = it / 32768.0
+                sample * sample
+            } / samples.size)
+            assertEquals(reference.toFloat(), rms(samples), 0f)
+        }
+    }
+
     @Test
     fun adaptiveDuckingIgnoresNearSilentCaptureAndPlayback() {
         assertFalse(shortArrayOf(0, 16, -16).hasAudibleVoice())

@@ -22,7 +22,10 @@ internal fun mayRetainBackgroundCapture(
 
 internal fun rms(samples: ShortArray): Float {
     if (samples.isEmpty()) return 0f
-    return sqrt(samples.sumOf { (it / 32768.0).pow(2) } / samples.size).toFloat()
+    // One PCM16 square fits Int, but the 960-sample sum needs Long.
+    var energy = 0L
+    for (sample in samples) energy += sample * sample
+    return (sqrt(energy.toDouble() / samples.size) / 32768.0).toFloat()
 }
 
 /** A capture frame is 20 ms. Include 240 ms after the most recent loud frame. */
@@ -34,10 +37,19 @@ internal class VoiceActivity(thresholdDb: Float) {
     }
     private var tail = 0
 
-    fun reset() { tail = 0 }
+    // Only the threshold sheet reads this. The capture thread never posts UI work.
+    @Volatile var amplitude = 0f
+        private set
+
+    fun reset() {
+        tail = 0
+        amplitude = 0f
+    }
 
     fun shouldSend(samples: ShortArray): Boolean {
-        if (rms(samples) >= threshold) {
+        val level = rms(samples)
+        amplitude = level
+        if (level >= threshold) {
             tail = 12
             return true
         }
