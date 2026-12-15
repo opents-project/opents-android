@@ -125,6 +125,7 @@ class OpenTsApplication : Application() {
         AndroidAudioDevice(
             getSystemService(AudioManager::class.java),
             getSharedPreferences("audio_devices", MODE_PRIVATE),
+            applicationScope,
         )
     }
 

@@ -14,6 +14,9 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal enum class AudioInputMode { SYSTEM_CALL, STANDARD }
 
@@ -27,6 +30,7 @@ internal data class AudioDeviceRoutes(
 internal class AndroidAudioDevice(
     private val manager: AudioManager,
     private val preferences: SharedPreferences,
+    scope: CoroutineScope,
 ) {
     private var savedInputMode by mutableStateOf(
         AudioInputMode.entries.firstOrNull { it.name == preferences.getString("input_mode", null) }
@@ -77,6 +81,11 @@ internal class AndroidAudioDevice(
             refreshRoutes()
         },
     )
+
+    val outputRoute = StreamRoute()
+    val playback = SharedPlayback(scope) { mixer ->
+        communication.playback { withContext(Dispatchers.IO) { playMixed(mixer) } }
+    }
 
     init {
         refreshRoutes()

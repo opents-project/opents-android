@@ -88,8 +88,10 @@ internal class AndroidVoice(
     }
 
     private val inputRoute = StreamRoute()
-    private val outputRoute = StreamRoute()
-    internal fun routes() = VoiceRoutes(inputRoute.deviceType(), outputRoute.deviceType())
+    internal fun routes() = VoiceRoutes(
+        inputRoute.deviceType(),
+        if (canRecord) device.outputRoute.deviceType() else null,
+    )
 
     private var playbackJob: Job? = null
     private var captureJob: Job? = null
@@ -169,7 +171,7 @@ internal class AndroidVoice(
                 if (errorLabel == R.string.voice_output_unavailable) errorLabel = null
                 playbackJob = scope.launch {
                     try {
-                        device.communication.playback { withContext(Dispatchers.IO) { play() } }
+                        device.playback.listen(voice::playbackPcm) { wavRecording?.render(it) }
                     } catch (failure: CancellationException) {
                         throw failure
                     } catch (failure: Exception) {
@@ -187,45 +189,6 @@ internal class AndroidVoice(
             playbackJob = null
         }
         updateDevices()
-    }
-
-    private suspend fun play() {
-        val channels = AudioFormat.CHANNEL_OUT_STEREO
-        val encoding = AudioFormat.ENCODING_PCM_FLOAT
-        val minimum = AudioTrack.getMinBufferSize(SAMPLE_RATE, channels, encoding)
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
-                .setChannelMask(channels).setEncoding(encoding).build())
-            .setBufferSizeInBytes(maxOf(minimum, CAPTURE_FRAME * 2 * Float.SIZE_BYTES * 2))
-            .build()
-        try {
-            check(track.state == AudioTrack.STATE_INITIALIZED) { "Audio output unavailable." }
-            var volume = device.playbackVolume
-            track.setVolume(volume)
-            track.play()
-            val pcm = PlaybackPcm()
-            outputRoute.attach(track)
-            while (kotlin.coroutines.coroutineContext.isActive) {
-                val latestVolume = device.playbackVolume
-                if (latestVolume != volume) {
-                    track.setVolume(latestVolume)
-                    volume = latestVolume
-                }
-                val bytes = voice.playbackPcm()
-                val frame = pcm.decode(bytes)
-                wavRecording?.render(frame)
-                if (bytes.isNotEmpty() && volume > 0f && frame.hasAudibleVoice()) device.noteVoiceActivity()
-                check(track.write(frame, 0, frame.size, AudioTrack.WRITE_BLOCKING) == frame.size) {
-                    "Audio output was interrupted."
-                }
-            }
-        } finally {
-            outputRoute.detach(track)
-            track.release()
-        }
     }
 
     @SuppressLint("MissingPermission")
@@ -330,6 +293,42 @@ internal class AndroidVoice(
         playback(false, muted)
         // A blocking PCM read or write may still be unwinding on the audio thread.
         // UniFFI retains the Voice handle until those calls and their owner are released.
+    }
+}
+
+internal suspend fun AndroidAudioDevice.playMixed(playback: SharedPlayback) {
+    val channels = AudioFormat.CHANNEL_OUT_STEREO
+    val encoding = AudioFormat.ENCODING_PCM_FLOAT
+    val minimum = AudioTrack.getMinBufferSize(SAMPLE_RATE, channels, encoding)
+    val track = AudioTrack.Builder()
+        .setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setAudioFormat(AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
+            .setChannelMask(channels).setEncoding(encoding).build())
+        .setBufferSizeInBytes(maxOf(minimum, CAPTURE_FRAME * 2 * Float.SIZE_BYTES * 2))
+        .build()
+    try {
+        check(track.state == AudioTrack.STATE_INITIALIZED) { "Audio output unavailable." }
+        var volume = playbackVolume
+        track.setVolume(volume)
+        track.play()
+        outputRoute.attach(track)
+        while (kotlin.coroutines.coroutineContext.isActive) {
+            val latestVolume = playbackVolume
+            if (latestVolume != volume) {
+                track.setVolume(latestVolume)
+                volume = latestVolume
+            }
+            val frame = playback.nextFrame()
+            if (volume > 0f && !playback.isSilence(frame) && frame.hasAudibleVoice()) noteVoiceActivity()
+            check(track.write(frame, 0, frame.size, AudioTrack.WRITE_BLOCKING) == frame.size) {
+                "Audio output was interrupted."
+            }
+        }
+    } finally {
+        outputRoute.detach(track)
+        track.release()
     }
 }
 
