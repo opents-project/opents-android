@@ -85,6 +85,7 @@
     <string name="connected_offline_messages">离线留言</string>
     <string name="use_privilege_key">使用权限密钥</string>
     <string name="temporary_server_passwords">服务器临时密码</string>
+    <string name="invite">邀请</string>
     <string name="copy_server_invite">复制服务器邀请链接</string>
     <string name="share_server_invite">分享服务器邀请…</string>
     <string name="voice_output_paused">输出已静音，发言已暂停</string>
@@ -299,6 +300,7 @@
     <string name="tree_output_muted">扬声器已关闭</string>
     <string name="tree_copy_room_invite">复制房间邀请链接</string>
     <string name="tree_send_private_message">发送私聊</string>
+    <string name="connected_submenu">子菜单</string>
     <string name="connected_menu_back">返回</string>
     <string name="host_message">主机消息</string>
     <string name="confirm_host_message">确定</string>

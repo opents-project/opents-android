@@ -85,6 +85,7 @@
     <string name="connected_offline_messages">Offline Messages</string>
     <string name="use_privilege_key">Use Privilege Key</string>
     <string name="temporary_server_passwords">Temporary Server Passwords</string>
+    <string name="invite">Invite</string>
     <string name="copy_server_invite">Copy server invite link</string>
     <string name="share_server_invite">Share server invite…</string>
     <string name="voice_output_paused">Output muted · voice paused</string>
@@ -299,6 +300,7 @@
     <string name="tree_output_muted">Speakers off</string>
     <string name="tree_copy_room_invite">Copy room invite link</string>
     <string name="tree_send_private_message">Send private message</string>
+    <string name="connected_submenu">Submenu</string>
     <string name="connected_menu_back">Back</string>
     <string name="host_message">Host Message</string>
     <string name="confirm_host_message">OK</string>

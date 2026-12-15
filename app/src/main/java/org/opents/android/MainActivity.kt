@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -121,7 +122,7 @@ private enum class ServerPanel {
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
 
-private enum class ConnectedMenu { MAIN, ROOM_ACTIONS, BOOKMARKS }
+private enum class ConnectedMenu { MAIN, ROOM_ACTIONS, BOOKMARKS, INVITE }
 
 private val roomManagementActions = listOf(
     R.string.edit_room to RoomEditorAction.EDIT,
@@ -176,7 +177,9 @@ private fun ConnectedMenuItem(
         val error = MaterialTheme.colorScheme.error
         MenuDefaults.itemColors(textColor = error, leadingIconColor = error)
     } else MenuDefaults.itemColors()
+    val submenu = if (opensSubmenu) stringResource(R.string.connected_submenu) else null
     DropdownMenuItem(
+        modifier = if (submenu != null) Modifier.semantics { stateDescription = submenu } else Modifier,
         text = { Text(stringResource(label)) },
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
         trailingIcon = if (opensSubmenu) {
@@ -421,26 +424,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                         ConnectedMenuItem(R.string.temporary_server_passwords, R.drawable.ic_menu_clock, enabled = ready) {
                                             openPanel(ServerPanel.TEMPORARY_PASSWORDS)
                                         }
-                                        serverInvite?.let { invite ->
-                                            ConnectedMenuItem(R.string.copy_server_invite, R.drawable.ic_menu_link) {
-                                                menu = null
-                                                copyPublicText(context, R.string.copy_server_invite, invite)
-                                            }
-                                        }
-                                        if (serverInvite != null && currentRoom != null) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.copy_room_invite_named, currentRoom.name)) },
-                                                leadingIcon = { HomeIcon(R.drawable.ic_menu_link) },
-                                                onClick = {
-                                                    menu = null
-                                                    copyRoomInvite(context, model, state, currentRoom, global = true)
-                                                },
-                                            )
-                                        }
-                                        serverInvite?.let { invite ->
-                                            ConnectedMenuItem(R.string.share_server_invite, R.drawable.ic_diagnostics_share) {
-                                                menu = null
-                                                shareInvite(context, invite)
+                                        if (serverInvite != null) {
+                                            ConnectedMenuItem(R.string.invite, R.drawable.ic_menu_link, opensSubmenu = true) {
+                                                menu = ConnectedMenu.INVITE
                                             }
                                         }
                                         ConnectedMenuItem(R.string.disconnect, R.drawable.ic_menu_disconnect, destructive = true) {
@@ -467,6 +453,32 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                             }
                                             ConnectedMenuItem(action.label, icon, enabled = action != RoomTreeAction.CREATE || ready) {
                                                 openPanel(action.panel())
+                                            }
+                                        }
+                                    }
+                                    ConnectedMenu.INVITE -> {
+                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
+                                        if (serverInvite == null) {
+                                            Text(stringResource(R.string.operation_connection_unavailable), Modifier.padding(16.dp))
+                                        } else {
+                                            ConnectedMenuItem(R.string.copy_server_invite, R.drawable.ic_menu_link) {
+                                                menu = null
+                                                copyPublicText(context, R.string.copy_server_invite, serverInvite)
+                                            }
+                                            if (currentRoom != null) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.copy_room_invite_named, currentRoom.name),
+                                                        maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                                    leadingIcon = { HomeIcon(R.drawable.ic_menu_link) },
+                                                    onClick = {
+                                                        menu = null
+                                                        copyRoomInvite(context, model, state, currentRoom, global = true)
+                                                    },
+                                                )
+                                            }
+                                            ConnectedMenuItem(R.string.share_server_invite, R.drawable.ic_diagnostics_share) {
+                                                menu = null
+                                                shareInvite(context, serverInvite)
                                             }
                                         }
                                     }
