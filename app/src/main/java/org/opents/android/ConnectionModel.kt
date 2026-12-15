@@ -38,6 +38,7 @@ import uniffi.opents_core.OfflineMessageAction
 import uniffi.opents_core.OfflineMessageResponse
 import uniffi.opents_core.Session
 import uniffi.opents_core.Snapshot
+import uniffi.opents_core.SnapshotUpdate
 import uniffi.opents_core.storedIdentityUid
 import uniffi.opents_core.exportIdentityBackup
 import uniffi.opents_core.parseIdentityExport
@@ -1034,41 +1035,49 @@ class ConnectionModel internal constructor(
                 connectionChatIdentity = storedIdentityUid(identity)
                 val initialDeadline = SystemClock.elapsedRealtime() + 35_000
                 var lastReady: Snapshot? = null
+                var latest: SnapshotUpdate? = null
                 while (true) {
-                    val state = connected.snapshot()
-                    if (state.reconnecting || lastReady?.audioGeneration != state.audioGeneration) {
-                        pokes.retainSession(notificationConnection, state.audioGeneration.takeUnless { state.reconnecting })
+                    val change = connected.snapshotIfChanged(latest?.revision)
+                    val state = checkNotNull(change ?: latest).snapshot
+                    if (change != null) {
+                        latest = change
+                        if (state.reconnecting || lastReady?.audioGeneration != state.audioGeneration) {
+                            pokes.retainSession(notificationConnection, state.audioGeneration.takeUnless { state.reconnecting })
+                        }
+                        snapshot = visibleSnapshot(lastReady, state)
                     }
-                    snapshot = visibleSnapshot(lastReady, state)
                     synchronizeAway()
-                    memberGroupAccess.retain { memberGroupContext(it.target, state) == it }
-                    if (!state.reconnecting && state.currentRoom != null) {
-                        val account = state.connectedChatAccount()
-                        if (account != chatAccount) {
-                            endTalk()
-                            readingChat = null
-                            if (account != null) {
-                                chatHistory.open(account)
-                                talkGroups.migrate(account, state.server)
+                    if (change != null) {
+                        memberGroupAccess.retain { memberGroupContext(it.target, state) == it }
+                        if (!state.reconnecting && state.currentRoom != null) {
+                            val account = state.connectedChatAccount()
+                            if (account != chatAccount) {
+                                endTalk()
+                                readingChat = null
+                                if (account != null) {
+                                    chatHistory.open(account)
+                                    talkGroups.migrate(account, state.server)
+                                }
+                                chatAccount = account
                             }
-                            chatAccount = account
+                        }
+                        if ((recordingVoice || recordingPending) && !state.reconnecting &&
+                            lastReady?.currentRoom != state.currentRoom) {
+                            stopRecording()
+                        }
+                        if (state.reconnecting || state.error != null) {
+                            updateRoomCues(null)
+                        } else if (state.server.isNotEmpty()) {
+                            state.currentRoom?.let { room ->
+                                updateRoomCues(RoomPresence(room, state.peerIds.toSet()))
+                            }
+                        }
+                        if (!state.reconnecting && state.currentRoom != null) lastReady = state
+                        if (state.reconnecting || hostMessagePrompt?.generation?.let { it != state.audioGeneration } == true) {
+                            hostMessagePrompt = null
                         }
                     }
-                    if ((recordingVoice || recordingPending) && !state.reconnecting &&
-                        lastReady?.currentRoom != state.currentRoom) {
-                        stopRecording()
-                    }
-                    if (state.reconnecting || state.error != null) {
-                        updateRoomCues(null)
-                    } else if (state.server.isNotEmpty()) {
-                        state.currentRoom?.let { room ->
-                            updateRoomCues(RoomPresence(room, state.peerIds.toSet()))
-                        }
-                    }
-                    if (!state.reconnecting && state.currentRoom != null) lastReady = state
-                    if (state.reconnecting || hostMessagePrompt?.generation?.let { it != state.audioGeneration } == true) {
-                        hostMessagePrompt = null
-                    }
+                    // Inboxes, timeouts and audio advance independently of room state.
                     val hostMessageServer = state.serverKey
                     if (!state.reconnecting && state.currentRoom != null && hostMessageServer != null) {
                         connected.takeHostMessage(state.audioGeneration)?.let { message ->
