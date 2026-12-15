@@ -51,7 +51,7 @@ internal class BookmarkEdit(val original: Bookmark, val create: Boolean) {
 
 class ConnectionModel internal constructor(
     application: Application,
-    private val pokes: PokeInbox,
+    internal val pokes: PokeInbox,
 ) : AndroidViewModel(application) {
     private var privilegeKeyServer: String? = null
     var privilegeKey by mutableStateOf("")

@@ -137,13 +137,18 @@ internal fun TalkGroupPanel(
                 IconButton(onClick = toggleFullScreen) {
                     Icon(painterResource(R.drawable.ic_talk_fullscreen_exit), stringResource(R.string.talk_exit_fullscreen))
                 }
+                // Reserve the badge width even when empty so an incoming poke cannot resize
+                // the pads under a held finger. Keep the exit button in its usual position.
+                val hasPokes = owner.pokes.entries.isNotEmpty()
+                PokeButton(owner.pokes)
                 val pauseNotice = when (owner.transmissionMode) {
                     TransmissionMode.VOICE_ACTIVATION -> R.string.talk_room_paused_automatic
                     TransmissionMode.CONTINUOUS -> R.string.talk_room_paused_continuous
                     TransmissionMode.PUSH_TO_TALK -> R.string.talk_room_paused
                 }
-                Text(stringResource(pauseNotice), style = MaterialTheme.typography.labelMedium,
+                Text(stringResource(pauseNotice), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!hasPokes) Spacer(Modifier.width(48.dp))
             }
             FullScreenTalkButtons(groups.groups, owner, models, blockedNotice, requestPermission)
         }
