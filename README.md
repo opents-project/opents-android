@@ -13,7 +13,7 @@ cargo install --locked --version 4.1.2 cargo-ndk
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-The native build targets arm64 and x86_64. Pass `arm64-v8a` or `x86_64` to build the core for only one ABI in a clean checkout. The app targets Android API 26 and newer.
+The native build uses Cargo’s release profile for arm64 and x86_64 in all APKs. Only host-side binding generation uses debug artifacts. Pass `arm64-v8a` or `x86_64` to build the core for only one ABI in a clean checkout. The app targets Android API 26 and newer.
 
 ## Updates
 

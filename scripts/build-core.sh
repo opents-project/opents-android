@@ -18,6 +18,6 @@ for abi in "${abis[@]}"; do
     export OPENTS_ANDROID_ABI="$abi"
     export CMAKE_TOOLCHAIN_FILE="$PWD/scripts/android-toolchain.cmake"
     cd vendor/core
-    cargo ndk -P 26 -t "$abi" -o "$output/jniLibs" build --locked --lib
+    cargo ndk -P 26 -t "$abi" -o "$output/jniLibs" build --locked --release --lib
   )
 done
