@@ -59,6 +59,13 @@ import kotlin.math.sqrt
 
 private const val HOLD_ONLY_ACTIVATION_MILLIS = 150L
 
+internal fun talkBlockedNotice(reconnecting: Boolean, microphoneMuted: Boolean, outputMuted: Boolean): Int? = when {
+    reconnecting -> R.string.reconnecting
+    microphoneMuted -> R.string.talk_microphone_muted
+    outputMuted -> R.string.voice_output_paused
+    else -> null
+}
+
 private val talkEditorGroupSaver = Saver<TalkGroup?, String>(
     save = { group -> encodeTalkGroups(listOfNotNull(group)) },
     restore = { decodeTalkGroups(it).singleOrNull() },
@@ -121,13 +128,8 @@ internal fun TalkGroupPanel(
             history.stop()
         }
     }
-    val microphoneMuted = owner.microphoneMuted
-    val outputMuted = owner.outputMuted
-    val blockedNotice = when {
-        microphoneMuted -> R.string.talk_microphone_muted
-        outputMuted -> R.string.voice_output_paused
-        else -> null
-    }
+    val reconnecting = owner.snapshot?.reconnecting == true
+    val blockedNotice = talkBlockedNotice(reconnecting, owner.microphoneMuted, owner.outputMuted)
     val requestPermission = rememberSpeechPermissionRequest()
     if (fullScreen) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeGestures.only(WindowInsetsSides.Bottom))) {
@@ -241,7 +243,7 @@ internal fun TalkGroupPanel(
                 }
             } else {
                 Column {
-                    if (blockedNotice != null) {
+                    if (blockedNotice != null && !reconnecting) {
                         Text(
                             stringResource(blockedNotice),
                             Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp)

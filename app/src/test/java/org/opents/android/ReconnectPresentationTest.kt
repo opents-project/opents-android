@@ -2,6 +2,7 @@ package org.opents.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.opents_core.Snapshot
@@ -18,9 +19,13 @@ class ReconnectPresentationTest {
         assertEquals("Fixture", interrupted.server)
         assertEquals(2uL, interrupted.audioGeneration)
         assertTrue(interrupted.reconnecting)
+        assertEquals(R.string.reconnecting, talkBlockedNotice(interrupted.reconnecting, false, false))
 
         val resumed = visibleSnapshot(interrupted, connected.copy(audioGeneration = 2uL))
         assertEquals(4uL, resumed.currentRoom)
         assertFalse(resumed.reconnecting)
+        assertNull(talkBlockedNotice(resumed.reconnecting, false, false))
+        assertEquals(R.string.talk_microphone_muted, talkBlockedNotice(resumed.reconnecting, true, false))
+        assertEquals(R.string.voice_output_paused, talkBlockedNotice(resumed.reconnecting, false, true))
     }
 }
