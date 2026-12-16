@@ -432,7 +432,7 @@ fun RoomFiles(
 }
 
 @Composable
-private fun QuotaUsage(label: Int, used: ULong, limitMib: ULong?) {
+internal fun QuotaUsage(label: Int, used: ULong, limitMib: ULong?) {
     val context = LocalContext.current
     val usage = Formatter.formatFileSize(context, used.coerceAtMost(Long.MAX_VALUE.toULong()).toLong())
     val detail = if (limitMib == null) {

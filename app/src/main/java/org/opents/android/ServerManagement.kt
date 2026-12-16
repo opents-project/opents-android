@@ -35,6 +35,9 @@ internal class ServerAdminTarget(
 }
 
 private enum class ServerAdminPage(val title: Int, val icon: Int) {
+    PROPERTIES(R.string.admin_properties, R.drawable.ic_menu_settings),
+    MEMBERS(R.string.admin_members, R.drawable.ic_menu_contacts),
+    LOG(R.string.admin_log, R.drawable.ic_menu_diagnostics),
     BANS(R.string.server_bans, R.drawable.ic_tree_blocked),
     COMPLAINTS(R.string.server_complaints, R.drawable.ic_menu_envelope),
 }
@@ -83,6 +86,9 @@ internal fun ServerManagement(target: ServerAdminTarget, close: () -> Unit) {
                             when (page) {
                                 null -> if (wide) Text(stringResource(R.string.admin_choose),
                                     Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                ServerAdminPage.PROPERTIES -> ServerPropertyEditor(target)
+                                ServerAdminPage.MEMBERS -> ServerMembers(target)
+                                ServerAdminPage.LOG -> ServerLog(target)
                                 ServerAdminPage.BANS -> BanList(target)
                                 ServerAdminPage.COMPLAINTS -> ComplaintList(target)
                             }

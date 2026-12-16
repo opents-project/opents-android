@@ -1,0 +1,23 @@
+<resources>
+    <string name="admin_properties">Server properties</string>
+    <string name="admin_members">Member database</string>
+    <string name="admin_log">Server log</string>
+    <string name="admin_welcome">Welcome message</string>
+    <string name="admin_maximum">Maximum clients (0–65535)</string>
+    <string name="admin_saved">Saved</string>
+    <string name="admin_search">Search loaded entries</string>
+    <string name="admin_more">Load more</string>
+    <string name="admin_empty">No matching entries</string>
+    <string name="admin_last">Last connected · %1$s</string>
+    <string name="admin_level">Level</string>
+    <string name="admin_category">Category</string>
+    <string name="admin_all">All</string>
+    <string name="admin_pick">Choose</string>
+    <string name="admin_create">Create</string>
+    <string name="admin_member">Member</string>
+    <string name="admin_server_group">Server group</string>
+    <string name="admin_room_group">Room group</string>
+    <string name="admin_copy">Copy</string>
+    <string name="admin_edit">Edit</string>
+    <string name="admin_add">Add</string>
+</resources>

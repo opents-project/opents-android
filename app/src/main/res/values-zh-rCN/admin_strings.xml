@@ -1,0 +1,23 @@
+<resources>
+    <string name="admin_properties">服务器属性</string>
+    <string name="admin_members">成员数据库</string>
+    <string name="admin_log">服务器日志</string>
+    <string name="admin_welcome">欢迎消息</string>
+    <string name="admin_maximum">最大连接数（0–65535）</string>
+    <string name="admin_saved">已保存</string>
+    <string name="admin_search">搜索已加载的条目</string>
+    <string name="admin_more">加载更多</string>
+    <string name="admin_empty">没有匹配的条目</string>
+    <string name="admin_last">上次连接 · %1$s</string>
+    <string name="admin_level">级别</string>
+    <string name="admin_category">类别</string>
+    <string name="admin_all">全部</string>
+    <string name="admin_pick">选择</string>
+    <string name="admin_create">创建</string>
+    <string name="admin_member">成员</string>
+    <string name="admin_server_group">服务器组</string>
+    <string name="admin_room_group">房间组</string>
+    <string name="admin_copy">复制</string>
+    <string name="admin_edit">编辑</string>
+    <string name="admin_add">添加</string>
+</resources>
