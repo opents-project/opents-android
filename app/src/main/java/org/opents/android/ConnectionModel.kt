@@ -1045,7 +1045,7 @@ class ConnectionModel internal constructor(
             fun observeConnection(connected: Boolean, lost: Boolean) {
                 if (attempt != connectionAttempt ||
                     !disconnectAlert.observe(connected, lost, voiceApp.voiceActivityResumed)) return
-                val heading = getApplication<Application>().getString(R.string.cue_disconnected)
+                val heading = getApplication<Application>().getString(R.string.unexpected_disconnect)
                 alerts.post(NotificationEvent(NotificationKind.DISCONNECT, notificationConnection,
                     serverName, heading, ""))
             }

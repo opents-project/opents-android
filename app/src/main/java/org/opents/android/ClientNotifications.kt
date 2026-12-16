@@ -30,13 +30,13 @@ enum class NotificationKind(val channel: String, val title: Int) {
     DIRECT("direct_messages", R.string.direct_notifications),
     ROOM("room_messages", R.string.room_notifications),
     SERVER("server_messages", R.string.server_notifications),
-    DISCONNECT("disconnects", R.string.cue_disconnected),
+    DISCONNECT("disconnects", R.string.unexpected_disconnect),
     POKE("pokes", R.string.poke_notifications),
     TALK_GROUP("whispers", R.string.talk_group_notifications);
 
     val isChat get() = this == DIRECT || this == ROOM || this == SERVER
 
-    internal fun defaultEnabled(messages: Boolean) = !isChat || messages
+    internal fun defaultEnabled(messages: Boolean?) = !isChat || (messages ?: (this == DIRECT))
 
     companion object {
         internal fun fromReceipt(name: String, key: String?) = when (name) {
@@ -90,7 +90,7 @@ class ClientNotifications(private val app: Context) {
         set(value) { preferences.edit().putBoolean("enabled", value).apply() }
 
     fun enabled(kind: NotificationKind) = preferences.getBoolean(
-        kind.channel, kind.defaultEnabled(preferences.getBoolean("messages", true)),
+        kind.channel, kind.defaultEnabled(preferences.all["messages"] as? Boolean),
     )
 
     fun setEnabled(kind: NotificationKind, enabled: Boolean) {

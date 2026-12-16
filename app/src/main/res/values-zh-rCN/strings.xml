@@ -185,6 +185,7 @@
     <string name="notifications">通知</string>
     <string name="app_settings">设置</string>
     <string name="background_notifications">后台活动提醒</string>
+    <string name="unexpected_disconnect">与服务器的连接意外中断</string>
     <string name="direct_notifications">私聊消息</string>
     <string name="room_notifications">房间消息</string>
     <string name="server_notifications">服务器消息</string>

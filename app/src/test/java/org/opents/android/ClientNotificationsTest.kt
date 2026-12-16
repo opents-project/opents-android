@@ -11,6 +11,7 @@ class ClientNotificationsTest {
         scopes.forEach {
             val kind = it.notificationKind()
             assertTrue(kind.isChat)
+            assertEquals(it is ChatScope.Direct, kind.defaultEnabled(null))
             assertFalse(kind.defaultEnabled(false))
             assertTrue(kind.defaultEnabled(true))
             assertEquals(kind, NotificationKind.fromReceipt("CHAT", it.draftKey()))
