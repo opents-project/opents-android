@@ -547,6 +547,15 @@ class ConnectionModel internal constructor(
         return target.memberIn(target.session.snapshot())
     }
 
+    internal fun manageMember(target: MemberGroupTarget, action: MemberAction) {
+        command { current, generation ->
+            if (!visible || !selected || current !== target.session || generation != target.generation ||
+                target.memberIn(snapshot)?.isSelf != false
+            ) return@command OperationIssue(R.string.member_unavailable)
+            action.send(target)
+        }
+    }
+
     internal data class MemberGroupContext(
         val target: MemberGroupTarget,
         val actorRoom: ULong,

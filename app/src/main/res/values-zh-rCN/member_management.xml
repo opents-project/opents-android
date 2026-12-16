@@ -1,0 +1,10 @@
+<resources>
+    <string name="member_move_to_room">移动到房间</string>
+    <string name="member_kick_room">踢出房间</string>
+    <string name="member_kick_server">踢出服务器</string>
+    <string name="member_find_room">搜索房间</string>
+    <string name="member_no_rooms">没有匹配的房间</string>
+    <string name="member_move_confirm">将 %1$s 移动到「%2$s」？</string>
+    <string name="member_kick_room_confirm">将 %1$s 踢出当前房间？该成员将返回服务器默认房间。</string>
+    <string name="member_kick_server_confirm">将 %1$s 踢出服务器？该成员将断开连接。</string>
+</resources>

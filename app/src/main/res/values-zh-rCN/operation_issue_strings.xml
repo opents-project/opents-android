@@ -22,6 +22,7 @@
     <string name="operation_parent_unavailable">上级房间不可用。</string>
     <string name="operation_position_unavailable">所选房间位置不可用。</string>
     <string name="operation_room_own_parent">房间不能移动到自身下方。</string>
+    <string name="operation_member_changed_rooms">该成员已切换房间，请重新选择成员。</string>
     <string name="operation_member_already_in_room">成员已在该房间。</string>
     <string name="operation_room_name_required">请输入房间名称。</string>
     <string name="operation_invalid_topic">请输入单行主题，UTF-8 编码后最多 255 字节。</string>

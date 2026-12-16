@@ -63,6 +63,9 @@ internal fun MemberPlayback(
     var speaking by remember(generation, member.databaseId) { mutableStateOf(false) }
     var writingComplaint by remember { mutableStateOf(false) }
     var assigningGroups by remember { mutableStateOf<Pair<GroupKind, MemberGroupTarget>?>(null) }
+    var management by remember(model, generation, member.clientId, member.databaseId, member.uid) {
+        mutableStateOf<ManagementRequest?>(null)
+    }
     var showPoke by remember { mutableStateOf(false) }
     var removeAvatar by remember { mutableStateOf(false) }
     val chooseAvatar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
@@ -301,11 +304,15 @@ internal fun MemberPlayback(
                     TextButton(enabled = canAct && member.databaseId != 0uL, onClick = { writingComplaint = true }) {
                         Text(stringResource(R.string.report_member, member.name))
                     }
+                    MemberManagement(model, member, canAct) { management = it }
                 }
             }
         }
     }
 
+    management?.let {
+        MemberManagementDialog(model, it, onSubmitted = onClose) { management = null }
+    }
     assigningGroups?.let { (kind, target) ->
         MemberGroupAssignmentDialog(model, kind, target) { assigningGroups = null }
     }

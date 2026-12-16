@@ -85,7 +85,9 @@ internal data class OperationIssue(
                 "Server denied permission", "You lack permission to poke this member." -> R.string.operation_permission_denied
                 "You lack permission to send this message." -> R.string.chat_send_permission_denied
                 "Your current room has changed." -> R.string.operation_room_changed
-                "The recipient is no longer available." -> R.string.member_unavailable
+                "Member changed rooms" -> R.string.operation_member_changed_rooms
+                "Permission request timed out" -> R.string.operation_not_confirmed
+                "Member is no longer available", "The recipient is no longer available." -> R.string.member_unavailable
                 "The server did not allow this nickname change." -> R.string.operation_permission_denied
                 "Room change timed out" -> R.string.operation_join_not_confirmed
                 "No confirmation. Check the room list before retrying." -> R.string.operation_room_not_confirmed

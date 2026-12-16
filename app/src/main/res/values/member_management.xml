@@ -1,0 +1,10 @@
+<resources>
+    <string name="member_move_to_room">Move to room</string>
+    <string name="member_kick_room">Kick from room</string>
+    <string name="member_kick_server">Kick from server</string>
+    <string name="member_find_room">Search rooms</string>
+    <string name="member_no_rooms">No matching rooms</string>
+    <string name="member_move_confirm">Move %1$s to “%2$s”?</string>
+    <string name="member_kick_room_confirm">Kick %1$s from this room? They will return to the server’s default room.</string>
+    <string name="member_kick_server_confirm">Disconnect %1$s from this server?</string>
+</resources>

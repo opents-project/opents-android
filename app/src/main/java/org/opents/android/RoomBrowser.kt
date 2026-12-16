@@ -356,6 +356,10 @@ private fun TreeMemberRow(
     var showingQuality by remember(generation, member.clientId, member.databaseId, member.uid, ready) {
         mutableStateOf(false)
     }
+    var management by remember(model, generation, roomId, member.clientId, member.databaseId, member.uid) {
+        mutableStateOf<ManagementRequest?>(null)
+    }
+    management?.let { MemberManagementDialog(model, it) { management = null } }
     val heading = stringResource(R.string.member_quality_details, member.name)
     val ping = memberPing(quality)
     val loss = memberSummaryLoss(quality)
@@ -397,6 +401,10 @@ private fun TreeMemberRow(
                             enabled = ready,
                             onClick = { showMenu = false; openChat(member) },
                         )
+                    }
+                    MemberManagement(model, member, ready, menu = true) {
+                        showMenu = false
+                        management = it
                     }
                 }
                 val status = treePresence(
@@ -549,7 +557,7 @@ private fun GroupBadge(letter: String, names: List<String>, tint: Color) {
         .semantics { stateDescription = names.joinToString() }.padding(horizontal = 4.dp),
         style = MaterialTheme.typography.labelSmall, color = tint)
 }
-private fun orderedRooms(rooms: List<Room>): List<Pair<Room, Int>> = buildList {
+internal fun orderedRooms(rooms: List<Room>): List<Pair<Room, Int>> = buildList {
     val groups = rooms.groupBy { it.parent }
     val seen = mutableSetOf<ULong>()
     fun visit(parent: ULong, depth: Int) {

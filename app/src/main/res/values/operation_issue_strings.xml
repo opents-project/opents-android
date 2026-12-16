@@ -22,6 +22,7 @@
     <string name="operation_parent_unavailable">The parent room is unavailable.</string>
     <string name="operation_position_unavailable">The selected room position is unavailable.</string>
     <string name="operation_room_own_parent">A room cannot be moved inside itself.</string>
+    <string name="operation_member_changed_rooms">This member has changed rooms. Select the member again.</string>
     <string name="operation_member_already_in_room">The member is already in the room.</string>
     <string name="operation_room_name_required">Enter a room name.</string>
     <string name="operation_invalid_topic">Enter a single-line topic of up to 255 UTF-8 bytes.</string>
