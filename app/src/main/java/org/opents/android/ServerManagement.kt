@@ -36,9 +36,9 @@ internal class ServerAdminTarget(
 
 private enum class ServerAdminPage(val title: Int, val icon: Int) {
     PROPERTIES(R.string.admin_properties, R.drawable.ic_menu_settings),
-    MEMBERS(R.string.admin_members, R.drawable.ic_menu_contacts),
-    LOG(R.string.admin_log, R.drawable.ic_menu_diagnostics),
     KEYS(R.string.admin_keys, R.drawable.ic_menu_key),
+    LOG(R.string.admin_log, R.drawable.ic_menu_diagnostics),
+    MEMBERS(R.string.admin_members, R.drawable.ic_menu_contacts),
     EFFECTIVE(R.string.admin_effective, R.drawable.ic_menu_identity),
     DIRECT(R.string.admin_direct, R.drawable.ic_menu_press_key),
     GROUPS(R.string.admin_groups, R.drawable.ic_menu_contacts),

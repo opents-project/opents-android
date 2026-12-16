@@ -53,6 +53,8 @@ internal class AdminTask(private val target: ServerAdminTarget, private val scop
         return result
     }
 
+    fun fail(label: Int) { issue = OperationIssue(label) }
+
     fun failed(error: String?, denied: Boolean = false, permission: UInt? = null): Boolean {
         issue = when {
             denied -> OperationIssue(R.string.operation_permission_denied, permission)

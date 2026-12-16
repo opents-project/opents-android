@@ -47,7 +47,7 @@ internal fun EffectivePermissions(target: ServerAdminTarget) {
         member = chosen?.takeIf { it in members }
         if (chosen == null) return@run
         if (member == null) {
-            failed("Member is no longer available")
+            fail(R.string.member_unavailable)
             return@run
         }
         val result = request { memberPermissionOverview(chosen.client, chosen.database, chosen.room, it) }
