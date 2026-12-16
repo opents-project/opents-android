@@ -20,4 +20,10 @@
     <string name="admin_copy">Copy</string>
     <string name="admin_edit">Edit</string>
     <string name="admin_add">Add</string>
+    <string name="admin_keys">Privilege keys</string>
+    <string name="admin_revoke">Revoke key</string>
+    <string name="admin_revoke_check">Revoke the key ending in %1$s?</string>
+    <string name="admin_key_created">Key created</string>
+    <string name="admin_key_none">No assignable groups</string>
+    <string name="admin_group">Group</string>
 </resources>

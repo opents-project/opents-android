@@ -20,4 +20,10 @@
     <string name="admin_copy">复制</string>
     <string name="admin_edit">编辑</string>
     <string name="admin_add">添加</string>
+    <string name="admin_keys">权限密钥</string>
+    <string name="admin_revoke">撤销密钥</string>
+    <string name="admin_revoke_check">撤销末尾为 %1$s 的密钥？</string>
+    <string name="admin_key_created">密钥已创建</string>
+    <string name="admin_key_none">没有可分配的组</string>
+    <string name="admin_group">权限组</string>
 </resources>
