@@ -54,6 +54,24 @@ class MemberActionTest {
             memberDestinations(rooms, 2uL))
     }
 
+    @Test fun oneHourBanUsesDedicatedServerCommand() = runBlocking {
+        assertNull(MemberAction.BanOneHour.send(target))
+        assertEquals(listOf(MemberModeration.BAN_ONE_HOUR), calls)
+    }
+
+    @Test fun managementStopsWhenTabChangesOrSessionReconnects() {
+        var selected = true
+        val admin = ServerAdminTarget(session, 8uL, "Fixture") { selected }
+        assertTrue(admin.isCurrent())
+        selected = false
+        assertFalse(admin.isCurrent())
+        selected = true
+        live = connected.copy(audioGeneration = 9uL)
+        assertFalse(admin.isCurrent())
+        live = connected.copy(reconnecting = true)
+        assertFalse(admin.isCurrent())
+    }
+
     @Test fun invalidDestinationNeverSends() = runBlocking {
         assertEquals(R.string.operation_member_already_in_room, MemberAction.Move(2uL).send(target)?.label)
         assertEquals(R.string.operation_room_unavailable, MemberAction.Move(3uL).send(target)?.label)
@@ -70,7 +88,7 @@ class MemberActionTest {
             connected.copy(rooms = listOf(room(2uL, guest.copy(isSelf = true)))),
         )) {
             live = state
-            for (action in listOf(MemberAction.Move(1uL), MemberAction.KickRoom, MemberAction.KickServer)) {
+            for (action in listOf(MemberAction.Move(1uL), MemberAction.KickRoom, MemberAction.KickServer, MemberAction.BanOneHour)) {
                 assertEquals(R.string.member_unavailable, action.send(target)?.label)
             }
         }

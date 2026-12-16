@@ -19,6 +19,7 @@ internal enum class ManagementOption(val label: Int) {
     MOVE(R.string.member_move_to_room),
     KICK_ROOM(R.string.member_kick_room),
     KICK_SERVER(R.string.member_kick_server),
+    BAN_ONE_HOUR(R.string.member_ban_hour),
 }
 
 internal data class ManagementRequest(val target: MemberGroupTarget, val option: ManagementOption)
@@ -110,6 +111,7 @@ internal fun MemberManagementDialog(
                     ManagementOption.MOVE -> stringResource(R.string.member_move_confirm, member.name, destination!!.path)
                     ManagementOption.KICK_ROOM -> stringResource(R.string.member_kick_room_confirm, member.name)
                     ManagementOption.KICK_SERVER -> stringResource(R.string.member_kick_server_confirm, member.name)
+                    ManagementOption.BAN_ONE_HOUR -> stringResource(R.string.member_ban_hour_confirm, member.name)
                 }
                 Text(message, Modifier.verticalScroll(rememberScrollState()))
             }
@@ -122,6 +124,7 @@ internal fun MemberManagementDialog(
                         ManagementOption.MOVE -> MemberAction.Move(destination!!.id)
                         ManagementOption.KICK_ROOM -> MemberAction.KickRoom
                         ManagementOption.KICK_SERVER -> MemberAction.KickServer
+                        ManagementOption.BAN_ONE_HOUR -> MemberAction.BanOneHour
                     }
                     submitted = true
                     dismiss()

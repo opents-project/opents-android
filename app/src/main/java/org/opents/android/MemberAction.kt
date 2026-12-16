@@ -5,8 +5,10 @@ import uniffi.opents_core.RoomChange
 
 internal sealed interface MemberAction {
     data class Move(val destination: ULong) : MemberAction
-    data object KickRoom : MemberAction
-    data object KickServer : MemberAction
+    sealed class Moderation(val operation: MemberModeration) : MemberAction
+    data object KickRoom : Moderation(MemberModeration.KICK_ROOM)
+    data object KickServer : Moderation(MemberModeration.KICK_SERVER)
+    data object BanOneHour : Moderation(MemberModeration.BAN_ONE_HOUR)
 
     // Keep the confirmed source and connection generation even if the room tree refreshes.
     suspend fun send(target: MemberGroupTarget): OperationIssue? {
@@ -21,9 +23,8 @@ internal sealed interface MemberAction {
                     target.generation,
                 )
             }
-            KickRoom, KickServer -> target.session.moderateMember(
-                if (this == KickRoom) MemberModeration.KICK_ROOM else MemberModeration.KICK_SERVER,
-                target.clientId, target.databaseId, target.roomId, target.generation,
+            is Moderation -> target.session.moderateMember(
+                operation, target.clientId, target.databaseId, target.roomId, target.generation,
             )
         }
         return failure?.let { OperationIssue.fromCore(it, R.string.operation_failed) }

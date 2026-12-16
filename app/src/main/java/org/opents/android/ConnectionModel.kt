@@ -435,6 +435,15 @@ class ConnectionModel internal constructor(
         }
     }
 
+    internal fun serverAdminTarget(): ServerAdminTarget? {
+        val current = session ?: return null
+        val state = snapshot ?: return null
+        if (!selected || state.reconnecting || state.currentRoom == null) return null
+        return ServerAdminTarget(current, state.audioGeneration, state.server) {
+            selected && session === current
+        }
+    }
+
     suspend fun listTemporaryPasswords(): uniffi.opents_core.TemporaryServerPasswordResponse {
         val current = session ?: return uniffi.opents_core.TemporaryServerPasswordResponse(emptyList(), "Connection unavailable.")
         val state = snapshot ?: return uniffi.opents_core.TemporaryServerPasswordResponse(emptyList(), "Connection unavailable.")

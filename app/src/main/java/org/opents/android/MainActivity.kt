@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class ServerPanel {
     MY_IDENTITY, NICKNAME, INBOX, TALK, TALK_POWER_REQUEST,
-    SHOW_CURRENT_ROOM, TEMPORARY_PASSWORDS, PRIVILEGE_KEY,
+    SHOW_CURRENT_ROOM, ADMIN, TEMPORARY_PASSWORDS, PRIVILEGE_KEY,
     TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
 }
 
@@ -418,6 +418,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                             openPanel(ServerPanel.INBOX)
                                         }
                                         HorizontalDivider()
+                                        ConnectedMenuItem(R.string.server_management, R.drawable.ic_home_server, enabled = ready) {
+                                            openPanel(ServerPanel.ADMIN)
+                                        }
                                         ConnectedMenuItem(R.string.use_privilege_key, R.drawable.ic_menu_key, enabled = ready) {
                                             openPanel(ServerPanel.PRIVILEGE_KEY)
                                         }
@@ -1084,6 +1087,7 @@ private fun Connected(
         if (room == null) selected = null
     }
     val context = LocalContext.current
+    var admin by remember(model, state.audioGeneration, state.reconnecting) { mutableStateOf<ServerAdminTarget?>(null) }
     var showTemporaryPasswords by remember { mutableStateOf(false) }
     var showTalkRequest by remember(state.serverKey, state.audioGeneration, state.currentRoom, state.reconnecting) {
         mutableStateOf(false)
@@ -1135,6 +1139,7 @@ private fun Connected(
                 quickJoin = null
                 roomEdit = null
                 offlineRecipient = null
+                admin = null
                 showTemporaryPasswords = false
                 showTalkRequest = false
                 showOfflineMessages = false
@@ -1148,6 +1153,7 @@ private fun Connected(
                 tab = 2
             }
             ServerPanel.SHOW_CURRENT_ROOM -> showCurrentRoom()
+            ServerPanel.ADMIN -> admin = model.serverAdminTarget()
             ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
             ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true
             ServerPanel.TREE_EXPAND, ServerPanel.TREE_COLLAPSE, ServerPanel.TREE_CREATE, null -> return@LaunchedEffect
@@ -1332,6 +1338,10 @@ private fun Connected(
                 readQuota = { model.readRoomFileQuota(server, state.identityUid, state.audioGeneration) },
             ) { files = null }
         }
+    }
+    admin?.let { target ->
+        if (state.currentRoom != null) ServerManagement(target) { admin = null }
+        else LaunchedEffect(target) { admin = null }
     }
     if (showTemporaryPasswords && !state.reconnecting) {
         key(state.audioGeneration) {

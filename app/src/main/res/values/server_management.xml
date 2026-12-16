@@ -1,0 +1,19 @@
+<resources>
+    <string name="member_ban_hour">Ban for one hour</string>
+    <string name="member_ban_hour_confirm">Disconnect %1$s and ban them for one hour? Their IP address may also be banned.</string>
+    <string name="server_management">Server management</string>
+    <string name="server_bans">Server bans</string>
+    <string name="server_complaints">Server complaints</string>
+    <string name="admin_choose">Choose a management option</string>
+    <string name="no_bans">No active bans</string>
+    <string name="unban">Remove ban</string>
+    <string name="ban_id">Ban #%1$s</string>
+    <string name="remove_ban_confirm">Remove ban #%1$s (%2$s)? Other rules may still prevent connections.</string>
+    <string name="ban_ip">IP pattern · %1$s</string>
+    <string name="ban_name">Name pattern · %1$s</string>
+    <string name="no_complaints">No complaints</string>
+    <string name="remove_complaint">Remove complaint</string>
+    <string name="remove_complaint_confirm">Remove the complaint from %1$s about %2$s?</string>
+    <string name="complaint_about">Complaint about %1$s</string>
+    <string name="complaint_by">Reported by %1$s · %2$s</string>
+</resources>
