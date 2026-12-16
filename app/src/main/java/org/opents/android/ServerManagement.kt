@@ -41,6 +41,7 @@ private enum class ServerAdminPage(val title: Int, val icon: Int) {
     KEYS(R.string.admin_keys, R.drawable.ic_menu_key),
     EFFECTIVE(R.string.admin_effective, R.drawable.ic_menu_identity),
     DIRECT(R.string.admin_direct, R.drawable.ic_menu_press_key),
+    GROUPS(R.string.admin_groups, R.drawable.ic_menu_contacts),
     BANS(R.string.server_bans, R.drawable.ic_tree_blocked),
     COMPLAINTS(R.string.server_complaints, R.drawable.ic_menu_envelope),
 }
@@ -95,6 +96,7 @@ internal fun ServerManagement(target: ServerAdminTarget, close: () -> Unit) {
                                 ServerAdminPage.KEYS -> PrivilegeKeys(target)
                                 ServerAdminPage.EFFECTIVE -> EffectivePermissions(target)
                                 ServerAdminPage.DIRECT -> DirectPermissions(target)
+                                ServerAdminPage.GROUPS -> PermissionGroups(target)
                                 ServerAdminPage.BANS -> BanList(target)
                                 ServerAdminPage.COMPLAINTS -> ComplaintList(target)
                             }

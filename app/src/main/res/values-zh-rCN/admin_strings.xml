@@ -40,4 +40,7 @@
     <string name="admin_catalog">权限目录</string>
     <string name="admin_catalog_missing">无法读取权限目录，请输入权限 ID。</string>
     <string name="admin_duplicate">此 ID 已分配。</string>
+    <string name="admin_groups">权限组</string>
+    <string name="admin_default_group">默认组</string>
+    <string name="admin_delete_group">删除权限组 %1$s？该组的权限也会移除。</string>
 </resources>

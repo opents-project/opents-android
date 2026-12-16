@@ -40,4 +40,7 @@
     <string name="admin_catalog">Permission catalog</string>
     <string name="admin_catalog_missing">Catalog unavailable. Enter a permission ID.</string>
     <string name="admin_duplicate">This ID is already assigned.</string>
+    <string name="admin_groups">Permission groups</string>
+    <string name="admin_default_group">Default group</string>
+    <string name="admin_delete_group">Delete group %1$s? This removes its permissions.</string>
 </resources>
