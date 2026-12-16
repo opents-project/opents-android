@@ -26,4 +26,18 @@
     <string name="admin_key_created">Key created</string>
     <string name="admin_key_none">No assignable groups</string>
     <string name="admin_group">Group</string>
+    <string name="admin_effective">Effective permissions</string>
+    <string name="admin_search_permission">Permission name or ID</string>
+    <string name="admin_room_member">Room member</string>
+    <string name="admin_negated">Negated</string>
+    <string name="admin_skip">Skip</string>
+    <string name="admin_applied">Effective</string>
+    <string name="admin_permissions">Permissions</string>
+    <string name="admin_direct">Direct permissions</string>
+    <string name="admin_dbid">Member database ID</string>
+    <string name="admin_permission_id">Permission ID</string>
+    <string name="admin_value">Permission value</string>
+    <string name="admin_catalog">Permission catalog</string>
+    <string name="admin_catalog_missing">Catalog unavailable. Enter a permission ID.</string>
+    <string name="admin_duplicate">This ID is already assigned.</string>
 </resources>

@@ -26,4 +26,18 @@
     <string name="admin_key_created">密钥已创建</string>
     <string name="admin_key_none">没有可分配的组</string>
     <string name="admin_group">权限组</string>
+    <string name="admin_effective">有效权限</string>
+    <string name="admin_search_permission">权限名称或 ID</string>
+    <string name="admin_room_member">房间成员</string>
+    <string name="admin_negated">否定</string>
+    <string name="admin_skip">跳过</string>
+    <string name="admin_applied">生效</string>
+    <string name="admin_permissions">权限</string>
+    <string name="admin_direct">直接权限</string>
+    <string name="admin_dbid">成员数据库 ID</string>
+    <string name="admin_permission_id">权限 ID</string>
+    <string name="admin_value">权限值</string>
+    <string name="admin_catalog">权限目录</string>
+    <string name="admin_catalog_missing">无法读取权限目录，请输入权限 ID。</string>
+    <string name="admin_duplicate">此 ID 已分配。</string>
 </resources>
