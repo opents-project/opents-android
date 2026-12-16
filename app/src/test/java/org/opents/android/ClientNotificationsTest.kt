@@ -1,0 +1,35 @@
+package org.opents.android
+
+import org.junit.Assert.*
+import org.junit.Test
+import uniffi.opents_core.ChatScope
+
+class ClientNotificationsTest {
+    @Test fun splitChatPreferencesAndLegacyReceipts() {
+        val scopes = listOf(ChatScope.Direct(1u, "uid"), ChatScope.Room(4uL), ChatScope.Server)
+        assertEquals(3, scopes.map { it.notificationKind().channel }.distinct().size)
+        scopes.forEach {
+            val kind = it.notificationKind()
+            assertTrue(kind.isChat)
+            assertFalse(kind.defaultEnabled(false))
+            assertTrue(kind.defaultEnabled(true))
+            assertEquals(kind, NotificationKind.fromReceipt("CHAT", it.draftKey()))
+            assertEquals(kind, NotificationKind.fromReceipt(kind.name, it.draftKey()))
+        }
+        assertTrue(NotificationKind.DISCONNECT.defaultEnabled(false))
+        assertEquals(NotificationKind.TALK_GROUP, NotificationKind.fromReceipt("WHISPER", null))
+    }
+
+    @Test fun onlyEstablishedBackgroundLossOnceUntilRecovery() {
+        val alert = DisconnectAlert()
+        assertFalse(alert.observe(false, true, false))
+        assertFalse(alert.observe(true, false, true))
+        assertFalse(alert.observe(false, true, true))
+        assertFalse(alert.observe(false, true, false))
+        assertFalse(alert.observe(true, false, false))
+        assertTrue(alert.observe(false, true, false))
+        assertFalse(alert.observe(false, true, false))
+        assertFalse(alert.observe(true, false, false))
+        assertTrue(alert.observe(false, true, false))
+    }
+}

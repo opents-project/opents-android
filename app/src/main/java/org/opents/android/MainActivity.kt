@@ -272,7 +272,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
     val event = hub.notificationEvent
     val connectedEvent = event?.takeIf { model.active && it.connection == model.notificationConnection }
     val chatEvent = connectedEvent?.takeIf {
-        it.kind == NotificationKind.CHAT && model.chatThreads[it.chatKey]?.messages?.any { message ->
+        it.kind.isChat && model.chatThreads[it.chatKey]?.messages?.any { message ->
             message.id == it.chatMessageId
         } == true
     }
@@ -1294,7 +1294,7 @@ private fun Connected(
                             }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 ChatScreen(model, state, chatSelection,
-                                    event?.takeIf { it.kind == NotificationKind.CHAT && it.chatKey == chatSelection }?.chatMessageId,
+                                    event?.takeIf { it.kind.isChat && it.chatKey == chatSelection }?.chatMessageId,
                                     onTargetOpened = onNotificationOpened,
                                     startPrivateChat = { showPrivateChat = true },
                                     openRoom = ::showRoom,

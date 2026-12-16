@@ -185,7 +185,9 @@
     <string name="notifications">通知</string>
     <string name="app_settings">设置</string>
     <string name="background_notifications">后台活动提醒</string>
-    <string name="chat_notifications">聊天消息</string>
+    <string name="direct_notifications">私聊消息</string>
+    <string name="room_notifications">房间消息</string>
+    <string name="server_notifications">服务器消息</string>
     <string name="pending_pokes">%1$d 条待处理的戳一戳</string>
     <string name="poke_more">展开全文</string>
     <string name="poke_less">收起</string>

@@ -24,11 +24,48 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import org.json.JSONObject
 import java.util.UUID
+import uniffi.opents_core.ChatScope
 
 enum class NotificationKind(val channel: String, val title: Int) {
-    CHAT("messages", R.string.chat_notifications),
+    DIRECT("direct_messages", R.string.direct_notifications),
+    ROOM("room_messages", R.string.room_notifications),
+    SERVER("server_messages", R.string.server_notifications),
+    DISCONNECT("disconnects", R.string.cue_disconnected),
     POKE("pokes", R.string.poke_notifications),
-    TALK_GROUP("whispers", R.string.talk_group_notifications),
+    TALK_GROUP("whispers", R.string.talk_group_notifications);
+
+    val isChat get() = this == DIRECT || this == ROOM || this == SERVER
+
+    internal fun defaultEnabled(messages: Boolean) = !isChat || messages
+
+    companion object {
+        internal fun fromReceipt(name: String, key: String?) = when (name) {
+            "WHISPER" -> TALK_GROUP
+            "CHAT" -> when {
+                key == "server" -> SERVER
+                key?.startsWith("channel:") == true -> ROOM
+                else -> DIRECT
+            }
+            else -> valueOf(name)
+        }
+    }
+}
+
+internal fun ChatScope.notificationKind() = when (this) {
+    is ChatScope.Direct -> NotificationKind.DIRECT
+    is ChatScope.Room -> NotificationKind.ROOM
+    ChatScope.Server -> NotificationKind.SERVER
+}
+
+// One outage can span many retries followed by a terminal error.
+internal class DisconnectAlert {
+    private var online = false
+
+    fun observe(connected: Boolean, lost: Boolean, foreground: Boolean): Boolean {
+        val alert = online && lost && !foreground
+        if (lost) online = false else if (connected) online = true
+        return alert
+    }
 }
 
 internal data class NotificationEvent(
@@ -52,7 +89,9 @@ class ClientNotifications(private val app: Context) {
         get() = preferences.getBoolean("enabled", false)
         set(value) { preferences.edit().putBoolean("enabled", value).apply() }
 
-    fun enabled(kind: NotificationKind) = preferences.getBoolean(kind.channel, true)
+    fun enabled(kind: NotificationKind) = preferences.getBoolean(
+        kind.channel, kind.defaultEnabled(preferences.getBoolean("messages", true)),
+    )
 
     fun setEnabled(kind: NotificationKind, enabled: Boolean) {
         preferences.edit().putBoolean(kind.channel, enabled).apply()
@@ -69,10 +108,12 @@ class ClientNotifications(private val app: Context) {
     internal fun post(event: NotificationEvent, silent: Boolean = false) {
         val kind = event.kind
         if (!enabled || !enabled(kind) || !systemAllowsNotifications()) return
-        manager.createNotificationChannel(
+        // Keep existing Android channel overrides (including mute) on upgrades.
+        val channel = if (kind.isChat) manager.getNotificationChannel("messages")?.id ?: kind.channel else kind.channel
+        if (channel == kind.channel) manager.createNotificationChannel(
             NotificationChannel(kind.channel, app.getString(kind.title), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        if (manager.getNotificationChannel(kind.channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
+        if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
         val id = event.pokeId ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val existing = receipts.all.mapNotNull { (key, value) ->
@@ -97,7 +138,7 @@ class ClientNotifications(private val app: Context) {
             .setData(Uri.Builder().scheme("opents-notification").authority("event").appendPath(id).build())
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val target = PendingIntent.getActivity(app, 0, launch, PendingIntent.FLAG_IMMUTABLE)
-        val item = NotificationCompat.Builder(app, kind.channel)
+        val item = NotificationCompat.Builder(app, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setSilent(silent)
             .setContentTitle(event.server.ifBlank { "OpenTS" })
@@ -129,7 +170,7 @@ class ClientNotifications(private val app: Context) {
         if (entry.optLong("timestamp") < System.currentTimeMillis() - RECEIPT_LIFETIME) return null
         return runCatching {
             val kind = entry.getString("kind")
-            val notificationKind = if (kind == "WHISPER") NotificationKind.TALK_GROUP else NotificationKind.valueOf(kind)
+            val notificationKind = NotificationKind.fromReceipt(kind, entry.optString("chatKey"))
             NotificationEvent(notificationKind, entry.getString("connection"),
                 entry.getString("server"), entry.getString("heading"), entry.getString("message"),
                 entry.optString("chatKey").takeIf { !entry.isNull("chatKey") },

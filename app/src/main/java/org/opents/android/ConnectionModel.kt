@@ -1040,6 +1040,15 @@ class ConnectionModel internal constructor(
         artworkCache.evictAll()
         polling = viewModelScope.launch {
             var established = false
+            val disconnectAlert = DisconnectAlert()
+            var serverName = connection.address
+            fun observeConnection(connected: Boolean, lost: Boolean) {
+                if (attempt != connectionAttempt ||
+                    !disconnectAlert.observe(connected, lost, voiceApp.voiceActivityResumed)) return
+                val heading = getApplication<Application>().getString(R.string.cue_disconnected)
+                alerts.post(NotificationEvent(NotificationKind.DISCONNECT, notificationConnection,
+                    serverName, heading, ""))
+            }
             try {
                 microphoneTest.awaitStopped()
                 calibrationJob?.join()
@@ -1078,6 +1087,9 @@ class ConnectionModel internal constructor(
                     val state = checkNotNull(change ?: latest).snapshot
                     if (change != null) {
                         latest = change
+                        if (state.server.isNotBlank()) serverName = state.server
+                        observeConnection(state.currentRoom != null, state.reconnecting || state.error != null ||
+                            (change.selfMovement == "self.kicked" && state.currentRoom == null))
                         if (state.reconnecting || lastReady?.audioGeneration != state.audioGeneration) {
                             pokes.retainSession(notificationConnection, state.audioGeneration.takeUnless { state.reconnecting })
                         }
@@ -1193,6 +1205,7 @@ class ConnectionModel internal constructor(
                 throw failure
             } catch (failure: Exception) {
                 diagnostic.fail()
+                observeConnection(connected = false, lost = true)
                 if (established) updateRoomCues(null, "server.lost")
                 if (established) error = failure.localizedMessage ?:
                     getApplication<Application>().getString(R.string.connection_session_error)
@@ -1353,7 +1366,7 @@ class ConnectionModel internal constructor(
                 if (inApp) sounds.playEvent(key) { active && voiceApp.voiceActivityResumed && !outputMuted }
                 if (visible) continue
                 alerts.post(NotificationEvent(
-                    NotificationKind.CHAT, notificationConnection, snapshot?.server.orEmpty(),
+                    line.scope.notificationKind(), notificationConnection, snapshot?.server.orEmpty(),
                     line.sender, line.text, line.scope.draftKey(), message.id,
                 ), silent = inApp || (foreground && !sounds.groupEnabled(key)))
             }
