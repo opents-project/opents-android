@@ -6,15 +6,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
@@ -62,6 +62,9 @@ internal fun requireUpdateHttps(uri: URI): URI {
     return uri
 }
 
+internal fun updatePercent(bytes: Long, length: Long): Int? =
+    if (length <= 0) null else (bytes * 100 / length).coerceIn(0, 100).toInt()
+
 class UpdateModel(private val app: Application) : AndroidViewModel(app) {
     private val preferences = app.getSharedPreferences("updates", Application.MODE_PRIVATE)
     var channel by mutableStateOf(UpdateChannel.entries.firstOrNull {
@@ -74,7 +77,9 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var busy by mutableStateOf(false)
         private set
-    var status by mutableStateOf("")
+    var percent by mutableStateOf<Int?>(null)
+        private set
+    var status by mutableIntStateOf(0)
         private set
     val configured = BuildConfig.UPDATE_FEED.isNotEmpty()
 
@@ -90,17 +95,17 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
         preferences.edit().putString("channel", selection.key).remove("checked").apply()
         candidate = null
         pendingInstall = null
-        status = ""
+        status = 0
         if (configured) check()
     }
 
-    fun check() = runUpdate {
+    fun check() = runUpdate(R.string.update_checking) {
         val feed = BuildConfig.UPDATE_FEED
         val selected = channel
         candidate = null
         pendingInstall = null
         candidate = withContext(Dispatchers.IO) {
-            val body = fetch(feed) { input ->
+            val body = fetch(feed) { input, _ ->
                 val contents = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(4096)
                 while (true) {
@@ -116,18 +121,19 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
         if (candidate == null) {
             preferences.edit().putLong("checked", System.currentTimeMillis()).apply()
         }
-        status = if (candidate == null) "No newer build in this channel." else "Update available"
+        status = if (candidate == null) R.string.update_latest else R.string.update_available
     }
 
     fun download() {
         val artifact = candidate ?: return
-        runUpdate {
+        runUpdate(R.string.update_downloading) {
             pendingInstall = withContext(Dispatchers.IO) {
                 val directory = File(app.cacheDir, "updates").apply { mkdirs() }
                 val apk = File.createTempFile("OpenTS-", ".apk", directory)
                 try {
                     val digest = MessageDigest.getInstance("SHA-256")
-                    fetch(artifact.url) { input ->
+                    fetch(artifact.url) { input, length ->
+                        var lastPercent: Int? = null
                         apk.outputStream().use { output ->
                             val buffer = ByteArray(64 * 1024)
                             var total = 0L
@@ -138,8 +144,17 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
                                 require(total <= 256L * 1024 * 1024) { "Update is too large." }
                                 digest.update(buffer, 0, count)
                                 output.write(buffer, 0, count)
+                                val progress = updatePercent(total, length)
+                                if (progress != lastPercent) {
+                                    lastPercent = progress
+                                    withContext(Dispatchers.Main.immediate) { percent = progress }
+                                }
                             }
                         }
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        percent = null
+                        status = R.string.update_verifying
                     }
                     val checksum = digest.digest().joinToString("") { "%02x".format(it) }
                     require(checksum == artifact.sha256) { "APK checksum does not match." }
@@ -151,7 +166,7 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
                     throw failure
                 }
             }
-            status = "Ready to install"
+            status = R.string.update_ready
         }
     }
 
@@ -173,24 +188,30 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
         require(!existing.isNullOrEmpty() && incoming?.toSet() == existing.toSet()) { "APK signer does not match." }
     }
 
-    private fun runUpdate(block: suspend () -> Unit) {
+    private fun runUpdate(stage: Int, block: suspend () -> Unit) {
         if (!configured || busy) return
         busy = true
-        status = "Working…"
+        status = stage
+        percent = null
         viewModelScope.launch {
             try {
                 block()
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                status = failure.localizedMessage ?: "Update failed."
+                status = when {
+                    status == R.string.update_verifying -> R.string.update_invalid
+                    failure is java.net.SocketTimeoutException -> R.string.update_timeout
+                    stage == R.string.update_checking -> R.string.update_check_failed
+                    else -> R.string.update_download_failed
+                }
             } finally {
                 busy = false
             }
         }
     }
 
-    private fun <T> fetch(address: String, read: (java.io.InputStream) -> T): T {
+    private suspend fun <T> fetch(address: String, read: suspend (java.io.InputStream, Long) -> T): T {
         var uri = requireUpdateHttps(URI(address))
         repeat(5) {
             val connection = uri.toURL().openConnection() as HttpsURLConnection
@@ -204,7 +225,7 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
                     uri = requireUpdateHttps(uri.resolve(location))
                 } else {
                     check(response in 200..299) { "Update server returned HTTP $response." }
-                    return connection.inputStream.use(read)
+                    return connection.inputStream.use { read(it, connection.contentLengthLong) }
                 }
             } finally {
                 connection.disconnect()
@@ -214,33 +235,65 @@ class UpdateModel(private val app: Application) : AndroidViewModel(app) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UpdatesDialog(model: UpdateModel, close: () -> Unit) {
+fun UpdatesSheet(model: UpdateModel, close: () -> Unit) {
     val context = LocalContext.current
     val apk = model.pendingInstall
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(stringResource(R.string.app_updates)) },
-        text = {
-            Column {
-                UpdateChannel.entries.forEach { channel ->
-                    androidx.compose.foundation.layout.Row(
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = channel == model.channel, enabled = !model.busy,
-                            onClick = { model.choose(channel) })
-                        Text(stringResource(channel.label))
+    val candidate = model.candidate
+    var expanded by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.app_updates), style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.update_channel), Modifier.weight(1f))
+                Box {
+                    TextButton(enabled = !model.busy, onClick = { expanded = true }) {
+                        Text(stringResource(model.channel.label))
+                        Icon(painterResource(R.drawable.ic_home_expand), null)
+                    }
+                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                        UpdateChannel.entries.forEach { channel ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(channel.label)) },
+                                trailingIcon = { RadioButton(channel == model.channel, onClick = null) },
+                                onClick = { expanded = false; model.choose(channel) },
+                            )
+                        }
                     }
                 }
-                if (!model.configured) Text(stringResource(R.string.no_update_feed))
-                model.candidate?.let { Text("OpenTS ${it.version}") }
-                if (model.status.isNotEmpty()) Text(model.status)
             }
-        },
-        confirmButton = {
-            if (apk != null) {
-                TextButton(onClick = {
-                    if (context.packageManager.canRequestPackageInstalls()) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("OpenTS ${candidate?.version ?: BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
+                    if (candidate != null) Text(stringResource(R.string.update_current, BuildConfig.VERSION_NAME),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val percent = model.percent
+                    if (!model.configured) Text(stringResource(R.string.no_update_feed))
+                    else if (model.status != 0) {
+                        val message = stringResource(model.status)
+                        Text(if (model.busy && percent != null) "$message $percent%" else message,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (model.busy) {
+                        if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            val action = when {
+                apk != null -> R.string.install
+                candidate != null -> R.string.download
+                else -> R.string.check_now
+            }
+            Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = model.configured && !model.busy,
+                onClick = {
+                    if (apk == null) {
+                        if (candidate == null) model.check() else model.download()
+                    } else if (context.packageManager.canRequestPackageInstalls()) {
                         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(
                             apk, "application/vnd.android.package-archive",
                         ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
@@ -248,13 +301,10 @@ fun UpdatesDialog(model: UpdateModel, close: () -> Unit) {
                         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:${context.packageName}")))
                     }
-                }) { Text(stringResource(R.string.install)) }
-            } else if (model.candidate != null) {
-                TextButton(enabled = !model.busy, onClick = model::download) { Text(stringResource(R.string.download)) }
-            } else {
-                TextButton(enabled = model.configured && !model.busy, onClick = model::check) { Text(stringResource(R.string.check_now)) }
+                }) { Text(stringResource(action)) }
+            TextButton(onClick = close, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(stringResource(R.string.close))
             }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
-    )
+        }
+    }
 }

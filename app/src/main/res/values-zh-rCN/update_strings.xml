@@ -1,0 +1,14 @@
+<resources>
+    <string name="update_channel">更新渠道</string>
+    <string name="update_current">当前版本 %1$s</string>
+    <string name="update_checking">正在检查更新…</string>
+    <string name="update_available">发现新版本</string>
+    <string name="update_latest">此渠道暂无更新</string>
+    <string name="update_downloading">正在下载…</string>
+    <string name="update_verifying">正在验证安装包…</string>
+    <string name="update_ready">已验证，可以安装</string>
+    <string name="update_invalid">安装包验证失败，请重新下载</string>
+    <string name="update_timeout">连接超时，请重试</string>
+    <string name="update_check_failed">检查更新失败，请重试</string>
+    <string name="update_download_failed">下载失败，请重试</string>
+</resources>

@@ -1,0 +1,14 @@
+<resources>
+    <string name="update_channel">Update channel</string>
+    <string name="update_current">Installed version %1$s</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_available">A new version is available</string>
+    <string name="update_latest">No newer version on this channel</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_verifying">Verifying update…</string>
+    <string name="update_ready">Verified and ready to install</string>
+    <string name="update_invalid">Update verification failed. Download again.</string>
+    <string name="update_timeout">Connection timed out. Try again.</string>
+    <string name="update_check_failed">Could not check for updates. Try again.</string>
+    <string name="update_download_failed">Download failed. Please retry.</string>
+</resources>

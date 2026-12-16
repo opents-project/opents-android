@@ -84,7 +84,7 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
         }
     }
     if (showSounds) SoundSettingsScreen { showSounds = false }
-    if (showUpdates) UpdatesDialog(updates) { showUpdates = false }
+    if (showUpdates) UpdatesSheet(updates) { showUpdates = false }
 }
 
 @Composable

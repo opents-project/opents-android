@@ -7,6 +7,13 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class UpdatesTest {
+    @Test fun progressUsesKnownLengthOnlyAndNeverExceedsCompletion() {
+        assertNull(updatePercent(1024, -1))
+        assertNull(updatePercent(0, 0))
+        assertEquals(50, updatePercent(128L shl 20, 256L shl 20))
+        assertEquals(100, updatePercent(101, 100))
+    }
+
     private val checksum = "BD".repeat(32)
     private fun entry(code: Number, url: String = "https://updates.example/opents.apk", sha: String = checksum) =
         """{"versionCode":$code,"versionName":"build-$code","apk":"$url","sha256":"$sha"}"""
