@@ -433,25 +433,26 @@ private fun TalkHoldButton(
                 return@awaitEachGesture
             }
             val press = begin(waitForLongPress = !group.allowsContinuous) ?: return@awaitEachGesture
+            val gesture = TalkPadGesture(down.id.value, viewConfiguration.touchSlop)
             var latchedOnRelease = false
             try {
                 if (group.allowsContinuous) {
-                    val up = waitForUpOrCancellation()
+                    val up = awaitTalkRelease(down, gesture)
                     if (up != null) {
                         up.consume()
-                        if (group.keepsSendingAfterRelease(up.uptimeMillis - down.uptimeMillis,
+                        if (gesture.tapCandidate && group.keepsSendingAfterRelease(up.uptimeMillis - down.uptimeMillis,
                                 viewConfiguration.longPressTimeoutMillis)) {
                             latchedOnRelease = groups.latch(press)
                         }
                     }
                 } else {
                     val endedBeforeLongPress = withTimeoutOrNull(HOLD_ONLY_ACTIVATION_MILLIS) {
-                        waitForUpOrCancellation()?.consume()
+                        awaitTalkRelease(down, gesture)?.consume()
                         true
                     }
                     if (endedBeforeLongPress == null) {
                         groups.routeAfterLongPress(press)
-                        waitForUpOrCancellation()?.consume()
+                        awaitTalkRelease(down, gesture)?.consume()
                     }
                 }
             } finally {
