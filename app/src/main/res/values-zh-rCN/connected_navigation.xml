@@ -1,0 +1,5 @@
+<resources>
+    <string name="connected_profile">我的资料</string>
+    <string name="connected_switch_bookmark">切换到书签</string>
+    <string name="connected_admin_tools">管理工具</string>
+</resources>

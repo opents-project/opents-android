@@ -118,11 +118,10 @@ class MainActivity : ComponentActivity() {
 
 private enum class ServerPanel {
     MY_IDENTITY, NICKNAME, INBOX, TALK, TALK_POWER_REQUEST,
-    SHOW_CURRENT_ROOM, ADMIN, TEMPORARY_PASSWORDS, PRIVILEGE_KEY,
-    TREE_EXPAND, TREE_COLLAPSE, TREE_CREATE,
+    ADMIN, TEMPORARY_PASSWORDS, PRIVILEGE_KEY,
 }
 
-private enum class ConnectedMenu { MAIN, ROOM_ACTIONS, BOOKMARKS, INVITE }
+private enum class ConnectedMenu { MAIN, BOOKMARKS, SWITCH_BOOKMARK, PROFILE, INVITE, ADMIN }
 
 private val roomManagementActions = listOf(
     R.string.edit_room to RoomEditorAction.EDIT,
@@ -130,12 +129,6 @@ private val roomManagementActions = listOf(
     R.string.move_room to RoomEditorAction.MOVE,
     R.string.delete_room to RoomEditorAction.DELETE,
 )
-
-private fun RoomTreeAction.panel() = when (this) {
-    RoomTreeAction.EXPAND_ALL -> ServerPanel.TREE_EXPAND
-    RoomTreeAction.COLLAPSE_ALL -> ServerPanel.TREE_COLLAPSE
-    RoomTreeAction.CREATE -> ServerPanel.TREE_CREATE
-}
 
 @Composable
 private fun ConnectionMenuBookmarks(library: BookmarkLibrary, back: () -> Unit, connect: (Bookmark) -> Unit) {
@@ -207,14 +200,13 @@ private fun OpenTS(hub: ConnectionHub) {
         val split = if (maxWidth >= connectionSplitMinimumWidth) {
             ConnectionSplit(maxWidth, { hub.sidebarFraction }, hub::resizeSidebar, hub::saveSidebarWidth)
         } else null
-        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        OpenTSContent(hub, split, showRoomActionsInToolbar = maxWidth >= (390 * fontScale).dp)
+        OpenTSContent(hub, split)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomActionsInToolbar: Boolean) {
+private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     val wide = split != null
     val selected = hub.selected
     val model = selected.model
@@ -339,7 +331,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                         var menu by remember(selected.id) { mutableStateOf<ConnectedMenu?>(null) }
                         val state = model.snapshot
                         val ready = state?.currentRoom != null && !state.reconnecting
-                        val hasRoomTree = state?.currentRoom != null || state?.rooms?.isNotEmpty() == true
                         val self = state?.selfMember()
                         val currentRoom = state?.rooms?.firstOrNull { it.id == state.currentRoom }
                         val address = model.login.address
@@ -351,10 +342,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                         if (wide) IconButton(onClick = hub::openConnectionDraft) {
                             HomeIcon(R.drawable.ic_home_add, stringResource(R.string.new_connection))
                         }
-                        if (hasRoomTree && showRoomActionsInToolbar) {
-                            RoomTreeMenu(state?.reconnecting == true) { openPanel(it.panel()) }
-                        }
-                        PokeButton(hub.pokes)
+                        // Keep the title and action targets stationary when a poke arrives.
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { PokeButton(hub.pokes) }
                         val away = model.manuallyAway
                         IconButton(onClick = {
                             when {
@@ -375,14 +364,47 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                             DropdownMenu(menu != null, onDismissRequest = { menu = null }) {
                                 when (menu) {
                                     ConnectedMenu.MAIN -> {
-                                        ConnectedMenuItem(R.string.tree_locate, R.drawable.ic_voice_current_room, enabled = state?.currentRoom != null) {
-                                            openPanel(ServerPanel.SHOW_CURRENT_ROOM)
+                                        ConnectedMenuItem(R.string.bookmarks, R.drawable.ic_menu_bookmark, opensSubmenu = true) {
+                                            menu = ConnectedMenu.BOOKMARKS
                                         }
-                                        if (hasRoomTree && !showRoomActionsInToolbar) {
-                                            ConnectedMenuItem(R.string.tree_options, R.drawable.ic_room_tree_options, opensSubmenu = true) { menu = ConnectedMenu.ROOM_ACTIONS }
+                                        ConnectedMenuItem(R.string.connected_profile, R.drawable.ic_menu_identity, opensSubmenu = true) {
+                                            menu = ConnectedMenu.PROFILE
+                                        }
+                                        if (serverInvite != null) {
+                                            ConnectedMenuItem(R.string.invite, R.drawable.ic_menu_link, opensSubmenu = true) {
+                                                menu = ConnectedMenu.INVITE
+                                            }
+                                        }
+                                        ConnectedMenuItem(R.string.server_management, R.drawable.ic_home_server, enabled = ready, opensSubmenu = true) {
+                                            menu = ConnectedMenu.ADMIN
                                         }
                                         HorizontalDivider()
-                                        ConnectedMenuItem(R.string.bookmarks, R.drawable.ic_menu_bookmark, opensSubmenu = true) { menu = ConnectedMenu.BOOKMARKS }
+                                        ConnectedMenuItem(R.string.home_local_contacts, R.drawable.ic_menu_contacts) {
+                                            menu = null
+                                            showContacts = true
+                                        }
+                                        ConnectedMenuItem(R.string.connected_offline_messages, R.drawable.ic_menu_envelope, enabled = ready) {
+                                            openPanel(ServerPanel.INBOX)
+                                        }
+                                        HorizontalDivider()
+                                        ConnectedMenuItem(R.string.app_settings, R.drawable.ic_menu_settings) {
+                                            menu = null
+                                            showSettings = true
+                                        }
+                                        ConnectedMenuItem(R.string.client_diagnostics, R.drawable.ic_menu_diagnostics) {
+                                            menu = null
+                                            showClientDiagnostics = true
+                                        }
+                                        if (wide) {
+                                            HorizontalDivider()
+                                            ConnectedMenuItem(R.string.disconnect, R.drawable.ic_menu_disconnect, destructive = true) {
+                                                menu = null
+                                                closeTab(selected.id)
+                                            }
+                                        }
+                                    }
+                                    ConnectedMenu.BOOKMARKS -> {
+                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
                                         ConnectedMenuItem(R.string.home_bookmark_management, R.drawable.ic_bookmark_reorder) {
                                             menu = null
                                             manageConnectedBookmarks = true
@@ -391,7 +413,12 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                             menu = null
                                             model.currentConnectionBookmark()?.let { model.openBookmarkEditor(it, create = true) }
                                         }
-                                        HorizontalDivider()
+                                        ConnectedMenuItem(R.string.connected_switch_bookmark, R.drawable.ic_menu_bookmark, opensSubmenu = true) {
+                                            menu = ConnectedMenu.SWITCH_BOOKMARK
+                                        }
+                                    }
+                                    ConnectedMenu.PROFILE -> {
+                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
                                         ConnectedMenuItem(R.string.change_nickname, R.drawable.ic_mail_compose, enabled = ready && self != null) {
                                             openPanel(ServerPanel.NICKNAME)
                                         }
@@ -410,15 +437,10 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                                 }
                                             }
                                         }
-                                        ConnectedMenuItem(R.string.home_local_contacts, R.drawable.ic_menu_contacts) {
-                                            menu = null
-                                            showContacts = true
-                                        }
-                                        ConnectedMenuItem(R.string.connected_offline_messages, R.drawable.ic_menu_envelope, enabled = ready) {
-                                            openPanel(ServerPanel.INBOX)
-                                        }
-                                        HorizontalDivider()
-                                        ConnectedMenuItem(R.string.server_management, R.drawable.ic_home_server, enabled = ready) {
+                                    }
+                                    ConnectedMenu.ADMIN -> {
+                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
+                                        ConnectedMenuItem(R.string.connected_admin_tools, R.drawable.ic_home_server, enabled = ready) {
                                             openPanel(ServerPanel.ADMIN)
                                         }
                                         ConnectedMenuItem(R.string.use_privilege_key, R.drawable.ic_menu_key, enabled = ready) {
@@ -426,37 +448,6 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                         }
                                         ConnectedMenuItem(R.string.temporary_server_passwords, R.drawable.ic_menu_clock, enabled = ready) {
                                             openPanel(ServerPanel.TEMPORARY_PASSWORDS)
-                                        }
-                                        if (serverInvite != null) {
-                                            ConnectedMenuItem(R.string.invite, R.drawable.ic_menu_link, opensSubmenu = true) {
-                                                menu = ConnectedMenu.INVITE
-                                            }
-                                        }
-                                        ConnectedMenuItem(R.string.disconnect, R.drawable.ic_menu_disconnect, destructive = true) {
-                                            menu = null
-                                            closeTab(selected.id)
-                                        }
-                                        HorizontalDivider()
-                                        ConnectedMenuItem(R.string.app_settings, R.drawable.ic_menu_settings) {
-                                            menu = null
-                                            showSettings = true
-                                        }
-                                        ConnectedMenuItem(R.string.client_diagnostics, R.drawable.ic_menu_diagnostics) {
-                                            menu = null
-                                            showClientDiagnostics = true
-                                        }
-                                    }
-                                    ConnectedMenu.ROOM_ACTIONS -> {
-                                        ConnectedMenuBack { menu = ConnectedMenu.MAIN }
-                                        RoomTreeAction.entries.forEach { action ->
-                                            val icon = when (action) {
-                                                RoomTreeAction.EXPAND_ALL -> R.drawable.ic_home_expand
-                                                RoomTreeAction.COLLAPSE_ALL -> R.drawable.ic_menu_collapse
-                                                RoomTreeAction.CREATE -> R.drawable.ic_home_add
-                                            }
-                                            ConnectedMenuItem(action.label, icon, enabled = action != RoomTreeAction.CREATE || ready) {
-                                                openPanel(action.panel())
-                                            }
                                         }
                                     }
                                     ConnectedMenu.INVITE -> {
@@ -485,8 +476,8 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, showRoomA
                                             }
                                         }
                                     }
-                                    ConnectedMenu.BOOKMARKS -> {
-                                        ConnectionMenuBookmarks(model.bookmarkLibrary, back = { menu = ConnectedMenu.MAIN }) { bookmark ->
+                                    ConnectedMenu.SWITCH_BOOKMARK -> {
+                                        ConnectionMenuBookmarks(model.bookmarkLibrary, back = { menu = ConnectedMenu.BOOKMARKS }) { bookmark ->
                                             menu = null
                                             hub.connectBookmark(bookmark)
                                         }
@@ -1115,18 +1106,8 @@ private fun Connected(
     fun liveSnapshot(): Snapshot? = model.snapshot?.takeIf {
         !it.reconnecting && it.currentRoom != null && it.audioGeneration == state.audioGeneration
     }
-    val treeAction = when (panel) {
-        ServerPanel.TREE_EXPAND -> RoomTreeAction.EXPAND_ALL
-        ServerPanel.TREE_COLLAPSE -> RoomTreeAction.COLLAPSE_ALL
-        ServerPanel.TREE_CREATE -> RoomTreeAction.CREATE
-        else -> null
-    }
     LaunchedEffect(panel) {
         if (panel != null && panel != ServerPanel.TALK && talkFullScreen) setTalkFullScreen(false)
-        if (treeAction != null) {
-            if (!wide) tab = 0
-            return@LaunchedEffect
-        }
         when (panel) {
             ServerPanel.MY_IDENTITY -> showMyIdentity = true
             ServerPanel.TALK_POWER_REQUEST -> showTalkRequest = true
@@ -1152,11 +1133,10 @@ private fun Connected(
                 nicknameDraft = null
                 tab = 2
             }
-            ServerPanel.SHOW_CURRENT_ROOM -> showCurrentRoom()
             ServerPanel.ADMIN -> admin = model.serverAdminTarget()
             ServerPanel.TEMPORARY_PASSWORDS -> showTemporaryPasswords = true
             ServerPanel.PRIVILEGE_KEY -> showPrivilegeKey = true
-            ServerPanel.TREE_EXPAND, ServerPanel.TREE_COLLAPSE, ServerPanel.TREE_CREATE, null -> return@LaunchedEffect
+            null -> return@LaunchedEffect
         }
         onPanelOpened()
     }
@@ -1195,7 +1175,7 @@ private fun Connected(
     }
     val tree: @Composable () -> Unit = {
         RoomBrowser(model, state, locateRequest, sidebarConnections = connectionRows.takeIf { wide && multipleConnections },
-            treeAction = treeAction, onTreeActionHandled = onPanelOpened,
+            locateRoom = ::showCurrentRoom,
             openRoom = ::showRoom,
             joinRoom = { room ->
                 val live = liveSnapshot()

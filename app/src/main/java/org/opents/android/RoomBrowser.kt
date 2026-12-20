@@ -84,14 +84,15 @@ internal fun searchRooms(rooms: List<Room>, query: String): List<TreeMatch> {
     }
 }
 
-internal enum class RoomTreeAction(val label: Int) {
-    EXPAND_ALL(R.string.tree_expand_all),
-    COLLAPSE_ALL(R.string.tree_collapse_all),
-    CREATE(R.string.create_room),
+private enum class RoomTreeAction(val label: Int, val icon: Int) {
+    LOCATE(R.string.tree_locate, R.drawable.ic_voice_current_room),
+    EXPAND_ALL(R.string.tree_expand_all, R.drawable.ic_home_expand),
+    COLLAPSE_ALL(R.string.tree_collapse_all, R.drawable.ic_menu_collapse),
+    CREATE(R.string.create_room, R.drawable.ic_home_add),
 }
 
 @Composable
-internal fun RoomTreeMenu(reconnecting: Boolean, onAction: (RoomTreeAction) -> Unit) {
+private fun RoomTreeMenu(state: Snapshot, onAction: (RoomTreeAction) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { menu = true }) {
@@ -101,7 +102,12 @@ internal fun RoomTreeMenu(reconnecting: Boolean, onAction: (RoomTreeAction) -> U
             RoomTreeAction.entries.forEach { action ->
                 DropdownMenuItem(
                     text = { Text(stringResource(action.label)) },
-                    enabled = action != RoomTreeAction.CREATE || !reconnecting,
+                    leadingIcon = { HomeIcon(action.icon) },
+                    enabled = when (action) {
+                        RoomTreeAction.LOCATE -> state.currentRoom != null
+                        RoomTreeAction.CREATE -> state.currentRoom != null && !state.reconnecting
+                        else -> true
+                    },
                     onClick = { menu = false; onAction(action) },
                 )
             }
@@ -115,8 +121,7 @@ internal fun RoomBrowser(
     state: Snapshot,
     locateRequest: Int,
     sidebarConnections: (@Composable () -> Unit)?,
-    treeAction: RoomTreeAction?,
-    onTreeActionHandled: () -> Unit,
+    locateRoom: () -> Unit,
     openRoom: (Room) -> Unit,
     joinRoom: (Room) -> Unit,
     copyRoomInvite: (Room) -> Unit,
@@ -174,6 +179,7 @@ internal fun RoomBrowser(
     val compactIndent = LocalDensity.current.fontScale >= 1.3f
     fun handleTreeAction(action: RoomTreeAction) {
         when (action) {
+            RoomTreeAction.LOCATE -> locateRoom()
             RoomTreeAction.EXPAND_ALL, RoomTreeAction.COLLAPSE_ALL -> {
                 revealed = emptySet()
                 save(RoomExpansion(defaultOpen = action == RoomTreeAction.EXPAND_ALL))
@@ -181,25 +187,25 @@ internal fun RoomBrowser(
             RoomTreeAction.CREATE -> if (!state.reconnecting) createRoom()
         }
     }
-    LaunchedEffect(treeAction) {
-        if (treeAction != null) {
-            clearSearch()
-            handleTreeAction(treeAction)
-            onTreeActionHandled()
-        }
-    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        OutlinedTextField(
-            value = query, onValueChange = { query = it; locatedKey = null },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            placeholder = { Text(stringResource(R.string.tree_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_chat_search), null) },
-            trailingIcon = if (query.isEmpty()) null else {
-                { IconButton(onClick = ::clearSearch) { Icon(painterResource(R.drawable.ic_search_clear), stringResource(R.string.tree_search_clear)) } }
-            },
-            singleLine = true,
-        )
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it; locatedKey = null },
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.extraLarge,
+                placeholder = { Text(stringResource(R.string.tree_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_chat_search), null) },
+                trailingIcon = if (query.isEmpty()) null else {
+                    { IconButton(onClick = ::clearSearch) { Icon(painterResource(R.drawable.ic_search_clear), stringResource(R.string.tree_search_clear)) } }
+                },
+                singleLine = true,
+            )
+            RoomTreeMenu(state) {
+                clearSearch()
+                handleTreeAction(it)
+            }
+        }
         if (query.isNotBlank() && located == null) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (matches.isEmpty()) item {

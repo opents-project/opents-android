@@ -1,0 +1,5 @@
+<resources>
+    <string name="connected_profile">My profile</string>
+    <string name="connected_switch_bookmark">Switch to bookmark</string>
+    <string name="connected_admin_tools">Administration tools</string>
+</resources>
