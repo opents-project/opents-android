@@ -49,4 +49,29 @@ class RoomExpansionTest {
         assertEquals(setOf(1uL), roomPath(byId, 1uL))
         assertTrue(saved.setOpen(2uL, false).encode().isEmpty())
     }
+
+    @Test fun searchReusesTextButReturnsLiveMembersAfterStatusAndNameChanges() {
+        val names = RoomSearchNames()
+        val peer = guest.copy(name = "Álice")
+        val first = room(1uL, 0uL, peer).copy(name = "Álice")
+        assertEquals(listOf(TreeMatch(first), TreeMatch(first, peer)), searchRooms(listOf(first), " alice ", names))
+        val updated = peer.copy(talkPower = 42)
+        val second = room(2uL, 0uL, updated)
+        val match = searchRooms(listOf(second), "ALICE", names).single()
+        assertSame(second, match.room)
+        assertSame(updated, match.member)
+        val renamed = room(2uL, 0uL, updated.copy(name = "Bob"))
+        assertTrue(searchRooms(listOf(renamed), "alice", names).isEmpty())
+        assertEquals("Bob", searchRooms(listOf(renamed), "bob", names).single().member?.name)
+    }
+
+    @Test fun expandedTreeKeepsSelfFirstAndOtherMembersInSnapshotOrder() {
+        val self = guest.copy(clientId = 8u, isSelf = true)
+        val last = guest.copy(clientId = 9u)
+        val child = room(2uL, 1uL, guest, self, last)
+        val ordered = orderedRooms(listOf(child, root))
+        assertEquals(listOf("room:1", "room:2", "member:2:8", "member:2:7", "member:2:9"),
+            roomEntries(ordered, ids).map { it.key })
+        assertEquals(listOf("room:1"), roomEntries(ordered, ids - 1uL).map { it.key })
+    }
 }

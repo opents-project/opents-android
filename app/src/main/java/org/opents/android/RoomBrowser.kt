@@ -68,8 +68,12 @@ internal fun roomEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): Li
         add(TreeEntry.RoomItem(room, depth))
         if (room.id in expanded) {
             closedDepth = Int.MAX_VALUE
-            for (member in room.memberDetails.sortedByDescending { it.isSelf }) {
-                add(TreeEntry.Member(room.id, member, depth + 1))
+            // Stable self-first order without sorting a copy of each member list.
+            for (member in room.memberDetails) {
+                if (member.isSelf) add(TreeEntry.Member(room.id, member, depth + 1))
+            }
+            for (member in room.memberDetails) {
+                if (!member.isSelf) add(TreeEntry.Member(room.id, member, depth + 1))
             }
         } else closedDepth = depth
     }
@@ -79,14 +83,27 @@ internal data class TreeMatch(val room: Room, val member: RoomMember? = null) {
     val key get() = if (member == null) "room:${room.id}" else "member:${room.id}:${member.clientId}"
 }
 
-internal fun searchRooms(rooms: List<Room>, query: String): List<TreeMatch> {
+// Keep normalized text only. Results must always reference the latest snapshot.
+internal class RoomSearchNames {
+    private val forms = HashMap<String, String>()
+
+    operator fun get(name: String): String = forms[name] ?: name.searchForm().also {
+        if (forms.size < 4096) forms[name] = it
+    }
+}
+
+internal fun searchRooms(
+    rooms: List<Room>,
+    query: String,
+    names: RoomSearchNames = RoomSearchNames(),
+): List<TreeMatch> {
     val term = query.trim().searchForm()
     if (term.isEmpty()) return emptyList()
     return buildList {
         for (room in rooms) {
-            if (term in room.name.searchForm()) add(TreeMatch(room))
+            if (term in names[room.name]) add(TreeMatch(room))
             for (member in room.memberDetails) {
-                if (term in member.name.searchForm()) add(TreeMatch(room, member))
+                if (term in names[member.name]) add(TreeMatch(room, member))
             }
         }
     }
@@ -150,10 +167,12 @@ internal fun RoomBrowser(
     val focus = LocalFocusManager.current
     var query by rememberSaveable(server, locateRequest) { mutableStateOf("") }
     var locatedKey by rememberSaveable(server, query, locateRequest) { mutableStateOf<String?>(null) }
-    val matches = remember(ordered, query) {
-        if (query.isBlank()) emptyList() else searchRooms(ordered.map { it.first }, query)
+    val matches = if (query.isBlank()) emptyList() else {
+        val names = remember(server) { RoomSearchNames() }
+        val rooms = remember(ordered) { ordered.map { it.first } }
+        remember(rooms, query, names) { searchRooms(rooms, query, names) }
     }
-    val located = matches.firstOrNull { it.key == locatedKey }
+    val located = locatedKey?.let { key -> matches.firstOrNull { it.key == key } }
     val path = remember(byId, current) { roomPath(byId, current) }
     var revealed by remember(server, current, path, locateRequest) { mutableStateOf(path) }
     val searchPath = roomPath(byId, located?.room?.id)
@@ -605,7 +624,7 @@ internal fun orderedRooms(rooms: List<Room>): List<Pair<Room, Int>> = buildList 
     val groups = rooms.groupBy { it.parent }
     val seen = mutableSetOf<ULong>()
     fun visit(parent: ULong, depth: Int) {
-        val siblings = groups[parent].orEmpty()
+        val siblings = groups[parent] ?: return
         val successors = siblings.groupBy { it.predecessor }
         fun append(room: Room) {
             if (seen.add(room.id)) {
