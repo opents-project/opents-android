@@ -266,8 +266,7 @@ internal fun RoomBrowser(
         if (query.isNotBlank() && located == null) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (matches.isEmpty()) item {
-                    Text(stringResource(R.string.tree_search_empty), Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    EmptyRoomTree(R.drawable.ic_chat_search, R.string.tree_search_empty)
                 }
                 items(matches, key = { it.key }) { result ->
                     ListItem(
@@ -293,6 +292,9 @@ internal fun RoomBrowser(
                     sidebarConnections()
                     HorizontalDivider()
                 }
+            }
+            if (entries.isEmpty() && !state.reconnecting) item(key = "empty-rooms") {
+                EmptyRoomTree(R.drawable.ic_tree_room, R.string.tree_no_visible_rooms)
             }
             items(entries, key = { it.key }) { entry ->
                 val indent = if (compactIndent) (entry.depth.coerceAtMost(5) * 8).dp else (entry.depth.coerceAtMost(7) * 14).dp
@@ -375,6 +377,19 @@ internal fun RoomBrowser(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyRoomTree(icon: Int, message: Int) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        Modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(32.dp), tint = tint)
+        Text(stringResource(message), color = tint, textAlign = TextAlign.Center)
     }
 }
 

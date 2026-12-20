@@ -27,6 +27,7 @@
     <string name="tree_join_room">Join room</string>
     <string name="tree_search">Find a room or member</string>
     <string name="tree_search_clear">Clear search</string>
+    <string name="tree_no_visible_rooms">No visible rooms</string>
     <string name="tree_search_empty">No matching rooms or members</string>
     <string name="copy_room_invite_named">Copy invite to %1$s</string>
     <string name="copied_room_invite">Invite for %1$s copied</string>
