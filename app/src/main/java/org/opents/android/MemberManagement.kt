@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,35 @@ internal fun MemberManagement(
 ) {
     if (member.isSelf || member.uid.isNullOrBlank() || member.databaseId == 0uL) return
     HorizontalDivider()
+    if (menu) {
+        var expanded by remember(member.clientId, member.databaseId, member.uid) { mutableStateOf(false) }
+        Box {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.member_manage)) },
+                trailingIcon = { Icon(painterResource(R.drawable.ic_home_expand), null) },
+                enabled = enabled,
+                onClick = { expanded = true },
+            )
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                ManagementOptions(model, member, enabled, menu = true) {
+                    expanded = false
+                    onSelect(it)
+                }
+            }
+        }
+    } else {
+        ManagementOptions(model, member, enabled, menu = false, onSelect = onSelect)
+    }
+}
+
+@Composable
+private fun ManagementOptions(
+    model: ConnectionModel,
+    member: RoomMember,
+    enabled: Boolean,
+    menu: Boolean,
+    onSelect: (ManagementRequest) -> Unit,
+) {
     for (option in ManagementOption.entries) {
         val available = enabled && (option != ManagementOption.MOVE || (model.snapshot?.rooms?.size ?: 0) > 1)
         val select: () -> Unit = {

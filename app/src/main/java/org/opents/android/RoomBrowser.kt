@@ -401,6 +401,9 @@ private fun TreeMemberRow(
                             onClick = { showMenu = false; openChat(member) },
                         )
                     }
+                    if (!member.isSelf) {
+                        MemberQuickVolume(model, member, ready) { showMenu = false; open(member) }
+                    }
                     MemberManagement(model, member, ready, menu = true) {
                         showMenu = false
                         management = it
