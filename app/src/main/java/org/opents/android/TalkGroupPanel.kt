@@ -13,9 +13,6 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -125,7 +122,7 @@ internal fun TalkGroupPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!hasPokes) Spacer(Modifier.width(48.dp))
             }
-            FullScreenTalkButtons(groups.groups, owner, models, blockedNotice, requestPermission)
+            TalkButtons(groups.groups, owner, models, blockedNotice, requestPermission, fullScreen = true)
         }
         return
     }
@@ -140,14 +137,24 @@ internal fun TalkGroupPanel(
                 stringResource(R.string.talk_history),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (groups.groups.isNotEmpty()) {
                 Box {
-                    TextButton(onClick = {
+                    val canManage = !groups.held || groups.latchedGroupId != null
+                    val openMenu = {
                         groups.cancel(owner)
                         manage = true
-                    }, enabled = !groups.held || groups.latchedGroupId != null) {
-                        Text(stringResource(R.string.talk_manage_short))
+                    }
+                    if (LocalDensity.current.fontScale > 1.2f) {
+                        IconButton(onClick = openMenu, enabled = canManage) {
+                            Icon(painterResource(R.drawable.ic_home_more), stringResource(R.string.talk_manage_short))
+                        }
+                    } else {
+                        TextButton(onClick = openMenu, enabled = canManage) {
+                            Text(stringResource(R.string.talk_manage_short))
+                        }
                     }
                     DropdownMenu(expanded = manage, onDismissRequest = { manage = false }) {
                         DropdownMenuItem(
@@ -221,8 +228,13 @@ internal fun TalkGroupPanel(
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             if (groups.groups.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    TextButton(onClick = { editor = TalkGroup(UUID.randomUUID().toString(), "", emptyList()) }) {
-                        Text(stringResource(R.string.talk_new))
+                    Button(
+                        onClick = { editor = TalkGroup(UUID.randomUUID().toString(), "", emptyList()) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_home_add), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.talk_new), textAlign = TextAlign.Center)
                     }
                 }
             } else {
@@ -236,25 +248,7 @@ internal fun TalkGroupPanel(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val columns = when {
-                            groups.groups.size == 1 -> GridCells.Fixed(1)
-                            groups.groups.size == 2 || maxWidth < 480.dp -> GridCells.Fixed(2)
-                            else -> GridCells.Adaptive(minSize = 104.dp)
-                        }
-                        val buttonHeight = talkButtonMinimumHeight(fullScreen = false)
-                        LazyVerticalGrid(
-                            columns = columns,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = maxOf(204.dp, buttonHeight + 12.dp)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(groups.groups, key = { it.id }) { group ->
-                                TalkHoldButton(group, owner, models, blockedNotice, requestPermission, Modifier.height(buttonHeight))
-                            }
-                        }
-                    }
+                    TalkButtons(groups.groups, owner, models, blockedNotice, requestPermission, fullScreen = false)
                 }
             }
         }
@@ -327,38 +321,51 @@ internal fun TalkGroupPanel(
 }
 
 @Composable
-private fun FullScreenTalkButtons(
+private fun TalkButtons(
     channels: List<TalkGroup>, owner: ConnectionModel, models: List<ConnectionModel>, blockedNotice: Int?,
-    requestPermission: () -> Unit,
+    requestPermission: () -> Unit, fullScreen: Boolean,
 ) {
     if (channels.isEmpty()) return
 
     val spacing = 8.dp
-    BoxWithConstraints(Modifier.fillMaxSize().padding(spacing)) {
+    val panel = if (fullScreen) Modifier.fillMaxSize().padding(spacing)
+        else Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+    BoxWithConstraints(panel) {
         val count = channels.size
-        val minimumHeight = talkButtonMinimumHeight(fullScreen = true)
-        val maxColumns = ((maxWidth + spacing) / (104.dp + spacing)).toInt().coerceAtLeast(1)
-        val columns = when (count) {
-            1 -> 1
-            2 -> if (maxWidth > maxHeight) 2 else 1
+        val minimumWidth = 140.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val maxColumns = ((maxWidth + spacing) / (minimumWidth + spacing)).toInt().coerceIn(1, count)
+        val columns = when {
+            !fullScreen -> maxColumns
+            count == 2 -> if (maxWidth > maxHeight) maxColumns else 1
             else -> sqrt(count * (maxWidth / maxHeight.coerceAtLeast(1.dp))).roundToInt()
-                .coerceIn(1, minOf(count, maxColumns))
+                .coerceIn(1, maxColumns)
         }
-        val rows = channels.chunked(columns)
-        val cellHeight = ((maxHeight - spacing * (rows.size - 1)) / rows.size).coerceAtLeast(minimumHeight)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(spacing),
-        ) {
-            items(rows, key = { it.first().id }) { row ->
+        val rows = (count + columns - 1) / columns
+        val typography = MaterialTheme.typography
+        val titleStyle = if (fullScreen) typography.titleMedium else typography.labelLarge
+        val titleHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
+        val statusHeight = with(LocalDensity.current) { typography.labelSmall.lineHeight.toDp() }
+        val titleLines = if (!fullScreen && maxHeight < 250.dp) 1 else 2
+        // Keep the same bounds when sending starts or the status changes.
+        val minimumHeight = maxOf(60.dp, titleHeight * titleLines + statusHeight + 16.dp)
+        val cellHeight = if (fullScreen) {
+            ((maxHeight - spacing * (rows - 1)) / rows).coerceAtLeast(minimumHeight)
+        } else minimumHeight
+        val nameLines = if (fullScreen && cellHeight >= minimumHeight + titleHeight) 3 else titleLines
+        val grid = if (fullScreen) Modifier.fillMaxSize()
+            else Modifier.fillMaxWidth().heightIn(max = maxOf(minimumHeight, maxHeight * 0.48f))
+        LazyColumn(modifier = grid, verticalArrangement = Arrangement.spacedBy(spacing)) {
+            items(rows) { row ->
+                val first = row * (count / rows) + minOf(row, count % rows)
+                val length = count / rows + if (row < count % rows) 1 else 0
                 Row(
                     Modifier.fillMaxWidth().height(cellHeight),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
                 ) {
-                    for (channel in row) key(channel.id) {
+                    for (channel in channels.subList(first, first + length)) key(channel.id) {
                         TalkHoldButton(
                             channel, owner, models, blockedNotice, requestPermission,
-                            Modifier.weight(1f).fillMaxHeight(), fullScreen = true,
+                            Modifier.weight(1f).fillMaxHeight(), fullScreen, nameLines,
                         )
                     }
                 }
@@ -368,19 +375,9 @@ private fun FullScreenTalkButtons(
 }
 
 @Composable
-private fun talkButtonMinimumHeight(fullScreen: Boolean) = with(LocalDensity.current) {
-    val typography = MaterialTheme.typography
-    if (fullScreen) {
-        maxOf(76.dp, typography.titleMedium.lineHeight.toDp() * 2 + typography.labelSmall.lineHeight.toDp() + 16.dp)
-    } else {
-        maxOf(60.dp, typography.labelLarge.lineHeight.toDp() + typography.labelSmall.lineHeight.toDp() + 16.dp)
-    }
-}
-
-@Composable
 private fun TalkHoldButton(
     group: TalkGroup, owner: ConnectionModel, models: List<ConnectionModel>, blocked: Int?,
-    requestPermission: () -> Unit, modifier: Modifier, fullScreen: Boolean = false,
+    requestPermission: () -> Unit, modifier: Modifier, fullScreen: Boolean, titleLines: Int,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -503,7 +500,7 @@ private fun TalkHoldButton(
                     group.name,
                     Modifier.clearAndSetSemantics { },
                     style = if (fullScreen) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
-                    maxLines = if (fullScreen) 2 else 1,
+                    maxLines = titleLines,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
