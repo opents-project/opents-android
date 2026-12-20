@@ -1,6 +1,9 @@
 package org.opents.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -256,6 +259,8 @@ internal fun RoomBrowser(
                         { IconButton(onClick = ::clearSearch) { Icon(painterResource(R.drawable.ic_search_clear), stringResource(R.string.tree_search_clear)) } }
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                 )
                 RoomTreeMenu(state) {
                     clearSearch()

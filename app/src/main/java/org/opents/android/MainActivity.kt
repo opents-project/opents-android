@@ -200,13 +200,17 @@ private fun OpenTS(hub: ConnectionHub) {
         val split = if (maxWidth >= connectionSplitMinimumWidth) {
             ConnectionSplit(maxWidth, { hub.sidebarFraction }, hub::resizeSidebar, hub::saveSidebarWidth)
         } else null
-        OpenTSContent(hub, split)
+        val keyboard = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+        val shortInput = keyboard > 0 && maxHeight - with(androidx.compose.ui.platform.LocalDensity.current) {
+            keyboard.toDp()
+        } < 280.dp
+        OpenTSContent(hub, split, shortInput)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
+private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, shortInput: Boolean) {
     val wide = split != null
     val selected = hub.selected
     val model = selected.model
@@ -319,7 +323,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
-            if (!talkFullScreen) Column {
+            if (!talkFullScreen && !(model.active && shortInput)) Column {
                 if (model.active) TopAppBar(
                     title = {
                         if (wide) {
@@ -495,7 +499,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             tabState.SaveableStateProvider(selected.id) {
                 if (model.active) {
-                    Connected(model, split, connectionRows, hub.tabs.size > 1, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
+                    Connected(model, split, connectionRows, hub.tabs.size > 1, shortInput, { closeTab(selected.id) }, requestedPanel, { requestedPanel = null },
                         chatEvent ?: pokeReply ?: talkEvent, hub::dismissNotification, hub.tabs.map { it.model },
                         talkFullScreen, { expanded ->
                             if (expanded) {
@@ -1018,7 +1022,7 @@ internal fun IdentityPicker(
 @Composable
 private fun Connected(
     model: ConnectionModel, split: ConnectionSplit?, connectionRows: @Composable () -> Unit,
-    multipleConnections: Boolean,
+    multipleConnections: Boolean, shortInput: Boolean,
     disconnect: () -> Unit, panel: ServerPanel?, onPanelOpened: () -> Unit, event: NotificationEvent?, onNotificationOpened: () -> Unit,
     models: List<ConnectionModel>, talkFullScreen: Boolean, setTalkFullScreen: (Boolean) -> Unit,
     pokeBanner: @Composable () -> Unit,
@@ -1256,7 +1260,7 @@ private fun Connected(
                 ConnectionSplitHandle(split)
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (!fullScreenTalk) PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
+                if (!fullScreenTalk && (wide || !shortInput)) PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
                     listOf(if (wide) R.string.connection_detail else R.string.rooms, R.string.chat, R.string.talk_tab).forEachIndexed { index, label ->
                         Tab(selected = index == tab, onClick = { if (tab != index) privateChatOrigin = null; tab = index }, text = {
                             val unread = if (index == 1) model.chatUnreadCount else 0
