@@ -22,7 +22,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +57,10 @@ internal fun BookmarkManagement(
     var removing by remember { mutableStateOf<BookmarkRow?>(null) }
     val openBookmark: (Bookmark) -> Unit = { model.openBookmarkEditor(it) }
 
+    fun addBookmark() {
+        model.openBookmarkEditor(Bookmark("", model.newLogin()), create = true)
+    }
+
     fun folderEditor(name: String?) {
         renaming = name
         folderName = name.orEmpty()
@@ -73,9 +79,7 @@ internal fun BookmarkManagement(
                         }
                     },
                     actions = {
-                        BookmarkCreateAction(R.drawable.ic_home_add, R.string.bookmark_new_bookmark) {
-                            model.openBookmarkEditor(Bookmark("", model.newLogin()), create = true)
-                        }
+                        BookmarkCreateAction(R.drawable.ic_home_add, R.string.bookmark_new_bookmark, ::addBookmark)
                         BookmarkCreateAction(R.drawable.ic_bookmark_folder_add, R.string.bookmark_new_group) {
                             folderEditor(null)
                         }
@@ -88,8 +92,22 @@ internal fun BookmarkManagement(
                 LazyColumn(state = listState, modifier = dragGesture,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     if (root.isEmpty()) item {
-                        Text(stringResource(R.string.empty_bookmarks), Modifier.padding(12.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_menu_bookmark), null, Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.bookmark_empty_title),
+                                style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                            Text(stringResource(R.string.empty_bookmarks), textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick = ::addBookmark) {
+                                HomeIcon(R.drawable.ic_home_add)
+                                Text(stringResource(R.string.bookmark_new_bookmark), Modifier.padding(start = 8.dp))
+                            }
+                        }
                     }
                     root.forEachIndexed { index, row ->
                         val reorderRoot: (Int) -> Unit = { step ->
@@ -230,6 +248,9 @@ internal fun BookmarkGroupHeader(
     highlighted: Boolean = false,
     options: (@Composable () -> Unit)? = null,
 ) {
+    val folderIcon = @Composable {
+        Icon(painterResource(R.drawable.ic_bookmark_folder), null, tint = MaterialTheme.colorScheme.primary)
+    }
     val title = @Composable {
         Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -240,7 +261,7 @@ internal fun BookmarkGroupHeader(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HomeIcon(R.drawable.ic_bookmark_folder)
+            folderIcon()
             title()
         }
         return
@@ -248,7 +269,7 @@ internal fun BookmarkGroupHeader(
     ListItem(
         modifier = modifier,
         colors = bookmarkRowColors(highlighted),
-        leadingContent = { HomeIcon(R.drawable.ic_bookmark_folder) },
+        leadingContent = folderIcon,
         headlineContent = title,
         trailingContent = options,
     )
@@ -261,10 +282,16 @@ internal fun EmptyBookmarkGroup(modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-internal fun Bookmark.subtitle(): String {
-    val address = login.address.substringBefore('?').substringBefore('#').substringAfter("://").substringAfterLast('@')
-    return listOf(login.nickname, login.room, address)
-        .filter { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
+private fun Bookmark.endpoint(): String =
+    login.address.substringBefore('?').substringBefore('#').substringAfter("://").substringAfterLast('@').trim()
+
+private fun Bookmark.displayName(): String =
+    if (name.isBlank() || name == login.address) endpoint() else name
+
+internal fun Bookmark.subtitle(includeAddress: Boolean = true): String {
+    val title = displayName()
+    return listOfNotNull(login.nickname, login.room, if (includeAddress) endpoint() else null)
+        .filter { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
         .distinct().joinToString(" · ")
 }
 
@@ -275,13 +302,25 @@ internal fun BookmarkListItem(
     colors: ListItemColors = ListItemDefaults.colors(),
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
-    val subtitle = bookmark.subtitle()
+    val title = bookmark.displayName().ifBlank { stringResource(R.string.bookmark) }
+    val details = bookmark.subtitle(includeAddress = false)
+    val address = bookmark.endpoint().takeUnless {
+        it.isBlank() || it.equals(title, ignoreCase = true) || it == bookmark.login.nickname || it == bookmark.login.room
+    }
     ListItem(
-        modifier = modifier,
+        modifier = modifier.padding(start = if (bookmark.folder.isBlank()) 0.dp else 12.dp),
         colors = colors,
-        headlineContent = { Text(bookmark.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = if (subtitle.isBlank()) null else {
-            { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        headlineContent = {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        supportingContent = if (details.isBlank() && address == null) null else {
+            {
+                Column {
+                    if (details.isNotBlank()) Text(details, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (address != null) Text(address, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+            }
         },
         leadingContent = {
             Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
