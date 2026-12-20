@@ -21,6 +21,19 @@ class ClientNotificationsTest {
         assertEquals(NotificationKind.TALK_GROUP, NotificationKind.fromReceipt("WHISPER", null))
     }
 
+    @Test fun onlyChatAndPokeUseSoundPacksInsteadOfChannelAlerts() {
+        val kinds = mapOf(
+            NotificationKind.DIRECT to "message.private",
+            NotificationKind.ROOM to "message.room",
+            NotificationKind.SERVER to "message.server",
+            NotificationKind.POKE to "poke",
+        )
+        for (kind in NotificationKind.entries) {
+            assertEquals(kinds[kind], kind.soundKey)
+            kind.soundKey?.let { assertTrue(it in soundEvents) }
+        }
+    }
+
     @Test fun onlyEstablishedBackgroundLossOnceUntilRecovery() {
         val alert = DisconnectAlert()
         assertFalse(alert.observe(false, true, false))

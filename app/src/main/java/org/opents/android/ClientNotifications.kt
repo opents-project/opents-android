@@ -26,12 +26,12 @@ import org.json.JSONObject
 import java.util.UUID
 import uniffi.opents_core.ChatScope
 
-enum class NotificationKind(val channel: String, val title: Int) {
-    DIRECT("direct_messages", R.string.direct_notifications),
-    ROOM("room_messages", R.string.room_notifications),
-    SERVER("server_messages", R.string.server_notifications),
+enum class NotificationKind(val channel: String, val title: Int, internal val soundKey: String? = null) {
+    DIRECT("direct_messages", R.string.direct_notifications, "message.private"),
+    ROOM("room_messages", R.string.room_notifications, "message.room"),
+    SERVER("server_messages", R.string.server_notifications, "message.server"),
     DISCONNECT("disconnects", R.string.unexpected_disconnect),
-    POKE("pokes", R.string.poke_notifications),
+    POKE("pokes", R.string.poke_notifications, "poke"),
     TALK_GROUP("whispers", R.string.talk_group_notifications);
 
     val isChat get() = this == DIRECT || this == ROOM || this == SERVER
@@ -105,7 +105,7 @@ class ClientNotifications(private val app: Context) {
         (Build.VERSION.SDK_INT < 33 ||
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
-    internal fun post(event: NotificationEvent, silent: Boolean = false) {
+    internal fun post(event: NotificationEvent) {
         val kind = event.kind
         if (!enabled || !enabled(kind) || !systemAllowsNotifications()) return
         // Keep existing Android channel overrides (including mute) on upgrades.
@@ -140,7 +140,8 @@ class ClientNotifications(private val app: Context) {
         val target = PendingIntent.getActivity(app, 0, launch, PendingIntent.FLAG_IMMUTABLE)
         val item = NotificationCompat.Builder(app, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setSilent(silent)
+            // A muted or rate-limited sound pack event must stay silent on existing channels too.
+            .setSilent(kind.soundKey != null)
             .setContentTitle(event.server.ifBlank { "OpenTS" })
             .setContentText(event.heading)
             .setContentIntent(target)

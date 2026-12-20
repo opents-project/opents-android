@@ -1234,6 +1234,15 @@ class ConnectionModel internal constructor(
         hostMessagePrompt = null
     }
 
+    private fun playIncomingSound(kind: NotificationKind) {
+        val current = session ?: return
+        val key = kind.soundKey ?: return
+        if (outputMuted || sounds.volume == 0f || !sounds.enabled(key)) return
+        if (kind == NotificationKind.POKE && !cues.allowPoke(SystemClock.elapsedRealtime())) return
+        // SoundPool may finish loading after a background transition or a new connection.
+        sounds.playEvent(key) { active && session === current && !outputMuted }
+    }
+
     private fun receivePokes(state: Snapshot, incoming: List<ClientPoke>) {
         if (incoming.isEmpty() || state.reconnecting || state.error != null) return
         val blocked = store.blockedUids()
@@ -1242,12 +1251,8 @@ class ConnectionModel internal constructor(
         val received = pokes.receive(notificationConnection, state.audioGeneration,
             incoming.filterNot { it.senderUid in blocked }, foreground)
         if (received.isEmpty()) return
-        if (foreground) {
-            if (!outputMuted && sounds.enabled(RoomCue.POKE) && cues.allowPoke(SystemClock.elapsedRealtime())) {
-                sounds.play(RoomCue.POKE) { active && voiceApp.voiceActivityResumed && !outputMuted }
-            }
-            return
-        }
+        playIncomingSound(NotificationKind.POKE)
+        if (foreground) return
         for (event in received) {
             alerts.post(NotificationEvent(
                 NotificationKind.POKE, notificationConnection, state.server,
@@ -1362,20 +1367,13 @@ class ConnectionModel internal constructor(
             val messages = chatHistory.receive(account, batch, readingChat.takeIf { selected && visible }, names)
             if (selected) for ((line, message) in batch.zip(messages)) {
                 if (line.outgoing || (line.scope as? ChatScope.Direct)?.uid?.let(blockedUids::contains) == true) continue
-                // Background delivery belongs to the notification channel. Never duplicate its alert.
-                val key = when (line.scope) {
-                    is ChatScope.Direct -> "message.private"
-                    is ChatScope.Room -> "message.room"
-                    ChatScope.Server -> "message.server"
-                }
-                val foreground = voiceApp.voiceActivityResumed
-                val inApp = foreground && session != null && sounds.enabled(key)
-                if (inApp) sounds.playEvent(key) { active && voiceApp.voiceActivityResumed && !outputMuted }
+                val kind = line.scope.notificationKind()
+                playIncomingSound(kind)
                 if (visible) continue
                 alerts.post(NotificationEvent(
-                    line.scope.notificationKind(), notificationConnection, snapshot?.server.orEmpty(),
+                    kind, notificationConnection, snapshot?.server.orEmpty(),
                     line.sender, line.text, line.scope.draftKey(), message.id,
-                ), silent = inApp || (foreground && !sounds.groupEnabled(key)))
+                ))
             }
         }
     }
