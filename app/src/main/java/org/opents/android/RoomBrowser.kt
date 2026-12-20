@@ -42,7 +42,7 @@ import uniffi.opents_core.Room
 import uniffi.opents_core.RoomMember
 import uniffi.opents_core.Snapshot
 
-private sealed interface TreeEntry {
+internal sealed interface TreeEntry {
     val depth: Int
     val key: String
     data class RoomItem(val room: Room, override val depth: Int) : TreeEntry {
@@ -53,7 +53,7 @@ private sealed interface TreeEntry {
     }
 }
 
-private fun roomEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): List<TreeEntry> = buildList {
+internal fun roomEntries(rooms: List<Pair<Room, Int>>, expanded: Set<ULong>): List<TreeEntry> = buildList {
     var closedDepth = Int.MAX_VALUE
     for ((room, depth) in rooms) {
         if (depth > closedDepth) continue
@@ -132,9 +132,8 @@ internal fun RoomBrowser(
     val server = state.serverKey ?: model.login.address
     val prefs = LocalContext.current.getSharedPreferences("channel_expansion", 0)
     var saved by remember(server) {
-        mutableStateOf(prefs.getStringSet(server, emptySet()).orEmpty().mapNotNull { it.toULongOrNull() }.toSet())
+        mutableStateOf(RoomExpansion.decode(prefs.getStringSet(server, null)))
     }
-    var revealed by remember(server) { mutableStateOf(emptySet<ULong>()) }
     val focus = LocalFocusManager.current
     var query by rememberSaveable(server, locateRequest) { mutableStateOf("") }
     var locatedKey by rememberSaveable(server, query, locateRequest) { mutableStateOf<String?>(null) }
@@ -142,34 +141,32 @@ internal fun RoomBrowser(
         if (query.isBlank()) emptyList() else searchRooms(ordered.map { it.first }, query)
     }
     val located = matches.firstOrNull { it.key == locatedKey }
-    fun ancestors(id: ULong?): Set<ULong> = buildSet {
-        var node = byId[id]
-        while (node != null && add(node.id)) node = byId[node.parent]
+    val path = remember(byId, current) { roomPath(byId, current) }
+    var revealed by remember(server, current, path, locateRequest) { mutableStateOf(path) }
+    val searchPath = roomPath(byId, located?.room?.id)
+    val expanded = remember(saved, byId.keys, revealed, searchPath) {
+        saved.expanded(byId.keys) + revealed + searchPath
     }
-    val expanded = saved + revealed + ancestors(located?.room?.id)
     val list = rememberLazyListState()
     val locatedList = rememberLazyListState()
-    val path = remember(byId, current) { ancestors(current) }
     fun clearSearch() {
         query = ""
         locatedKey = null
         focus.clearFocus()
     }
     BackHandler(enabled = query.isNotEmpty()) { clearSearch() }
-    fun save(ids: Set<ULong>) {
-        saved = ids
-        prefs.edit().putStringSet(server, ids.map { it.toString() }.toSet()).apply()
+    fun save(value: RoomExpansion) {
+        saved = value
+        prefs.edit().putStringSet(server, value.encode()).apply()
     }
-    suspend fun locate() {
-        revealed = revealed + path
-        val index = roomEntries(ordered, saved + revealed).indexOfFirst { it.key == "room:$current" }
+    val entries = remember(ordered, expanded) { roomEntries(ordered, expanded) }
+    LaunchedEffect(server, current, path, locateRequest) {
+        val index = entries.indexOfFirst { it.key == "room:$current" }
         if (index >= 0) {
             val headerOffset = if (sidebarConnections != null && (index > 0 || locateRequest > 0)) 1 else 0
             list.scrollToItem(index + headerOffset)
         }
     }
-    LaunchedEffect(server, current, path, locateRequest) { if (path.isNotEmpty()) locate() }
-    val entries = remember(ordered, expanded) { roomEntries(ordered, expanded) }
     val resultIndex = if (located == null) -1 else entries.indexOfFirst { it.key == located.key }
     LaunchedEffect(locatedKey, resultIndex) {
         if (resultIndex >= 0) locatedList.scrollToItem(resultIndex + if (sidebarConnections == null) 0 else 1)
@@ -177,11 +174,9 @@ internal fun RoomBrowser(
     val compactIndent = LocalDensity.current.fontScale >= 1.3f
     fun handleTreeAction(action: RoomTreeAction) {
         when (action) {
-            RoomTreeAction.EXPAND_ALL ->
-                save(byId.values.filter { it.id in parents || it.memberDetails.isNotEmpty() }.map { it.id }.toSet())
-            RoomTreeAction.COLLAPSE_ALL -> {
+            RoomTreeAction.EXPAND_ALL, RoomTreeAction.COLLAPSE_ALL -> {
                 revealed = emptySet()
-                save(emptySet())
+                save(RoomExpansion(defaultOpen = action == RoomTreeAction.EXPAND_ALL))
             }
             RoomTreeAction.CREATE -> if (!state.reconnecting) createRoom()
         }
@@ -295,11 +290,9 @@ internal fun RoomBrowser(
                             if (room.id in parents || room.memberDetails.isNotEmpty()) {
                                 val open = room.id in expanded
                                 IconButton(onClick = {
-                                    if (open && room.id in ancestors(located?.room?.id)) clearSearch()
-                                    if (open) {
-                                        revealed = revealed - room.id
-                                        save(saved - room.id)
-                                    } else save(saved + room.id)
+                                    if (open && room.id in searchPath) clearSearch()
+                                    revealed = revealed - room.id
+                                    save(saved.setOpen(room.id, !open))
                                 }) {
                                     Icon(painterResource(R.drawable.ic_home_expand),
                                         stringResource(if (open) R.string.tree_collapse else R.string.tree_expand, room.name),
