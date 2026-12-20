@@ -22,6 +22,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -34,51 +35,94 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+
+private enum class SettingsPage(@StringRes val title: Int) {
+    Index(R.string.app_settings),
+    Notifications(R.string.notifications),
+    Away(R.string.away_settings),
+    Host(R.string.host_message),
+    History(R.string.talk_history),
+    About(R.string.settings_about),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close: () -> Unit) {
-    var showSounds by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var showUpdates by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    FullScreenDialog(onDismissRequest = close) {
+    var page by rememberSaveable { mutableStateOf(SettingsPage.Index) }
+    var showSounds by rememberSaveable { mutableStateOf(false) }
+    var showUpdates by rememberSaveable { mutableStateOf(false) }
+    val back: () -> Unit = { if (page == SettingsPage.Index) close() else page = SettingsPage.Index }
+    val history = model.talkGroups.history
+    val indexScroll = rememberScrollState()
+    FullScreenDialog(onDismissRequest = back) {
         Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_settings)) },
-                navigationIcon = { IconButton(onClick = close) {
-                    HomeIcon(R.drawable.ic_mail_back, stringResource(R.string.close))
+                title = { Text(stringResource(page.title)) },
+                navigationIcon = { IconButton(onClick = back) {
+                    HomeIcon(R.drawable.ic_mail_back, stringResource(
+                        if (page == SettingsPage.Index) R.string.close else R.string.connected_menu_back))
                 } },
             )
         }) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    SettingsSection(R.string.away_settings) { AwaySettings(model) }
-                    HorizontalDivider()
-                    SettingsSection(R.string.host_message) {
-                        Text(stringResource(R.string.restore_host_message_explanation))
-                        TextButton(enabled = model.hostMessagePreferences.hasIgnoredMessages,
-                            onClick = model.hostMessagePreferences::clear) {
-                            Text(stringResource(R.string.restore_host_message_prompts))
+                val content = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                if (page == SettingsPage.Index) {
+                    Column(content.verticalScroll(indexScroll)) {
+                        SoundSettingsLink { showSounds = true }
+                        SettingsLink(R.string.notifications, R.drawable.ic_settings_bell) { page = SettingsPage.Notifications }
+                        HorizontalDivider()
+                        SettingsLink(R.string.away_settings, R.drawable.ic_tree_away) { page = SettingsPage.Away }
+                        SettingsLink(R.string.host_message, R.drawable.ic_home_server) { page = SettingsPage.Host }
+                        SettingsLink(R.string.talk_history, R.drawable.ic_menu_clock,
+                            android.text.format.Formatter.formatShortFileSize(LocalContext.current, history.usedBytes)) {
+                            page = SettingsPage.History
+                        }
+                        HorizontalDivider()
+                        SettingsLink(R.string.app_updates, R.drawable.ic_mail_refresh) { showUpdates = true }
+                        SettingsLink(R.string.settings_about, R.drawable.ic_settings_info, BuildConfig.VERSION_NAME) {
+                            page = SettingsPage.About
                         }
                     }
-                    HorizontalDivider()
-                    SettingsSection(R.string.notifications) { NotificationSettings() }
-                    HorizontalDivider()
-                    SoundSettingsLink { showSounds = true }
-                    HorizontalDivider()
-                    SettingsSection(R.string.talk_history) { HistoryStorageSettings(model.talkGroups.history) }
-                    HorizontalDivider()
-                    TextButton(onClick = { showUpdates = true }) { Text(stringResource(R.string.app_updates)) }
+                } else {
+                    Column(content.verticalScroll(rememberScrollState()).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when (page) {
+                            SettingsPage.Notifications -> {
+                                NotificationSettings()
+                                HorizontalDivider()
+                                Text(stringResource(R.string.settings_notification_sounds),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                SoundSettingsLink { showSounds = true }
+                            }
+                            SettingsPage.Away -> AwaySettings(model)
+                            SettingsPage.Host -> {
+                                Text(stringResource(R.string.restore_host_message_explanation))
+                                TextButton(enabled = model.hostMessagePreferences.hasIgnoredMessages,
+                                    onClick = model.hostMessagePreferences::clear) {
+                                    Text(stringResource(R.string.restore_host_message_prompts))
+                                }
+                            }
+                            SettingsPage.History -> HistoryStorageSettings(history)
+                            SettingsPage.About -> {
+                                Text("OpenTS", style = MaterialTheme.typography.headlineSmall)
+                                Text(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+                            }
+                            SettingsPage.Index -> Unit
+                        }
+                    }
                 }
             }
         }
@@ -88,13 +132,26 @@ internal fun SettingsScreen(model: ConnectionModel, updates: UpdateModel, close:
 }
 
 @Composable
+internal fun SettingsLink(@StringRes title: Int, icon: Int, summary: String? = null,
+                          enabled: Boolean = true, open: () -> Unit) {
+    ListItem(
+        modifier = Modifier.alpha(if (enabled) 1f else 0.38f).clickable(enabled = enabled, role = Role.Button, onClick = open),
+        headlineContent = { Text(stringResource(title)) },
+        supportingContent = if (summary == null) null else { { Text(summary, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+        leadingContent = { HomeIcon(icon) },
+        trailingContent = { HomeIcon(R.drawable.ic_menu_chevron) },
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+    )
+}
+
+@Composable
 private fun HistoryStorageSettings(history: TalkGroupHistory) {
     val context = LocalContext.current
     val unlimited = stringResource(R.string.talk_storage_unlimited)
     fun formatted(bytes: Long): String = if (bytes == TalkGroupHistory.unlimited) unlimited
         else android.text.format.Formatter.formatShortFileSize(context, bytes)
     var choosing by remember { mutableStateOf(false) }
-    var confirm by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    var confirm by rememberSaveable { mutableStateOf<Long?>(null) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { choosing = true },
         verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.talk_storage_limit), Modifier.weight(1f))

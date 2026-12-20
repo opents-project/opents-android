@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -30,8 +31,8 @@ import org.opents.android.MicrophoneTest.State
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MicrophoneTestScreen(model: ConnectionModel, close: () -> Unit) {
+    var showSounds by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val test = model.microphoneTest
-    val context = LocalContext.current
     var permissionInFlight by remember { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionInFlight = false
@@ -59,67 +60,80 @@ internal fun MicrophoneTestScreen(model: ConnectionModel, close: () -> Unit) {
         ) {
             AudioSettingsControls(model)
             HorizontalDivider()
-            AudioSectionTitle(R.string.microphone_test)
-            when (test.state) {
-                State.IDLE, State.FAILED -> {
-                    if (test.state == State.FAILED) {
-                        Text(stringResource(test.failure), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            color = MaterialTheme.colorScheme.error)
-                    }
-                    Button(enabled = model.canTestMicrophone && !permissionInFlight, onClick = {
-                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            test.start()
-                        } else if (test.requestPermission()) {
-                            permissionInFlight = true
-                            request.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }) { Text(stringResource(R.string.microphone_test_start)) }
-                    if (test.state == State.FAILED && test.failure == R.string.microphone_test_permission_denied) {
-                        TextButton(onClick = {
-                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null)))
-                        }) { Text(stringResource(R.string.microphone_test_settings)) }
-                    }
-                }
-                State.REQUESTING, State.STARTING, State.WAITING_FOR_INPUT, State.STOPPING -> {
-                    val label = when (test.state) {
-                        State.REQUESTING -> R.string.microphone_test_requesting
-                        State.STARTING -> R.string.microphone_test_starting
-                        State.WAITING_FOR_INPUT -> R.string.microphone_test_waiting
-                        else -> R.string.microphone_test_stopping
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        Text(stringResource(label), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
-                    if (test.state != State.STOPPING) TextButton(onClick = test::stop) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
-                State.RUNNING -> {
-                    MicrophoneMeter(test.reading, test.inputName)
-                    if (test.echoCancellation != EchoCancellation.IDLE) {
-                        Text(stringResource(test.echoCancellation.label),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (test.playbackFailed) {
-                        Text(stringResource(R.string.microphone_test_playback_failed), color = MaterialTheme.colorScheme.error)
-                    }
-                    if (test.playing) {
-                        Button(onClick = test::stopPlayback) { Text(stringResource(R.string.microphone_test_stop_playback)) }
-                    } else {
-                        Button(enabled = test.reading != null, onClick = test::playRecent) {
-                            Text(stringResource(R.string.microphone_test_play_recent))
-                        }
-                    }
-                    TextButton(onClick = test::stop) { Text(stringResource(R.string.microphone_test_stop)) }
+            SoundSettingsLink(enabled = !test.busy) { showSounds = true }
+            HorizontalDivider()
+            SettingsSection(R.string.microphone_test) {
+                MicrophoneTestControls(model, permissionInFlight) {
+                    permissionInFlight = true
+                    request.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
-            Text(stringResource(R.string.microphone_test_local_only),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    if (showSounds) SoundSettingsScreen { showSounds = false }
+}
+
+@Composable
+private fun MicrophoneTestControls(model: ConnectionModel, permissionInFlight: Boolean, requestPermission: () -> Unit) {
+    val test = model.microphoneTest
+    val context = LocalContext.current
+    when (test.state) {
+        State.IDLE, State.FAILED -> {
+            if (test.state == State.FAILED) {
+                Text(stringResource(test.failure), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.error)
+            }
+            Button(enabled = model.canTestMicrophone && !permissionInFlight, onClick = {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    test.start()
+                } else if (test.requestPermission()) {
+                    requestPermission()
+                }
+            }) { Text(stringResource(R.string.microphone_test_start)) }
+            if (test.state == State.FAILED && test.failure == R.string.microphone_test_permission_denied) {
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)))
+                }) { Text(stringResource(R.string.microphone_test_settings)) }
+            }
+        }
+        State.REQUESTING, State.STARTING, State.WAITING_FOR_INPUT, State.STOPPING -> {
+            val label = when (test.state) {
+                State.REQUESTING -> R.string.microphone_test_requesting
+                State.STARTING -> R.string.microphone_test_starting
+                State.WAITING_FOR_INPUT -> R.string.microphone_test_waiting
+                else -> R.string.microphone_test_stopping
+            }
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                Text(stringResource(label), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            if (test.state != State.STOPPING) TextButton(onClick = test::stop) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+        State.RUNNING -> {
+            MicrophoneMeter(test.reading, test.inputName)
+            if (test.echoCancellation != EchoCancellation.IDLE) {
+                Text(stringResource(test.echoCancellation.label),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (test.playbackFailed) {
+                Text(stringResource(R.string.microphone_test_playback_failed), color = MaterialTheme.colorScheme.error)
+            }
+            if (test.playing) {
+                Button(onClick = test::stopPlayback) { Text(stringResource(R.string.microphone_test_stop_playback)) }
+            } else {
+                Button(enabled = test.reading != null, onClick = test::playRecent) {
+                    Text(stringResource(R.string.microphone_test_play_recent))
+                }
+            }
+            TextButton(onClick = test::stop) { Text(stringResource(R.string.microphone_test_stop)) }
+        }
+    }
+    Text(stringResource(R.string.microphone_test_local_only),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -217,14 +231,18 @@ private fun AudioSwitch(label: Int, description: Int, enabled: Boolean, change: 
 @Composable
 private fun <T> AudioChoice(label: Int, current: String, choices: List<Pair<T, String>>, change: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Column {
-        Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
-        Box {
-            OutlinedButton(onClick = { expanded = true }) { Text(current) }
-            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                for ((value, name) in choices) {
-                    DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; change(value) })
-                }
+    Box {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = true },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(label))
+                Text(current, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            HomeIcon(R.drawable.ic_home_expand)
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            for ((value, name) in choices) {
+                DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; change(value) })
             }
         }
     }

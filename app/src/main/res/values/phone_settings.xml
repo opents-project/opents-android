@@ -1,0 +1,5 @@
+<resources>
+    <string name="settings_about">About OpenTS</string>
+    <string name="settings_version">Version %1$s (%2$d)</string>
+    <string name="settings_notification_sounds">Manage notification sounds in Sounds.</string>
+</resources>

@@ -39,19 +39,9 @@ private fun SoundPack.title(packs: List<SoundPack>): String {
 }
 
 @Composable
-internal fun SoundSettingsLink(open: () -> Unit) {
+internal fun SoundSettingsLink(enabled: Boolean = true, open: () -> Unit) {
     val sounds = RoomSounds.get(LocalContext.current)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        HomeIcon(R.drawable.ic_voice_output)
-        Text(stringResource(R.string.sound_settings), style = MaterialTheme.typography.titleMedium)
-        Text(sounds.pack.title(sounds.packs), Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HomeIcon(R.drawable.ic_menu_chevron)
-    }
+    SettingsLink(R.string.sound_settings, R.drawable.ic_voice_output, sounds.pack.title(sounds.packs), enabled, open)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
