@@ -1,6 +1,7 @@
 package org.opents.android
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,6 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -70,6 +74,12 @@ internal fun ChatScreen(
         is ChatScope.Room -> R.string.chat_room_to
         is ChatScope.Direct -> R.string.chat_direct_to
     }, name(destination))
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val safeArea = WindowInsets.safeDrawing
+    val availableWidth = LocalWindowInfo.current.containerSize.width -
+        safeArea.getLeft(density, direction) - safeArea.getRight(density, direction)
+    val compact = availableWidth < with(density) { connectionSplitMinimumWidth.roundToPx() }
     var menu by remember { mutableStateOf(false) }
     val account = state.serverKey to state.identityUid
     var searching by rememberSaveable(account, destination) { mutableStateOf(false) }
@@ -92,9 +102,21 @@ internal fun ChatScreen(
                     stateDescription = destinationState
                 }) {
                     Text(title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (compact && model.chatUnreadCount > 0) {
+                        Badge(Modifier.padding(start = 6.dp)) { Text(model.chatUnreadCount.toString()) }
+                    }
                     Icon(painterResource(R.drawable.ic_home_expand), null)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false },
+                if (compact && menu) {
+                    ConversationSheet(
+                        current = current?.draftKey(), destination = destination, threads = threads,
+                        name = ::name, canStart = !state.reconnecting && state.currentRoom != null,
+                        dismiss = { menu = false },
+                        startPrivateChat = { menu = false; startPrivateChat() },
+                        select = { menu = false; select(it) },
+                    )
+                }
+                if (!compact) DropdownMenu(expanded = menu, onDismissRequest = { menu = false },
                     modifier = Modifier.heightIn(max = 360.dp)) {
                     @Composable fun entry(key: String?, label: String) {
                         val destinationKey = key ?: current?.draftKey()
@@ -157,8 +179,9 @@ internal fun ChatScreen(
                 }
             }
             val atEnd by remember { derivedStateOf { scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < 24 } }
-            DisposableEffect(model, destination, atEnd, searching, state.reconnecting) {
-                if (atEnd && !searching && !state.reconnecting) model.enterChat(destination)
+            val reading = atEnd && !searching && !state.reconnecting && !(compact && menu)
+            DisposableEffect(model, destination, reading) {
+                if (reading) model.enterChat(destination)
                 onDispose { model.leaveChat(destination) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -210,6 +233,75 @@ internal fun ChatScreen(
                 label = { Text(stringResource(R.string.message)) }, maxLines = 4, modifier = Modifier.weight(1f))
             Button(enabled = canSend && draft.isNotBlank() && !model.isSending(scope),
                 onClick = { model.send(scope, draft) }) { Text(stringResource(R.string.send)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConversationSheet(
+    current: String?, destination: String, threads: Map<String, ChatHistoryThread>,
+    name: (String) -> String, canStart: Boolean, dismiss: () -> Unit,
+    startPrivateChat: () -> Unit, select: (String?) -> Unit,
+) {
+    var search by rememberSaveable { mutableStateOf("") }
+    val term = search.trim().searchForm()
+    val labels = mapOf(current to stringResource(R.string.chat_current), "server" to stringResource(R.string.server))
+    fun matches(key: String) = term.isEmpty() || term in name(key).searchForm() ||
+        term in labels[key].orEmpty().searchForm()
+    val pinned = listOfNotNull(current, "server").filter(::matches)
+    val saved = threads.keys.filter { it != current && it != "server" && matches(it) }
+        .sortedWith(compareByDescending<String> { threads[it]?.messages?.lastOrNull()?.receivedAtMillis }
+            .thenBy { name(it).lowercase() })
+    val groups = listOf(
+        null to pinned,
+        R.string.chat_directs to saved.filter { it.startsWith("direct:") },
+        R.string.phone_chat_other_rooms to saved.filter { it.startsWith("channel:") },
+    )
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Text(stringResource(R.string.phone_chat_conversations), Modifier.padding(horizontal = 20.dp),
+            style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(search, { search = it }, singleLine = true,
+            label = { Text(stringResource(R.string.phone_chat_search)) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_chat_search), null) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            item {
+                TextButton(onClick = startPrivateChat, enabled = canStart, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Icon(painterResource(R.drawable.ic_private_chat), null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.chat_start_private))
+                }
+            }
+            if (pinned.isEmpty() && saved.isEmpty()) {
+                item { Text(stringResource(R.string.phone_chat_empty), Modifier.padding(20.dp)) }
+            }
+            groups.forEach { (heading, keys) ->
+                if (keys.isNotEmpty() && heading != null) {
+                    item {
+                        Text(stringResource(heading), Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                items(keys, key = { it }) { key ->
+                    val thread = threads[key]
+                    val last = thread?.messages?.lastOrNull()
+                    val unread = thread?.unread ?: 0
+                    val active = key == destination
+                    ListItem(
+                        modifier = Modifier.clickable { select(key.takeUnless { it == current }) }
+                            .semantics { selected = active },
+                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        leadingContent = { RadioButton(selected = active, onClick = null) },
+                        overlineContent = labels[key]?.let { label -> { Text(label) } },
+                        headlineContent = { Text(name(key), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = last?.let { line -> {
+                            Text("${line.sender} · ${line.text}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } },
+                        trailingContent = if (unread > 0) { { Badge { Text(unread.toString()) } } } else null,
+                    )
+                }
+            }
         }
     }
 }
