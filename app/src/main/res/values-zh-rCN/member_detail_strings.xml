@@ -1,5 +1,4 @@
 <resources>
-    <string name="member_playback">播放</string>
     <string name="member_actions">成员操作</string>
     <string name="member_direct_chat">私聊</string>
     <string name="member_connected">已连接</string>
