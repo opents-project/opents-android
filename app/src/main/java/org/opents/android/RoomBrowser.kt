@@ -1,6 +1,14 @@
 package org.opents.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -187,23 +195,53 @@ internal fun RoomBrowser(
             RoomTreeAction.CREATE -> if (!state.reconnecting) createRoom()
         }
     }
+    var searchFocused by remember { mutableStateOf(false) }
+    val pinned = searchFocused || query.isNotEmpty()
+    var collapsed by remember(server, locateRequest, pinned) { mutableStateOf(false) }
+    val threshold = with(LocalDensity.current) { 16.dp.toPx() }
+    val searchScroll = remember(list, threshold, pinned, server, locateRequest) {
+        object : NestedScrollConnection {
+            private var travel = 0f
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pinned || source != NestedScrollSource.UserInput) return Offset.Zero
+                // Observe only the room list. Never consume motion or follow programmatic jumps.
+                travel = if (collapsed) {
+                    (travel + available.y).coerceAtLeast(0f)
+                } else if (list.canScrollForward) {
+                    (travel + available.y).coerceAtMost(0f)
+                } else 0f
+                if (travel <= -threshold || travel >= threshold) {
+                    collapsed = travel < 0f
+                    travel = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it; locatedKey = null },
-                modifier = Modifier.weight(1f),
-                shape = MaterialTheme.shapes.extraLarge,
-                placeholder = { Text(stringResource(R.string.tree_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_chat_search), null) },
-                trailingIcon = if (query.isEmpty()) null else {
-                    { IconButton(onClick = ::clearSearch) { Icon(painterResource(R.drawable.ic_search_clear), stringResource(R.string.tree_search_clear)) } }
-                },
-                singleLine = true,
-            )
-            RoomTreeMenu(state) {
-                clearSearch()
-                handleTreeAction(it)
+        AnimatedVisibility(
+            visible = !collapsed,
+            enter = expandVertically(expandFrom = Alignment.Top),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it; locatedKey = null },
+                    modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.isFocused },
+                    shape = MaterialTheme.shapes.extraLarge,
+                    placeholder = { Text(stringResource(R.string.tree_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_chat_search), null) },
+                    trailingIcon = if (query.isEmpty()) null else {
+                        { IconButton(onClick = ::clearSearch) { Icon(painterResource(R.drawable.ic_search_clear), stringResource(R.string.tree_search_clear)) } }
+                    },
+                    singleLine = true,
+                )
+                RoomTreeMenu(state) {
+                    clearSearch()
+                    handleTreeAction(it)
+                }
             }
         }
         if (query.isNotBlank() && located == null) {
@@ -226,7 +264,11 @@ internal fun RoomBrowser(
             }
             return@Column
         }
-        LazyColumn(state = if (located == null) list else locatedList, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+        LazyColumn(
+            modifier = Modifier.nestedScroll(searchScroll),
+            state = if (located == null) list else locatedList,
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
+        ) {
             if (sidebarConnections != null) item(key = "sidebar-heading") {
                 Column {
                     sidebarConnections()
