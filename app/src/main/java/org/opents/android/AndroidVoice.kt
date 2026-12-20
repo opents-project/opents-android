@@ -80,6 +80,7 @@ internal class AndroidVoice(
     private val stopSessionRecording: () -> Unit,
     private val reportGain: (AutomaticGainState) -> Unit,
     private val sounds: RoomSounds,
+    private val volumes: MemberVolumes,
 ) {
     // Let the mixer own the tail. Only it knows whether a whisper was actually heard.
     private val updateIntercomReceiveTone: (Boolean, ByteArray, Float) -> Unit = { enabled, pcm, volume ->
@@ -157,8 +158,13 @@ internal class AndroidVoice(
     fun setSpatialPosition(memberId: ULong, position: uniffi.opents_core.SpeakerSpatialPosition?) =
         voice.setSpeakerSpatialPosition(memberId, position)
     fun speakerMix(member: uniffi.opents_core.RoomMember) = voice.speakerMix(member.databaseId)
-    fun setSpeakerMix(member: uniffi.opents_core.RoomMember, mix: uniffi.opents_core.SpeakerMix) =
+    fun setSpeakerMix(member: uniffi.opents_core.RoomMember, mix: uniffi.opents_core.SpeakerMix) {
         voice.setSpeakerMix(member.databaseId, mix)
+        volumes.save(member, mix.gain)
+    }
+    fun restoreMemberVolumes(state: uniffi.opents_core.Snapshot) {
+        volumes.restore(state, ::speakerMix) { member, mix -> voice.setSpeakerMix(member.databaseId, mix) }
+    }
     fun speaking(member: uniffi.opents_core.RoomMember) =
         if (member.isSelf) voice.isLocallySpeaking()
         else voice.memberIsSpeaking(member.clientId, member.databaseId)

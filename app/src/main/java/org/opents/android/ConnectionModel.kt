@@ -118,6 +118,9 @@ class ConnectionModel internal constructor(
     private var session: Session? = null
     private var audio by mutableStateOf<AndroidVoice?>(null)
     private var audioGeneration: ULong? = null
+    private val memberVolumePreferences by lazy {
+        application.getSharedPreferences("member_volumes", Application.MODE_PRIVATE)
+    }
     private val artworkMutex = Mutex()
     private val artworkCache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -1181,11 +1184,15 @@ class ConnectionModel internal constructor(
                         audio = AndroidVoice(
                             audioDevice, connected.audio(), viewModelScope,
                             { echoCancellation = it }, ::stopRecording, { automaticGainState = it }, sounds,
+                            MemberVolumes(memberVolumePreferences),
                         )
                         audio?.blockSpeakers(blockedUids)
                         audio?.filterTalkSenders(talkGroups.mutedSenders)
                         audioGeneration = state.audioGeneration
+                        audio?.restoreMemberVolumes(state)
                         refreshAudio()
+                    } else if (change != null) {
+                        audio?.restoreMemberVolumes(state)
                     }
                     if (pending) {
                         receiveChat(connected.takeChat())
