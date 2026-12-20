@@ -28,6 +28,16 @@ data class ChatHistoryThread(
     internal val draftVersion: Long = 0,
 )
 
+internal fun Map<String, ChatHistoryThread>.recentConversations(
+    current: String?, name: (String) -> String, matches: (String) -> Boolean,
+): List<String> = keys.filter { it != current && it != "server" && matches(it) }
+    .sortedWith(compareByDescending<String> { get(it)?.messages?.lastOrNull()?.receivedAtMillis }
+        .thenBy { name(it).lowercase() }.thenBy { it })
+
+internal fun readingConversation(
+    focused: Boolean, atEnd: Boolean, searching: Boolean, menu: Boolean, reconnecting: Boolean, target: String?,
+): Boolean = focused && atEnd && !searching && !menu && !reconnecting && target == null
+
 internal data class ChatHistoryAccount(val server: String, val identity: String) {
     val storageKey: String by lazy(LazyThreadSafetyMode.NONE) {
         val key = "${server.length}.$server$identity"

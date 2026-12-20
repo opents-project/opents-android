@@ -25,6 +25,37 @@ class ChatHistoryStoreTest {
         ChatLine(1uL, account.server, outgoing, scope, "Peer", text)
 
     @Test
+    fun pickerExcludesPinnedThreadsAndBreaksNicknameTiesWithoutReading() {
+        val store = store()
+        val a = ChatScope.Direct(4u, "a")
+        val b = ChatScope.Direct(5u, "b")
+        val other = ChatScope.Room(43uL)
+        store.receive(account, listOf(line(b, "b"), line(a, "a"), line(room, "current"),
+            line(ChatScope.Server, "server")), null, emptyMap(), receivedAtMillis = 12)
+        store.receive(account, listOf(line(other, "latest")), null, mapOf(other.draftKey() to "Zulu"), receivedAtMillis = 13)
+        store.editDraft(account, b.draftKey(), "unfinished", "Peer")
+        val threads = store.threads(account)
+        fun name(key: String) = threads[key]?.name.orEmpty()
+        assertEquals(listOf(other.draftKey(), a.draftKey(), b.draftKey()),
+            threads.recentConversations(room.draftKey(), ::name) { true })
+        assertEquals(listOf(a.draftKey(), b.draftKey()),
+            threads.recentConversations(room.draftKey(), ::name) { name(it) == "Peer" })
+        assertEquals(5, threads.values.sumOf { it.unread })
+        assertEquals("unfinished", threads.getValue(b.draftKey()).draft)
+    }
+
+    @Test
+    fun onlyFocusedLiveTranscriptAtEndConsumesUnreadMessages() {
+        assertTrue(readingConversation(true, true, false, false, false, null))
+        assertTrue(!readingConversation(false, true, false, false, false, null))
+        assertTrue(!readingConversation(true, false, false, false, false, null))
+        assertTrue(!readingConversation(true, true, true, false, false, null))
+        assertTrue(!readingConversation(true, true, false, true, false, null))
+        assertTrue(!readingConversation(true, true, false, false, true, null))
+        assertTrue(!readingConversation(true, true, false, false, false, "older-message"))
+    }
+
+    @Test
     fun editsMergeWithinAccountAndReloadWithoutCrossingAccountBoundaries() {
         val store = store()
         val directKey = direct.draftKey()

@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -77,7 +78,9 @@ internal fun ChatScreen(
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val safeArea = WindowInsets.safeDrawing
-    val availableWidth = LocalWindowInfo.current.containerSize.width -
+    val focusManager = LocalFocusManager.current
+    val window = LocalWindowInfo.current
+    val availableWidth = window.containerSize.width -
         safeArea.getLeft(density, direction) - safeArea.getRight(density, direction)
     val compact = availableWidth < with(density) { connectionSplitMinimumWidth.roundToPx() }
     var menu by remember { mutableStateOf(false) }
@@ -97,7 +100,7 @@ internal fun ChatScreen(
             Box(Modifier.weight(1f)) {
                 val destinationLabel = stringResource(R.string.chat_destination)
                 val destinationState = stringResource(R.string.chat_destination_status, title, model.chatUnreadCount)
-                TextButton(onClick = { menu = true }, modifier = Modifier.semantics {
+                TextButton(onClick = { focusManager.clearFocus(); menu = true }, modifier = Modifier.semantics {
                     contentDescription = destinationLabel
                     stateDescription = destinationState
                 }) {
@@ -167,8 +170,12 @@ internal fun ChatScreen(
                 term in it.sender.searchForm() || term in it.text.searchForm()
             }
         }
-        key(account, destination, searching) {
-            val scroll = rememberLazyListState()
+        key(account, destination) {
+            // Keep the transcript anchor alive when search temporarily replaces the list.
+            val transcript = rememberLazyListState()
+            val scroll = if (searching && query.isNotBlank()) {
+                key(query.trim()) { rememberLazyListState() }
+            } else transcript
             val coroutine = rememberCoroutineScope()
             val targetIndex = if (targetMessage == null) -1 else lines.asReversed().indexOfFirst { it.id == targetMessage }
             LaunchedEffect(targetMessage, targetIndex, searching) {
@@ -178,15 +185,19 @@ internal fun ChatScreen(
                     onTargetOpened()
                 }
             }
-            val atEnd by remember { derivedStateOf { scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < 24 } }
-            val reading = atEnd && !searching && !state.reconnecting && !(compact && menu)
+            val tolerance = with(density) { 24.dp.roundToPx() }
+            val atEnd by remember(transcript, tolerance) {
+                derivedStateOf { transcript.firstVisibleItemIndex == 0 && transcript.firstVisibleItemScrollOffset < tolerance }
+            }
+            val reading = readingConversation(window.isWindowFocused, atEnd, searching, menu, state.reconnecting, targetMessage)
             DisposableEffect(model, destination, reading) {
                 if (reading) model.enterChat(destination)
                 onDispose { model.leaveChat(destination) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (lines.isEmpty() && searching && query.isNotBlank()) {
-                    Text(stringResource(R.string.chat_no_matches), Modifier.align(Alignment.Center))
+                if (lines.isEmpty()) {
+                    val empty = if (searching && query.isNotBlank()) R.string.chat_no_matches else R.string.phone_chat_no_messages
+                    Text(stringResource(empty), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else LazyColumn(state = scroll, reverseLayout = true, modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
                     items(lines.asReversed(), key = { it.id }) { line ->
@@ -209,7 +220,7 @@ internal fun ChatScreen(
                 }
             }
         }
-        if (!canSend && !state.reconnecting) {
+        if ((!compact || !searching) && !canSend && !state.reconnecting) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val room = rooms[roomId]
                 Text(stringResource(when {
@@ -227,12 +238,16 @@ internal fun ChatScreen(
                 }
             }
         }
-        val draft = model.draftsFor(scope)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = draft, onValueChange = { model.editDraft(scope, it) },
-                label = { Text(stringResource(R.string.message)) }, maxLines = 4, modifier = Modifier.weight(1f))
-            Button(enabled = canSend && draft.isNotBlank() && !model.isSending(scope),
-                onClick = { model.send(scope, draft) }) { Text(stringResource(R.string.send)) }
+        if (!compact || !searching) {
+            key(account, destination) {
+                val draft = model.draftsFor(scope)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = draft, onValueChange = { model.editDraft(scope, it) },
+                        label = { Text(stringResource(R.string.message)) }, maxLines = 4, modifier = Modifier.weight(1f))
+                    Button(enabled = canSend && draft.isNotBlank() && !model.isSending(scope),
+                        onClick = { model.send(scope, draft) }) { Text(stringResource(R.string.send)) }
+                }
+            }
         }
     }
 }
@@ -250,9 +265,7 @@ private fun ConversationSheet(
     fun matches(key: String) = term.isEmpty() || term in name(key).searchForm() ||
         term in labels[key].orEmpty().searchForm()
     val pinned = listOfNotNull(current, "server").filter(::matches)
-    val saved = threads.keys.filter { it != current && it != "server" && matches(it) }
-        .sortedWith(compareByDescending<String> { threads[it]?.messages?.lastOrNull()?.receivedAtMillis }
-            .thenBy { name(it).lowercase() })
+    val saved = threads.recentConversations(current, name, ::matches)
     val groups = listOf(
         null to pinned,
         R.string.chat_directs to saved.filter { it.startsWith("direct:") },

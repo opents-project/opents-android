@@ -3,4 +3,5 @@
     <string name="phone_chat_search">搜索会话</string>
     <string name="phone_chat_empty">没有匹配的会话。</string>
     <string name="phone_chat_other_rooms">其他房间</string>
+    <string name="phone_chat_no_messages">暂无消息</string>
 </resources>

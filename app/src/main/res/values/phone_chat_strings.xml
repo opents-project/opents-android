@@ -3,4 +3,5 @@
     <string name="phone_chat_search">Search conversations</string>
     <string name="phone_chat_empty">No matching conversations.</string>
     <string name="phone_chat_other_rooms">Other rooms</string>
+    <string name="phone_chat_no_messages">No messages yet</string>
 </resources>
