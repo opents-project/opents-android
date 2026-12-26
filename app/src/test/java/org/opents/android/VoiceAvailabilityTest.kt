@@ -88,6 +88,24 @@ class VoiceAvailabilityTest {
     }
 
     @Test
+    fun interruptedTalkCannotRestartAfterReconnectOrTerminalError() {
+        val ready = snapshot(room(1uL, member(1u, "local", self = true)))
+        val talk = ActiveTransmission(1uL, ready.audioGeneration)
+        for (mode in TransmissionMode.entries) {
+            for (lost in listOf(ready.copy(reconnecting = true), ready.copy(error = "disconnected"))) {
+                val resume = RoomCaptureResume().apply { controlsVisible = true }
+                resume.pause(mode, talk)
+                assertFalse(talk.stillAvailable(lost))
+                assertFalse(resume.consumeAutomaticStart(mode, lost, false))
+                val recovered = ready.copy(audioGeneration = ready.audioGeneration + 1u)
+                assertFalse(talk.stillAvailable(recovered))
+                assertEquals(mode == TransmissionMode.VOICE_ACTIVATION,
+                    resume.consumeAutomaticStart(mode, recovered, false))
+            }
+        }
+    }
+
+    @Test
     fun fullScreenIntercomOnlyRestartsVoiceActivationAfterExit() {
         val state = snapshot(room(1uL, member(1u, "local", self = true)))
         val talk = ActiveTransmission(1uL, 1uL)

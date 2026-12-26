@@ -150,7 +150,7 @@ class ConnectionModel internal constructor(
     internal val talkAudio get() = audio
     private val roomResume = RoomCaptureResume()
     internal fun currentTalkSnapshot(): Snapshot? = session?.snapshot()?.takeIf {
-        !it.reconnecting && it.currentRoom != null && it.audioGeneration == audioGeneration
+        it.error == null && !it.reconnecting && it.currentRoom != null && it.audioGeneration == audioGeneration
     }
 
     var identityUids by mutableStateOf(emptyList<String>())

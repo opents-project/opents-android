@@ -4,7 +4,7 @@ import uniffi.opents_core.Snapshot
 
 internal data class ActiveTransmission(val room: ULong, val generation: ULong) {
     fun stillAvailable(state: Snapshot): Boolean =
-        !state.reconnecting && state.currentRoom == room && state.audioGeneration == generation &&
+        state.error == null && !state.reconnecting && state.currentRoom == room && state.audioGeneration == generation &&
             state.rooms.firstOrNull { it.id == room }?.mayTransmit() == true
 }
 
@@ -29,7 +29,7 @@ internal class RoomCaptureResume {
     fun consumeAutomaticStart(mode: TransmissionMode, state: Snapshot, activationAttempted: Boolean): Boolean {
         val previous = interrupted
         interrupted = null
-        if (!controlsVisible) return false
+        if (!controlsVisible || state.reconnecting || state.error != null || state.currentRoom == null) return false
         return when (mode) {
             TransmissionMode.VOICE_ACTIVATION -> !activationAttempted
             TransmissionMode.CONTINUOUS -> previous?.stillAvailable(state) == true
