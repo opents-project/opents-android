@@ -9,6 +9,14 @@ import uniffi.opents_core.Snapshot
 
 class ReconnectPresentationTest {
     @Test
+    fun offlineOverridesBothAttemptAndCountdown() {
+        assertEquals(R.string.reconnect_offline, retryStatusLabel(true, 0u))
+        assertEquals(R.string.reconnect_offline, retryStatusLabel(true, 15u))
+        assertEquals(R.string.reconnect_attempting, retryStatusLabel(false, 0u))
+        assertEquals(R.string.reconnect_next, retryStatusLabel(false, 2u))
+    }
+
+    @Test
     fun backgroundChoiceIsScopedToOneServerAndOneOutage() {
         val idle: ReconnectPrompt? = null
         assertNull(idle.updated(false))

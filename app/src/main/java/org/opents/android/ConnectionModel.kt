@@ -32,6 +32,7 @@ import uniffi.opents_core.ClientPoke
 import uniffi.opents_core.ConnectionQuality
 import uniffi.opents_core.GroupKind
 import uniffi.opents_core.ListedGroup
+import uniffi.opents_core.ReconnectStatus
 import uniffi.opents_core.RoomMember
 import uniffi.opents_core.LoginOptions
 import uniffi.opents_core.OfflineMessageAction
@@ -1101,6 +1102,10 @@ class ConnectionModel internal constructor(
                         reconnectPrompt = reconnectPrompt.updated(established && state.reconnecting)
                         snapshot = visibleSnapshot(lastReady, state)
                     }
+                    // The retry timer advances without publishing another room snapshot.
+                    reconnectPrompt?.let { prompt ->
+                        prompt.progress = if (selected && visible && !prompt.background) connected.reconnectStatus() else null
+                    }
                     synchronizeAway()
                     if (change != null) {
                         memberGroupAccess.retain { memberGroupContext(it.target, state) == it }
@@ -1723,6 +1728,7 @@ internal fun ChatScope.draftKey(): String = when (this) {
 }
 
 internal class ReconnectPrompt {
+    var progress by mutableStateOf<ReconnectStatus?>(null)
     var background by mutableStateOf(false)
 }
 

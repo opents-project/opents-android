@@ -553,13 +553,12 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, shortInpu
     }
     model.reconnectPrompt?.takeUnless { it.background || hub.connectionDraft != null }?.let { prompt ->
         key(prompt) {
-            val background = { prompt.background = true }
-            ConnectionDialog(wide, background) {
+            ConnectionDialog(wide, { prompt.background = true }) {
                 ConnectionProgress(model.connectingAddress, cancel = {
                     if (hub.selectedId == selected.id && model.reconnectPrompt === prompt && !prompt.background) {
                         closeTab(selected.id)
                     }
-                }, background = background)
+                }, prompt = prompt)
             }
         }
     }
@@ -954,17 +953,29 @@ private fun NewConnectionDraft(
     ConnectionDialog(wide, close, content)
 }
 
+internal fun retryStatusLabel(offline: Boolean, retryInSeconds: UInt): Int = when {
+    offline -> R.string.reconnect_offline
+    retryInSeconds == 0u -> R.string.reconnect_attempting
+    else -> R.string.reconnect_next
+}
+
 @Composable
-private fun ConnectionProgress(address: String, cancel: () -> Unit, background: (() -> Unit)? = null) {
+private fun ConnectionProgress(address: String, cancel: () -> Unit, prompt: ReconnectPrompt? = null) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         CircularProgressIndicator()
         Text(address, style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(if (background == null) R.string.connecting else R.string.reconnecting))
+        Text(stringResource(if (prompt == null) R.string.connecting else R.string.reconnecting))
+        prompt?.progress?.let { progress ->
+            Text(stringResource(R.string.reconnect_elapsed, progress.elapsedSeconds.toLong()))
+            val label = retryStatusLabel(progress.offline, progress.retryInSeconds)
+            Text(if (label == R.string.reconnect_next) stringResource(label, progress.retryInSeconds.toLong())
+                else stringResource(label))
+        }
         Row {
             TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
-            if (background != null) {
-                TextButton(onClick = background) { Text(stringResource(R.string.continue_in_background)) }
+            if (prompt != null) {
+                TextButton(onClick = { prompt.background = true }) { Text(stringResource(R.string.continue_in_background)) }
             }
         }
     }

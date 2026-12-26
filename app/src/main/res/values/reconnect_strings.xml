@@ -1,0 +1,6 @@
+<resources>
+    <string name="reconnect_elapsed">Elapsed time %1$d s</string>
+    <string name="reconnect_offline">Offline. Waiting for a network…</string>
+    <string name="reconnect_attempting">Trying now…</string>
+    <string name="reconnect_next">Next attempt in %1$d s</string>
+</resources>
