@@ -5,6 +5,21 @@ import org.junit.Test
 import uniffi.opents_core.ChatScope
 
 class ClientNotificationsTest {
+    @Test fun sleepModeOpensOnlyTheVoiceChannelWhenSupported() {
+        val opened = mutableListOf<String?>()
+        assertTrue(openVoiceNotificationSettings { opened += it; true })
+        assertEquals(listOf("voice_session"), opened)
+        assertTrue(NotificationKind.entries.none { it.channel == opened.single() })
+    }
+
+    @Test fun unsupportedChannelSettingsFallBackToAppNotifications() {
+        val opened = mutableListOf<String?>()
+        assertTrue(openVoiceNotificationSettings { opened += it; it == null })
+        assertEquals(listOf("voice_session", null), opened)
+        assertFalse(openVoiceNotificationSettings { false })
+    }
+
+
     @Test fun splitChatPreferencesAndLegacyReceipts() {
         val scopes = listOf(ChatScope.Direct(1u, "uid"), ChatScope.Room(4uL), ChatScope.Server)
         assertEquals(3, scopes.map { it.notificationKind().channel }.distinct().size)

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -191,6 +193,30 @@ class ClientNotifications(private val app: Context) {
 
 }
 
+internal fun openVoiceNotificationSettings(open: (String?) -> Boolean): Boolean =
+    open(VOICE_SESSION_CHANNEL) || open(null)
+
+private fun Context.openNotificationSettings(channel: String? = null): Boolean = try {
+    val intent = if (channel == null) {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    } else {
+        // Settings may be opened before the first connection.
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(channel) == null) {
+            manager.registerVoiceSessionChannel(getString(R.string.voice_session))
+        }
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+    }
+    startActivity(intent.putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+} catch (_: IllegalArgumentException) {
+    false
+}
+
 @Composable
 internal fun NotificationSettings() {
     val context = LocalContext.current
@@ -230,9 +256,15 @@ internal fun NotificationSettings() {
     }
     Text(stringResource(R.string.voice_session_notification_about))
     SettingsToggleRow(R.string.show_voice_call_chip, callChipEnabled, change = app::setShowVoiceCallChip)
+    var settingsUnavailable by remember { mutableStateOf(false) }
+    SettingsLink(R.string.sleep_call_status, R.drawable.ic_voice_call_notification) {
+        settingsUnavailable = !openVoiceNotificationSettings(context::openNotificationSettings)
+    }
+    Text(stringResource(R.string.sleep_call_status_help, stringResource(R.string.voice_session)),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (!systemAllowed) Text(stringResource(R.string.notifications_blocked_by_system))
-    TextButton(onClick = {
-        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
-    }) { Text(stringResource(R.string.open_system_notification_settings)) }
+    TextButton(onClick = { settingsUnavailable = !context.openNotificationSettings() }) {
+        Text(stringResource(R.string.open_system_notification_settings))
+    }
+    if (settingsUnavailable) Text(stringResource(R.string.notification_settings_unavailable))
 }

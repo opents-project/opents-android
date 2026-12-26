@@ -22,6 +22,18 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal const val VOICE_SESSION_CHANNEL = "voice_session"
+
+internal fun NotificationManager.registerVoiceSessionChannel(name: String) {
+    createNotificationChannel(
+        NotificationChannel(VOICE_SESSION_CHANNEL, name, NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        },
+    )
+}
+
 class VoiceSessionService : Service() {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var taskRemoval: Job? = null
@@ -64,13 +76,7 @@ class VoiceSessionService : Service() {
         taskRemoval?.cancel()
 
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.voice_session), NotificationManager.IMPORTANCE_LOW).apply {
-                setSound(null, null)
-                enableVibration(false)
-                setShowBadge(false)
-            },
-        )
+        manager.registerVoiceSessionChannel(getString(R.string.voice_session))
         val status = app.voiceSessionStatus
         var displayed = status.value
         if (foreground) {
@@ -153,7 +159,7 @@ class VoiceSessionService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         current?.target?.let(open::withVoiceNotificationTarget)
         val target = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL)
+        return NotificationCompat.Builder(this, VOICE_SESSION_CHANNEL)
             .setSmallIcon(if (ongoingCall == null) R.drawable.ic_tree_wave else R.drawable.ic_voice_call_notification)
             .setContentTitle(title)
             .setContentText(if (others > 0) {
@@ -218,7 +224,6 @@ class VoiceSessionService : Service() {
         const val OPEN_CONNECTION = "org.opents.android.OPEN_VOICE_CONNECTION"
         const val OPEN_TALK = "org.opents.android.OPEN_VOICE_TALK"
         const val CONFIRM_DISCONNECT_CONNECTION = "org.opents.android.CONFIRM_DISCONNECT_VOICE_CONNECTION"
-        private const val CHANNEL = "voice_session"
         private const val NOTIFICATION = 30
         private const val REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
         private const val DISMISS_LIVE_UPDATE = "org.opents.android.DISMISS_VOICE_LIVE_UPDATE"

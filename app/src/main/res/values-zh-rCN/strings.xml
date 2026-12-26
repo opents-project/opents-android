@@ -222,6 +222,9 @@
     <string name="diagnostics_connection_failed">连接失败</string>
     <string name="voice_session">OpenTS 语音会话</string>
     <string name="show_voice_call_chip">显示通话状态胶囊</string>
+    <string name="sleep_call_status">睡眠模式下显示通话状态</string>
+    <string name="sleep_call_status_help">如果系统支持，可仅为“%1$s”开启“允许打扰”或将其设为睡眠模式例外。通知保持静默，是否显示由系统决定。</string>
+    <string name="notification_settings_unavailable">请前往系统设置 → 应用 → OpenTS → 通知。</string>
     <string name="voice_session_notification_about">静默连接通知会显示当前服务器和房间。</string>
     <string name="voice_session_open_talk">打开对讲</string>
     <string name="confirm_voice_disconnect">断开与 %1$s 的连接？</string>
