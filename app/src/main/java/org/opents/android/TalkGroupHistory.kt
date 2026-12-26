@@ -176,7 +176,7 @@ internal class TalkGroupHistory(
             try {
                 if (clip.hasAudio) writeAtomic(AtomicFile(path), wav(samples))
                 val saved = clip.copy(waveform = amplitudes(samples), durationMillis = samples.size * 1000L / 16_000)
-                    .withStorageBytes()
+                    .withStorageBytes(if (clip.hasAudio) path.length() else 0L)
                 (previous + saved).sortedByDescending { it.time }
             } catch (failure: Exception) {
                 path.delete()
@@ -321,23 +321,26 @@ internal class TalkGroupHistory(
             val item = entries.getJSONObject(it)
             val id = java.util.UUID.fromString(item.getString("id")).toString()
             val hasAudio = item.optBoolean("hasAudio", true)
-            if (hasAudio && !file(id).isFile) return@mapNotNull null
+            val audioBytes = if (hasAudio) {
+                val recording = file(id)
+                if (!recording.isFile) return@mapNotNull null
+                recording.length()
+            } else 0L
             val detail = item.getJSONArray("detail")
             val wave = item.getJSONArray("wave")
             TalkClip(id, item.getLong("time"), item.getString("name"),
                 (0 until detail.length()).map(detail::getString),
                 item.getBoolean("outgoing"), item.optString("sender").takeIf(String::isNotBlank),
                 item.getBoolean("notPlayed"), (0 until wave.length()).map(wave::getInt),
-                item.optLong("durationMillis", (file(id).length() - 44).coerceAtLeast(0) * 1000 / 32_000),
+                item.optLong("durationMillis", (audioBytes - 44).coerceAtLeast(0) * 1000 / 32_000),
                 item.optJSONArray("targetNames")?.let { names -> List(names.length(), names::getString) }.orEmpty(),
                 item.optJSONArray("servers")?.let { keys -> List(keys.length(), keys::getString) }.orEmpty(),
                 hasAudio, decodeTalkFailedTargets(item.optJSONArray("failedTargets")), item.optBoolean("microphoneFailed"))
-                .withStorageBytes()
+                .withStorageBytes(audioBytes)
         }
     }
 
-    private fun TalkClip.withStorageBytes(): TalkClip {
-        val audioBytes = if (hasAudio) file(id).length() else 0L
+    private fun TalkClip.withStorageBytes(audioBytes: Long): TalkClip {
         return copy(audioBytes = audioBytes, storageBytes = audioBytes + encodeClip(this).toString().toByteArray().size)
     }
 
