@@ -178,8 +178,9 @@ class ConnectionModel internal constructor(
     var recordingPending by mutableStateOf(false)
         private set
     private var recordingAttempt = 0
-    val microphoneMuted get() = voiceApp.localVoiceMute.intent.microphone
-    val outputMuted get() = voiceApp.localVoiceMute.intent.output
+    internal val muteIntent get() = voiceApp.localVoiceMute.intent
+    val microphoneMuted get() = muteIntent.microphone
+    val outputMuted get() = muteIntent.output
     private val voiceMuteListener: (VoiceMuteIntent) -> Unit = ::applyVoiceMute
     var transmissionMode by mutableStateOf(TransmissionMode.PUSH_TO_TALK)
         private set
@@ -1466,7 +1467,7 @@ class ConnectionModel internal constructor(
 
     val microphoneAvailable get() = audio?.microphoneAvailable == true
 
-    fun toggleMicrophoneMute() = voiceApp.localVoiceMute.toggleMicrophone()
+    fun setMicrophoneMuted(muted: Boolean) = voiceApp.localVoiceMute.setMicrophoneMuted(muted)
 
     fun toggleOutput() = voiceApp.localVoiceMute.toggleOutput()
 

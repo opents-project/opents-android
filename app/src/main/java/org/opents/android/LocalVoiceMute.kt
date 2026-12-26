@@ -7,6 +7,18 @@ import androidx.compose.runtime.setValue
 
 internal data class VoiceMuteIntent(val microphone: Boolean = false, val output: Boolean = false) {
     val blocksSending get() = microphone || output
+    val pausedByPlayback get() = output && !microphone
+    val microphoneIcon get() = when {
+        microphone -> R.drawable.ic_tree_mic_off
+        pausedByPlayback -> R.drawable.ic_voice_mic_paused
+        else -> R.drawable.ic_tree_mic
+    }
+    val blockedNotice get() = when {
+        microphone && output -> R.string.voice_both_muted
+        microphone -> R.string.talk_microphone_muted
+        output -> R.string.voice_output_paused
+        else -> null
+    }
 }
 
 // Models and UI access the local intent on the main thread.
@@ -30,7 +42,11 @@ internal class LocalVoiceMute(
         listeners -= listener
     }
 
-    fun toggleMicrophone() = update(intent.copy(microphone = !intent.microphone))
+    fun setMicrophoneMuted(muted: Boolean) {
+        if (intent.microphone != muted) update(intent.copy(microphone = muted))
+    }
+
+    fun toggleMicrophone() = setMicrophoneMuted(!intent.microphone)
 
     fun toggleOutput() = update(intent.copy(output = !intent.output))
 

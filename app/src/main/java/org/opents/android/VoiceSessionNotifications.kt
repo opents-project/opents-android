@@ -61,9 +61,7 @@ internal data class VoiceConnectionStatus(
 internal fun voiceStatusLabel(
     room: uniffi.opents_core.Room?, mode: TransmissionMode, mute: VoiceMuteIntent,
     away: Boolean, playback: Boolean, input: Boolean, paused: Boolean,
-): Int = when {
-    mute.microphone -> R.string.talk_microphone_muted
-    mute.output -> R.string.voice_output_muted_short
+): Int = mute.blockedNotice ?: when {
     away -> R.string.tree_away
     room == null -> R.string.voice_no_room
     !room.audioSupported -> R.string.unsupported_codec

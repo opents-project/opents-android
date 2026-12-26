@@ -530,7 +530,8 @@ private fun TreeMemberRow(
                     TreePresence.AWAY -> awayReason?.let {
                         stringResource(R.string.tree_away_with_reason, it)
                     } ?: stringResource(R.string.tree_away)
-                    TreePresence.OUTPUT_OFF -> stringResource(R.string.tree_output_muted)
+                    TreePresence.OUTPUT_OFF -> stringResource(if (member.isSelf && model.microphoneMuted)
+                        R.string.voice_both_muted else R.string.tree_output_muted)
                     TreePresence.MICROPHONE_OFF -> stringResource(R.string.tree_mic_muted)
                     TreePresence.SPEAKING -> stringResource(R.string.speaking)
                     TreePresence.IDLE -> null

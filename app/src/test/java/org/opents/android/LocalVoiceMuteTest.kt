@@ -7,6 +7,42 @@ import org.junit.Test
 
 class LocalVoiceMuteTest {
     @Test
+    fun playbackPauseAndExplicitMuteStayDistinctOnTheToolbarAndNotification() {
+        val local = LocalVoiceMute(VoiceMuteIntent()) {}
+        val mic = VoiceMuteControl.MICROPHONE
+        assertEquals(R.drawable.ic_tree_mic, local.intent.microphoneIcon)
+        local.toggleOutput()
+        assertTrue(local.intent.pausedByPlayback)
+        assertEquals(R.drawable.ic_voice_mic_paused, local.intent.microphoneIcon)
+        assertEquals(local.intent.microphoneIcon, mic.icon(local.intent))
+        assertEquals(R.string.voice_mute_mic_action, mic.label(local.intent))
+        assertEquals(R.string.voice_output_paused, local.intent.blockedNotice)
+        local.setMicrophoneMuted(true)
+        local.setMicrophoneMuted(true)
+        assertFalse(local.intent.pausedByPlayback)
+        assertEquals(R.drawable.ic_tree_mic_off, mic.icon(local.intent))
+        assertEquals(R.string.voice_unmute_only_action, mic.label(local.intent))
+        assertEquals(R.string.voice_both_muted, local.intent.blockedNotice)
+        assertEquals(R.string.voice_both_muted, talkBlockedNotice(false, true, true))
+        local.toggleOutput()
+        assertEquals(VoiceMuteIntent(microphone = true), local.intent)
+        assertEquals(R.string.talk_microphone_muted, local.intent.blockedNotice)
+        assertEquals(R.drawable.ic_tree_mic_off, mic.icon(local.intent))
+    }
+
+    @Test
+    fun unmutingFromTheNotificationNeverRestoresPlayback() {
+        val target = VoiceNotificationTarget(1, "current")
+        val local = LocalVoiceMute(VoiceMuteIntent(microphone = true, output = true)) {}
+        VoiceMuteRequest(target, 3u, local.revision, mute = false).applyTo(target, 3u, local, locked = false)
+        assertEquals(VoiceMuteIntent(output = true), local.intent)
+        assertTrue(local.intent.blocksSending)
+        assertTrue(local.intent.pausedByPlayback)
+        assertEquals(R.string.voice_output_paused, local.intent.blockedNotice)
+    }
+
+
+    @Test
     fun notificationPlaybackMuteBlocksSendingAndPreservesMicrophoneChoice() {
         val target = VoiceNotificationTarget(1, "token")
         val local = LocalVoiceMute(VoiceMuteIntent()) {}

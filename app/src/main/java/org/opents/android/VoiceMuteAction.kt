@@ -8,11 +8,20 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 
-internal enum class VoiceMuteControl(val action: String, val muteLabel: Int, val restoreLabel: Int, val off: Int, val on: Int) {
-    MICROPHONE("org.opents.android.SET_VOICE_MUTE", R.string.voice_mute_mic_action, R.string.voice_unmute_mic_action,
-        R.drawable.ic_tree_mic_off, R.drawable.ic_tree_mic),
-    OUTPUT("org.opents.android.SET_OUTPUT_MUTE", R.string.voice_mute_output_action, R.string.voice_restore_output_action,
-        R.drawable.ic_voice_output_off, R.drawable.ic_voice_output);
+internal enum class VoiceMuteControl(val action: String, val muteLabel: Int, val restoreLabel: Int) {
+    MICROPHONE("org.opents.android.SET_VOICE_MUTE", R.string.voice_mute_mic_action, R.string.voice_unmute_mic_action),
+    OUTPUT("org.opents.android.SET_OUTPUT_MUTE", R.string.voice_mute_output_action, R.string.voice_restore_output_action);
+
+    fun icon(intent: VoiceMuteIntent) = when (this) {
+        MICROPHONE -> intent.microphoneIcon
+        OUTPUT -> if (intent.output) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output
+    }
+
+    fun label(intent: VoiceMuteIntent) = when {
+        this == MICROPHONE && intent.microphone && intent.output -> R.string.voice_unmute_only_action
+        muted(intent) -> restoreLabel
+        else -> muteLabel
+    }
 
     fun muted(intent: VoiceMuteIntent) = when (this) {
         MICROPHONE -> intent.microphone
@@ -31,7 +40,7 @@ internal data class VoiceMuteRequest(
         if (!mute && locked) return
         if (mute == control.muted(local.intent)) return
         when (control) {
-            VoiceMuteControl.MICROPHONE -> local.toggleMicrophone()
+            VoiceMuteControl.MICROPHONE -> local.setMicrophoneMuted(mute)
             VoiceMuteControl.OUTPUT -> local.toggleOutput()
         }
     }
@@ -46,8 +55,7 @@ internal fun Context.voiceMuteAction(call: VoiceConnectionStatus, control: Voice
     val intent = Intent(this, VoiceMuteReceiver::class.java).setAction(control.action).setData(uri)
     val pending = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
     return NotificationCompat.Action.Builder(
-        if (mute) control.off else control.on,
-        getString(if (mute) control.muteLabel else control.restoreLabel), pending,
+        control.icon(call.mute), getString(control.label(call.mute)), pending,
     ).setAuthenticationRequired(!mute).build()
 }
 

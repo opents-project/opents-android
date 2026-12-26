@@ -58,9 +58,7 @@ private const val HOLD_ONLY_ACTIVATION_MILLIS = 150L
 
 internal fun talkBlockedNotice(reconnecting: Boolean, microphoneMuted: Boolean, outputMuted: Boolean): Int? = when {
     reconnecting -> R.string.reconnecting
-    microphoneMuted -> R.string.talk_microphone_muted
-    outputMuted -> R.string.voice_output_paused
-    else -> null
+    else -> VoiceMuteIntent(microphoneMuted, outputMuted).blockedNotice
 }
 
 private val talkEditorGroupSaver = Saver<TalkGroup?, String>(
@@ -410,6 +408,7 @@ private fun TalkHoldButton(
     val icon = when {
         latched -> R.drawable.ic_talk_stop
         sending -> R.drawable.ic_tree_wave
+        blocked == R.string.voice_output_paused -> R.drawable.ic_voice_mic_paused
         !enabled -> R.drawable.ic_tree_mic_off
         group.allowsContinuous -> R.drawable.ic_talk_continuous
         else -> R.drawable.ic_tree_mic

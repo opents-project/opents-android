@@ -87,7 +87,7 @@
     <string name="invite">Invite</string>
     <string name="copy_server_invite">Copy server invite link</string>
     <string name="share_server_invite">Share server invite…</string>
-    <string name="voice_output_paused">Output muted · voice paused</string>
+    <string name="voice_output_paused">Playback muted, talking paused</string>
     <string name="voice_output_unavailable">Audio output unavailable</string>
     <string name="enable_microphone">Enable microphone</string>
     <string name="transmission_mode">Transmission mode</string>

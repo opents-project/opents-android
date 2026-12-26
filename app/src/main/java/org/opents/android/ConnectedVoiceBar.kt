@@ -34,10 +34,44 @@ import uniffi.opents_core.Snapshot
 
 @Composable
 private fun LocalAudioButtons(model: ConnectionModel) {
-    IconButton(onClick = model::toggleMicrophoneMute) {
-        val label = if (model.microphoneMuted) R.string.local_unmute_microphone else R.string.local_mute_microphone
-        Icon(painterResource(if (model.microphoneMuted) R.drawable.ic_tree_mic_off else R.drawable.ic_tree_mic),
-            stringResource(label), tint = if (model.microphoneMuted) MaterialTheme.colorScheme.error else LocalContentColor.current)
+    val mute = model.muteIntent
+    var explainPause by remember(model, mute) { mutableStateOf(false) }
+    val state = mute.blockedNotice?.let { stringResource(it) }
+    val label = when {
+        mute.pausedByPlayback -> R.string.voice_explain_pause
+        mute.microphone && mute.output -> R.string.voice_unmute_keep_output
+        mute.microphone -> R.string.local_unmute_microphone
+        else -> R.string.local_mute_microphone
+    }
+    val tint = when {
+        mute.microphone -> MaterialTheme.colorScheme.error
+        mute.pausedByPlayback -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.60f)
+        else -> LocalContentColor.current
+    }
+    IconButton(
+        modifier = Modifier.semantics { if (state != null) stateDescription = state },
+        onClick = {
+            if (mute.pausedByPlayback) explainPause = true
+            else model.setMicrophoneMuted(!mute.microphone)
+        },
+    ) {
+        Icon(painterResource(mute.microphoneIcon), stringResource(label), tint = tint)
+    }
+    if (explainPause) {
+        AlertDialog(
+            onDismissRequest = { explainPause = false },
+            title = { Text(stringResource(R.string.voice_output_paused)) },
+            text = { Text(stringResource(R.string.voice_playback_pause_help)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    explainPause = false
+                    model.setMicrophoneMuted(true)
+                }) { Text(stringResource(R.string.voice_mute_mic_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { explainPause = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
     IconButton(onClick = model::toggleOutput) {
         val icon = if (model.outputMuted) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output
@@ -62,8 +96,7 @@ internal fun ConnectedVoiceBar(
         snapshot.reconnecting -> R.string.reconnecting
         room == null -> R.string.voice_no_room
         !room.audioSupported -> R.string.unsupported_codec
-        model.microphoneMuted -> R.string.tree_mic_muted
-        model.outputMuted -> R.string.voice_output_paused
+        model.muteIntent.blocksSending -> model.muteIntent.blockedNotice
         model.manuallyAway -> R.string.talk_away
         !model.playbackEnabled -> R.string.voice_output_unavailable
         model.calibrating -> R.string.voice_calibrating
@@ -395,6 +428,7 @@ private fun VoiceBarLabel(
         val label = if (reason != null && fullReason != null) {
             val compact = when (reason) {
                 R.string.voice_output_paused -> stringResource(R.string.voice_output_muted_short)
+                R.string.voice_both_muted -> stringResource(R.string.voice_both_muted_short)
                 R.string.voice_output_unavailable -> stringResource(R.string.voice_output_unavailable_short)
                 R.string.tree_talk_power_required -> stringResource(R.string.voice_talk_power_short)
                 R.string.voice_calibrating -> stringResource(R.string.voice_calibrating_short)
@@ -408,6 +442,8 @@ private fun VoiceBarLabel(
             when {
                 fits(fullReason) -> fullReason
                 compact != fullReason && fits(compact) -> compact
+                reason == R.string.voice_output_paused || reason == R.string.voice_both_muted ||
+                    reason == R.string.talk_microphone_muted -> compact
                 else -> fallback
             }
         } else fallback

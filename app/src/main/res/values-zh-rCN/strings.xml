@@ -87,7 +87,7 @@
     <string name="invite">邀请</string>
     <string name="copy_server_invite">复制服务器邀请链接</string>
     <string name="share_server_invite">分享服务器邀请…</string>
-    <string name="voice_output_paused">输出已静音，发言已暂停</string>
+    <string name="voice_output_paused">播放已静音，发话已暂停</string>
     <string name="voice_output_unavailable">音频输出不可用</string>
     <string name="enable_microphone">开启麦克风</string>
     <string name="transmission_mode">发言模式</string>

@@ -22,7 +22,8 @@ class VoiceAvailabilityTest {
             voiceStatusLabel(room, mode, mute, away, playback, input, paused)
         assertEquals(R.string.voice_push_to_talk, label())
         assertEquals(R.string.talk_microphone_muted, label(mute = VoiceMuteIntent(microphone = true), input = false))
-        assertEquals(R.string.voice_output_muted_short, label(mute = VoiceMuteIntent(output = true)))
+        assertEquals(R.string.voice_output_paused, label(mute = VoiceMuteIntent(output = true)))
+        assertEquals(R.string.voice_both_muted, label(mute = VoiceMuteIntent(microphone = true, output = true)))
         assertEquals(R.string.tree_away, label(away = true))
         assertEquals(R.string.voice_talk_power_short, label(lobby.copy(neededTalkPower = 10)))
         assertEquals(R.string.unsupported_codec, label(lobby.copy(audioSupported = false)))
@@ -105,6 +106,20 @@ class VoiceAvailabilityTest {
         for (changed in listOf(state.copy(currentRoom = 2uL), state.copy(audioGeneration = 2uL),
             state.copy(reconnecting = true), state.copy(rooms = listOf(original.copy(neededTalkPower = 4))))) {
             assertFalse(roomTalk.stillAvailable(changed))
+        }
+    }
+
+    @Test
+    fun restoringPlaybackDoesNotResumeAnOldHoldOrContinuousTransmission() {
+        val ready = snapshot(room(1uL, member(1u, "self", self = true)))
+        for (mode in TransmissionMode.entries) {
+            val resume = RoomCaptureResume().apply { controlsVisible = true }
+            val local = LocalVoiceMute(VoiceMuteIntent()) {}
+            local.add { if (it.blocksSending) resume.cancel() }
+            resume.pause(mode, ActiveTransmission(1uL, ready.audioGeneration))
+            local.toggleOutput()
+            local.toggleOutput()
+            assertEquals(mode == TransmissionMode.VOICE_ACTIVATION, resume.consumeAutomaticStart(mode, ready, false))
         }
     }
 

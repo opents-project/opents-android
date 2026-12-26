@@ -25,7 +25,13 @@
     <string name="voice_controls_recording">语音控制，正在录音</string>
     <string name="voice_talk_control">按键说话</string>
     <string name="voice_ready_to_talk">已准备发言</string>
-    <string name="voice_output_muted_short">输出已静音</string>
+    <string name="voice_output_muted_short">发话暂停</string>
+    <string name="voice_both_muted">麦克风和播放均已静音</string>
+    <string name="voice_both_muted_short">均已静音</string>
+    <string name="voice_unmute_only_action">仅取消闭麦</string>
+    <string name="voice_explain_pause">查看发话暂停原因</string>
+    <string name="voice_unmute_keep_output">取消闭麦，保持播放静音</string>
+    <string name="voice_playback_pause_help">恢复播放后，语音激活可自动恢复，按键和持续发言需重新按下。若希望恢复播放后麦克风仍保持静音，请选择“闭麦”。</string>
     <string name="voice_output_unavailable_short">无音频输出</string>
     <string name="voice_talk_power_short">无发言权</string>
     <string name="voice_calibrating_short">正在校准</string>

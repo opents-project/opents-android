@@ -25,7 +25,13 @@
     <string name="voice_controls_recording">Voice controls, recording audio</string>
     <string name="voice_talk_control">Push to talk</string>
     <string name="voice_ready_to_talk">Ready to talk</string>
-    <string name="voice_output_muted_short">Output muted</string>
+    <string name="voice_output_muted_short">Talk paused</string>
+    <string name="voice_both_muted">Mic and playback muted</string>
+    <string name="voice_both_muted_short">Both muted</string>
+    <string name="voice_unmute_only_action">Unmute mic only</string>
+    <string name="voice_explain_pause">Why is talking paused?</string>
+    <string name="voice_unmute_keep_output">Unmute the microphone and keep playback muted</string>
+    <string name="voice_playback_pause_help">Restoring playback lets voice activation resume. Push to talk and continuous speech require a new press. Choose “Mute mic” to keep the microphone muted when playback resumes.</string>
     <string name="voice_output_unavailable_short">No audio output</string>
     <string name="voice_talk_power_short">No talk power</string>
     <string name="voice_calibrating_short">Calibrating</string>
