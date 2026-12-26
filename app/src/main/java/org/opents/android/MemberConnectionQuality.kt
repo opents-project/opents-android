@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,15 +40,16 @@ import uniffi.opents_core.RoomMember
 internal class MemberQualityMonitor {
     var latest by mutableStateOf<ConnectionQuality?>(null)
         private set
-    var history by mutableStateOf(QualityHistory())
+    val history = QualityHistory()
+    var revision by mutableLongStateOf(0L)
         private set
 
     fun observe(value: ConnectionQuality?) {
         latest = value
-        history = history.observe(
+        if (history.observe(
             QualitySample(value?.pingMs, value?.deviationMs, value?.incomingLoss, value?.outgoingLoss),
             SystemClock.elapsedRealtime(),
-        )
+        )) revision++
     }
 }
 
@@ -98,7 +100,7 @@ internal fun memberSummaryLoss(quality: ConnectionQuality?): String? =
 internal fun MemberQualityFields(member: RoomMember, monitor: MemberQualityMonitor, modifier: Modifier = Modifier) {
     val owner = if (member.isSelf) stringResource(R.string.member_quality_this_client) else member.name
     val quality = monitor.latest
-    val samples = monitor.history.samples
+    val samples = remember(monitor, monitor.revision) { monitor.history.samples }
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     var copied by remember(monitor) { mutableStateOf(false) }

@@ -9,11 +9,13 @@ class QualityHistoryTest {
     @Test
     fun diagnosticsUseOnlyValidObservationsInTheCurrentWindow() {
         val gap = QualitySample(Double.NaN, -1.0, Float.POSITIVE_INFINITY, 2f)
-        var history = QualityHistory().observe(gap, 0)
+        val history = QualityHistory()
+        history.observe(gap, 0)
         assertNull(history.diagnostics())
         for (second in 1..61) {
             val sample = QualitySample(62.0 - second, 1.25, 0.125f, null)
-            history = history.observe(sample, second * 1000L).observe(gap, second * 1000L)
+            assertTrue(history.observe(sample, second * 1000L))
+            assertTrue(!history.observe(gap, second * 1000L))
         }
         assertEquals(60, history.samples.size)
         assertEquals(
@@ -25,9 +27,11 @@ class QualityHistoryTest {
             """.trimIndent(),
             history.diagnostics(),
         )
-        history = history.observe(gap, 62_000)
+        val previous = history.samples
+        history.observe(gap, 62_000)
+        assertEquals(1.0, previous.last().ping)
         assertTrue(history.diagnostics()!!.contains("— / 59.00"))
-        history = history.observe(gap, 70_000)
+        history.observe(gap, 70_000)
         assertEquals(1, history.samples.size)
         assertNull(history.diagnostics())
     }

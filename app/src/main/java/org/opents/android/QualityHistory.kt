@@ -11,18 +11,24 @@ internal class QualitySample(ping: Double?, variation: Double?, incoming: Float?
     val available get() = ping != null || variation != null || incoming != null || outgoing != null
 }
 
-internal class QualityHistory(
-    val samples: List<QualitySample> = emptyList(),
-    private val lastTick: Long? = null,
-) {
-    fun observe(sample: QualitySample, tick: Long): QualityHistory {
+internal class QualityHistory {
+    // One main-thread writer per visible member. Only materialize a stable copy for an open chart.
+    private val window = ArrayDeque<QualitySample>(CAPACITY)
+    private var lastTick: Long? = null
+    val samples: List<QualitySample> get() = window.toList()
+
+    fun observe(sample: QualitySample, tick: Long): Boolean {
         val interval = lastTick?.let { tick - it }
-        if (interval != null && interval in 0L..499L) return this
-        val window = if (interval != null && interval in 500L..2000L) samples else emptyList()
-        return QualityHistory((window + sample).takeLast(CAPACITY), tick)
+        if (interval != null && interval in 0L..499L) return false
+        if (interval != null && interval !in 500L..2000L) window.clear()
+        if (window.size == CAPACITY) window.removeFirst()
+        window.addLast(sample)
+        lastTick = tick
+        return true
     }
 
     fun diagnostics(): String? {
+        val samples = this.samples
         fun format(value: Double?) = value?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "—"
         fun line(label: String, field: (QualitySample) -> Double?): String? {
             val values = samples.mapNotNull(field)
