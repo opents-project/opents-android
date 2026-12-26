@@ -36,6 +36,7 @@ internal fun NotificationManager.registerVoiceSessionChannel(name: String) {
 
 class VoiceSessionService : Service() {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val hangupPrompt = VoiceHangup(this, cleanupScope)
     private var taskRemoval: Job? = null
     private var statusUpdates: Job? = null
     private var foreground = false
@@ -69,7 +70,7 @@ class VoiceSessionService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action != null) {
-            // A notification from an older build may still hold a service action.
+            if (foreground) hangupPrompt.handle(intent, app.notificationHub)
             if (!foreground) stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -175,6 +176,7 @@ class VoiceSessionService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
+                if (hangupPrompt.render(this, ongoingCall, connections)) return@apply
                 if (current != null && current.connected && !current.reconnecting) {
                     addAction(voiceMuteAction(current, VoiceMuteControl.MICROPHONE))
                     if (!current.hasTalkChannels) addAction(voiceMuteAction(current, VoiceMuteControl.OUTPUT))
@@ -188,11 +190,7 @@ class VoiceSessionService : Service() {
                         PendingIntent.getActivity(this@VoiceSessionService, 0, openTalk, PendingIntent.FLAG_IMMUTABLE))
                 }
                 if (ongoingCall != null) {
-                    val disconnect = Intent(this@VoiceSessionService, MainActivity::class.java)
-                        .setAction(CONFIRM_DISCONNECT_CONNECTION)
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        .withVoiceDisconnectRequest(ongoingCall)
-                    val hangup = PendingIntent.getActivity(this@VoiceSessionService, 0, disconnect, PendingIntent.FLAG_IMMUTABLE)
+                    val hangup = hangupPrompt.action(ongoingCall)
                     val participant = Person.Builder().setName(title).build()
                     setStyle(NotificationCompat.CallStyle.forOngoingCall(participant, hangup))
                     setWhen(ongoingCall.connectedAtMillis)
@@ -241,7 +239,7 @@ internal fun Intent.voiceNotificationTarget(): VoiceNotificationTarget? {
 
 private const val VOICE_DISCONNECT_SCHEME = "opents-voice-disconnect"
 
-private fun Intent.withVoiceDisconnectRequest(call: VoiceConnectionStatus): Intent =
+internal fun Intent.withVoiceDisconnectRequest(call: VoiceConnectionStatus): Intent =
     setData(Uri.Builder().scheme(VOICE_DISCONNECT_SCHEME).authority(call.target.connectionToken)
         .appendPath(call.audioGeneration.toString()).build())
         .putExtra(CONNECTION_TAB, call.target.tabId)

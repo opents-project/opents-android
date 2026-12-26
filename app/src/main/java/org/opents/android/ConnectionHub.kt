@@ -216,6 +216,13 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
             )
         }
 
+    internal fun disconnectFromNotification(request: VoiceDisconnectRequest) {
+        val tab = findVoiceNotificationTab(request.target) ?: return
+        if (voiceSessionStatus().notificationConnection()?.target != request.target) return
+        val state = tab.model.currentTalkSnapshot() ?: return
+        if (request.matches(tab.voiceTarget(), state.audioGeneration, state.error == null)) close(tab.id)
+    }
+
     internal fun askVoiceDisconnect(request: VoiceDisconnectRequest) {
         val tab = findVoiceNotificationTab(request.target) ?: return
         val state = tab.model.currentTalkSnapshot() ?: return
