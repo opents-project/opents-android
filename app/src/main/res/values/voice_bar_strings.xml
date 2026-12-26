@@ -31,6 +31,8 @@
     <string name="voice_calibrating_short">Calibrating</string>
     <string name="voice_mute_mic_action">Mute mic</string>
     <string name="voice_unmute_mic_action">Unmute mic</string>
+    <string name="voice_mute_output_action">Mute playback</string>
+    <string name="voice_restore_output_action">Resume playback</string>
     <string name="voice_listen_only">Listening only</string>
     <string name="voice_push_to_talk">Push to talk</string>
     <string name="voice_reconnecting">Reconnecting</string>

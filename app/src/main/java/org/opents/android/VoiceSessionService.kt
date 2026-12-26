@@ -176,7 +176,8 @@ class VoiceSessionService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
                 if (current != null && current.connected && !current.reconnecting) {
-                    addAction(voiceMuteAction(current))
+                    addAction(voiceMuteAction(current, VoiceMuteControl.MICROPHONE))
+                    if (!current.hasTalkChannels) addAction(voiceMuteAction(current, VoiceMuteControl.OUTPUT))
                 }
                 if (current != null && current.offersOpenTalk()) {
                     val openTalk = Intent(this@VoiceSessionService, MainActivity::class.java)

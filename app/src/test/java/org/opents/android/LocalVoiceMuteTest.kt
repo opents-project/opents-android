@@ -7,6 +7,26 @@ import org.junit.Test
 
 class LocalVoiceMuteTest {
     @Test
+    fun notificationPlaybackMuteBlocksSendingAndPreservesMicrophoneChoice() {
+        val target = VoiceNotificationTarget(1, "token")
+        val local = LocalVoiceMute(VoiceMuteIntent()) {}
+        val mute = VoiceMuteRequest(target, 8u, local.revision, true, VoiceMuteControl.OUTPUT)
+        mute.applyTo(target, 8u, local, true)
+        assertTrue(local.intent.blocksSending)
+        assertEquals(VoiceMuteIntent(output = true), local.intent)
+        val restore = mute.copy(mute = false, revision = local.revision)
+        restore.applyTo(target, 8u, local, true)
+        assertTrue(local.intent.output)
+        local.toggleMicrophone()
+        restore.applyTo(target, 8u, local, false)
+        assertTrue(local.intent.output)
+        restore.copy(revision = local.revision).applyTo(target, 8u, local, false)
+        assertEquals(VoiceMuteIntent(microphone = true), local.intent)
+        assertTrue(local.intent.blocksSending)
+    }
+
+
+    @Test
     fun notificationMuteRequiresCurrentSessionAndNeverReversesOnRepeat() {
         val target = VoiceNotificationTarget(7, "one")
         val local = LocalVoiceMute(VoiceMuteIntent()) {}
