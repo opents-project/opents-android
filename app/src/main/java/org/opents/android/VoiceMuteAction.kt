@@ -1,6 +1,5 @@
 package org.opents.android
 
-import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -35,9 +34,8 @@ internal data class VoiceMuteRequest(
     val target: VoiceNotificationTarget, val generation: ULong, val revision: Long, val mute: Boolean,
     val control: VoiceMuteControl = VoiceMuteControl.MICROPHONE,
 ) {
-    fun applyTo(selected: VoiceNotificationTarget, liveGeneration: ULong?, local: LocalVoiceMute, locked: Boolean) {
+    fun applyTo(selected: VoiceNotificationTarget, liveGeneration: ULong?, local: LocalVoiceMute) {
         if (selected != target || liveGeneration != generation || local.revision != revision) return
-        if (!mute && locked) return
         if (mute == control.muted(local.intent)) return
         when (control) {
             VoiceMuteControl.MICROPHONE -> local.setMicrophoneMuted(mute)
@@ -56,7 +54,7 @@ internal fun Context.voiceMuteAction(call: VoiceConnectionStatus, control: Voice
     val pending = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
     return NotificationCompat.Action.Builder(
         control.icon(call.mute), getString(control.label(call.mute)), pending,
-    ).setAuthenticationRequired(!mute).build()
+    ).build()
 }
 
 class VoiceMuteReceiver : BroadcastReceiver() {
@@ -77,7 +75,6 @@ class VoiceMuteReceiver : BroadcastReceiver() {
         request.applyTo(
             VoiceNotificationTarget(tab.id, tab.model.notificationConnection),
             tab.model.currentTalkSnapshot()?.audioGeneration, app.localVoiceMute,
-            context.getSystemService(KeyguardManager::class.java).isDeviceLocked,
         )
     }
 }

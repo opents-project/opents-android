@@ -34,7 +34,7 @@ class LocalVoiceMuteTest {
     fun unmutingFromTheNotificationNeverRestoresPlayback() {
         val target = VoiceNotificationTarget(1, "current")
         val local = LocalVoiceMute(VoiceMuteIntent(microphone = true, output = true)) {}
-        VoiceMuteRequest(target, 3u, local.revision, mute = false).applyTo(target, 3u, local, locked = false)
+        VoiceMuteRequest(target, 3u, local.revision, mute = false).applyTo(target, 3u, local)
         assertEquals(VoiceMuteIntent(output = true), local.intent)
         assertTrue(local.intent.blocksSending)
         assertTrue(local.intent.pausedByPlayback)
@@ -43,20 +43,37 @@ class LocalVoiceMuteTest {
 
 
     @Test
+    fun restoreActionsNeedOnlyTheCurrentSessionGenerationAndRevision() {
+        val target = VoiceNotificationTarget(1, "current")
+        for (control in VoiceMuteControl.entries) {
+            val local = LocalVoiceMute(VoiceMuteIntent(microphone = true, output = true)) {}
+            val restore = VoiceMuteRequest(target, 8u, local.revision, mute = false, control = control)
+            restore.applyTo(target.copy(connectionToken = "old"), 8u, local)
+            restore.applyTo(target.copy(tabId = 2), 8u, local)
+            restore.applyTo(target, null, local)
+            restore.applyTo(target, 9u, local)
+            assertTrue(control.muted(local.intent))
+            restore.applyTo(target, 8u, local)
+            assertFalse(control.muted(local.intent))
+            restore.copy(mute = true, revision = local.revision).applyTo(target, 8u, local)
+            restore.applyTo(target, 8u, local)
+            assertTrue(control.muted(local.intent))
+        }
+    }
+
+    @Test
     fun notificationPlaybackMuteBlocksSendingAndPreservesMicrophoneChoice() {
         val target = VoiceNotificationTarget(1, "token")
         val local = LocalVoiceMute(VoiceMuteIntent()) {}
         val mute = VoiceMuteRequest(target, 8u, local.revision, true, VoiceMuteControl.OUTPUT)
-        mute.applyTo(target, 8u, local, true)
+        mute.applyTo(target, 8u, local)
         assertTrue(local.intent.blocksSending)
         assertEquals(VoiceMuteIntent(output = true), local.intent)
         val restore = mute.copy(mute = false, revision = local.revision)
-        restore.applyTo(target, 8u, local, true)
-        assertTrue(local.intent.output)
         local.toggleMicrophone()
-        restore.applyTo(target, 8u, local, false)
+        restore.applyTo(target, 8u, local)
         assertTrue(local.intent.output)
-        restore.copy(revision = local.revision).applyTo(target, 8u, local, false)
+        restore.copy(revision = local.revision).applyTo(target, 8u, local)
         assertEquals(VoiceMuteIntent(microphone = true), local.intent)
         assertTrue(local.intent.blocksSending)
     }
@@ -67,21 +84,19 @@ class LocalVoiceMuteTest {
         val target = VoiceNotificationTarget(7, "one")
         val local = LocalVoiceMute(VoiceMuteIntent()) {}
         val close = VoiceMuteRequest(target, 3u, local.revision, true)
-        close.applyTo(target.copy(tabId = 8), 3u, local, false)
-        close.applyTo(target.copy(connectionToken = "new"), 3u, local, false)
-        close.applyTo(target, 4u, local, false)
-        close.applyTo(target, null, local, false)
+        close.applyTo(target.copy(tabId = 8), 3u, local)
+        close.applyTo(target.copy(connectionToken = "new"), 3u, local)
+        close.applyTo(target, 4u, local)
+        close.applyTo(target, null, local)
         assertFalse(local.intent.microphone)
-        close.applyTo(target, 3u, local, true)
-        close.applyTo(target, 3u, local, true)
+        close.applyTo(target, 3u, local)
+        close.applyTo(target, 3u, local)
         assertTrue(local.intent.microphone)
         val open = close.copy(mute = false, revision = local.revision)
-        open.applyTo(target, 3u, local, true)
-        assertTrue(local.intent.microphone)
-        open.applyTo(target, 3u, local, false)
+        open.applyTo(target, 3u, local)
         assertFalse(local.intent.microphone)
         local.toggleMicrophone()
-        open.applyTo(target, 3u, local, false)
+        open.applyTo(target, 3u, local)
         assertTrue(local.intent.microphone)
     }
 
