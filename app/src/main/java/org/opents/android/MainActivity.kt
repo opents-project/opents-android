@@ -275,6 +275,26 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, shortInpu
     val pokeReply = connectedEvent?.takeIf { it.kind == NotificationKind.POKE && it.chatKey != null }
     val talkEvent = connectedEvent?.takeIf { it.kind == NotificationKind.TALK_GROUP }
     val snackbar = remember(selected.id) { SnackbarHostState() }
+    val serviceUnavailable = (context.applicationContext as OpenTsApplication).voiceServiceUnavailable
+    LaunchedEffect(serviceUnavailable, snackbar) {
+        if (!serviceUnavailable) return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            message = context.getString(R.string.background_voice_unavailable),
+            actionLabel = context.getString(R.string.microphone_test_settings),
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            val settings = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", context.packageName, null))
+            try {
+                context.startActivity(settings)
+            } catch (_: android.content.ActivityNotFoundException) {
+                snackbar.showSnackbar(context.getString(R.string.background_settings_unavailable))
+            } catch (_: SecurityException) {
+                snackbar.showSnackbar(context.getString(R.string.background_settings_unavailable))
+            }
+        }
+    }
     val endedConnection = hub.endedConnection
     LaunchedEffect(endedConnection, snackbar) {
         if (endedConnection != null) {

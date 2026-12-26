@@ -310,4 +310,6 @@
     <string name="host_message_disconnected">服务器通过主机消息结束了连接。</string>
     <string name="restore_host_message_explanation">下次连接时，重新显示此前忽略的主机消息。</string>
     <string name="done">完成</string>
+    <string name="background_voice_unavailable">语音服务未启动，切到后台后可能无法通话或重连。请检查后台运行权限。</string>
+    <string name="background_settings_unavailable">请前往系统设置 → 应用 → OpenTS，检查后台运行权限。</string>
 </resources>

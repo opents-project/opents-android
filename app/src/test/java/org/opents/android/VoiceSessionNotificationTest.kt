@@ -1,5 +1,6 @@
 package org.opents.android
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,67 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceSessionNotificationTest {
+    @Test
+    fun voiceServiceProtectsEstablishedConnectionsThroughoutReconnect() {
+        val draft = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "First", null,
+            reconnecting = false, connected = false, connectedAtMillis = 0)
+        assertFalse(null.needsVoiceService())
+        assertFalse(VoiceSessionStatus(listOf(draft)).needsVoiceService())
+        assertTrue(VoiceSessionStatus(listOf(draft.copy(connected = true))).needsVoiceService())
+        assertTrue(VoiceSessionStatus(listOf(draft, draft.copy(reconnecting = true))).needsVoiceService())
+    }
+
+    @Test
+    fun loginStartsImmediatelyButOnlyEstablishedSessionsRetry() = runBlocking {
+        val startup = VoiceServiceStartup()
+        var starts = 0
+        startup.request { starts++ }
+        startup.ensure({ false }, { starts++ }) { error("Login must not start the timeout") }
+        assertEquals(1, starts)
+        assertFalse(startup.unavailable)
+        startup.ensure({ true }, { starts++ }) {}
+        assertEquals(2, starts)
+        assertTrue(startup.unavailable)
+    }
+
+    @Test
+    fun serviceCallbackSuppressesRetryAndLateSuccessClearsFailure() = runBlocking {
+        val startup = VoiceServiceStartup()
+        var starts = 0
+        var running = false
+        startup.ensure({ !running }, { starts++ }) {
+            running = true
+            startup.reset()
+        }
+        assertEquals(1, starts)
+        assertFalse(startup.unavailable)
+        running = false
+        startup.ensure({ !running }, { starts++ }) {}
+        assertEquals(3, starts)
+        assertTrue(startup.unavailable)
+        startup.reset()
+        assertFalse(startup.unavailable)
+    }
+
+    @Test
+    fun pauseDefersRetryUntilResumeAndIdleCancelsPendingStart() = runBlocking {
+        val startup = VoiceServiceStartup()
+        var starts = 0
+        var resumed = true
+        startup.ensure({ resumed }, { starts++ }) { resumed = false }
+        assertEquals(1, starts)
+        assertFalse(startup.unavailable)
+        resumed = true
+        startup.ensure({ resumed }, { starts++ }) {
+            if (starts == 2) resumed = false
+        }
+        assertEquals(2, starts)
+        assertFalse(startup.unavailable)
+        startup.reset()
+        startup.ensure({ false }, { starts++ }) {}
+        assertEquals(2, starts)
+    }
+
     @Test
     fun onlyAnEstablishedVoiceConnectionWithAStartTimeGetsCallStyle() {
         val connecting = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "First", null,

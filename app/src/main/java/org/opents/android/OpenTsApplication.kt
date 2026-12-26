@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -37,50 +38,51 @@ class OpenTsApplication : Application() {
     internal var voiceActivityResumed = false
     internal val recordAudioAllowed get() =
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    private var voiceService: VoiceSessionService? = null
-    private var requestedMicrophoneOwner: String? = null
+    private var voiceService by mutableStateOf<VoiceSessionService?>(null)
+    internal val voiceServiceRunning get() = voiceService != null
+    private val startup = VoiceServiceStartup()
+    internal val voiceServiceUnavailable get() = startup.unavailable
     private var foregroundMicrophoneOwner: String? = null
 
-    internal fun startVoiceSessionService() {
-        startVoiceService()
+    internal fun refreshVoiceNotification() {
+        voiceService?.refreshNotification()
     }
 
-    private fun startVoiceService(): Boolean = try {
-        startForegroundService(Intent(this, VoiceSessionService::class.java))
-        true
-    } catch (failure: IllegalStateException) {
-        android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
-        false
-    } catch (failure: SecurityException) {
-        android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
-        false
+    internal fun startVoiceSessionService() {
+        if (!voiceServiceRunning) startup.request(::startVoiceService)
+    }
+
+    internal suspend fun ensureVoiceService() {
+        startup.ensure(
+            needed = { voiceActivityResumed && !voiceServiceRunning && voiceSessionStatus.value.needsVoiceService() },
+            start = ::startVoiceService,
+        )
+    }
+
+    private fun startVoiceService() {
+        try {
+            startForegroundService(Intent(this, VoiceSessionService::class.java))
+        } catch (failure: IllegalStateException) {
+            android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
+        } catch (failure: SecurityException) {
+            android.util.Log.w("OpenTS", "Could not start the voice foreground service.", failure)
+        }
     }
 
     internal fun hasForegroundMicrophone(owner: String) = foregroundMicrophoneOwner == owner
 
     internal fun requestForegroundMicrophone(owner: String) {
-        if (!voiceActivityResumed || !recordAudioAllowed || requestedMicrophoneOwner == owner ||
-            foregroundMicrophoneOwner == owner) return
-        requestedMicrophoneOwner = owner
-        val service = voiceService
-        if (service != null) {
-            voiceServiceStarted(service)
-        } else if (!startVoiceService()) {
-            requestedMicrophoneOwner = null
-        }
+        val service = voiceService ?: return
+        if (!voiceActivityResumed || !recordAudioAllowed || foregroundMicrophoneOwner == owner) return
+        if (service.setForegroundMicrophone(true)) foregroundMicrophoneOwner = owner
     }
 
     internal fun voiceServiceStarted(service: VoiceSessionService) {
         voiceService = service
-        val owner = requestedMicrophoneOwner ?: return
-        requestedMicrophoneOwner = null
-        if (voiceActivityResumed && recordAudioAllowed && service.setForegroundMicrophone(true)) {
-            foregroundMicrophoneOwner = owner
-        }
+        startup.reset()
     }
 
     internal fun releaseForegroundMicrophone(owner: String) {
-        if (requestedMicrophoneOwner == owner) requestedMicrophoneOwner = null
         if (foregroundMicrophoneOwner != owner) return
         foregroundMicrophoneOwner = null
         voiceService?.setForegroundMicrophone(false)
@@ -93,9 +95,11 @@ class OpenTsApplication : Application() {
     }
 
     internal fun stopVoiceServiceWhenIdle() {
+        startup.reset()
+        foregroundMicrophoneOwner?.let(::releaseForegroundMicrophone)
         applicationScope.launch {
             sessionDisconnects.awaitIdle()
-            if (sessionDisconnects.isIdle) {
+            if (sessionDisconnects.isIdle && voiceSessionStatus.value == null) {
                 stopService(Intent(this@OpenTsApplication, VoiceSessionService::class.java))
             }
         }
@@ -151,4 +155,35 @@ class OpenTsApplication : Application() {
     }
 
     private external fun initializeTls(context: Context)
+}
+
+// A successful startForegroundService call does not guarantee onStartCommand ran.
+internal class VoiceServiceStartup {
+    private var pending = false
+    var unavailable by mutableStateOf(false)
+        private set
+
+    fun reset() {
+        pending = false
+        unavailable = false
+    }
+
+    fun request(start: () -> Unit) {
+        if (pending) return
+        pending = true
+        start()
+    }
+
+    suspend fun ensure(needed: () -> Boolean, start: () -> Unit, waitForCallback: suspend () -> Unit = { delay(1500) }) {
+        if (!needed()) return
+        request(start)
+        waitForCallback()
+        if (!needed()) return
+        start()
+        waitForCallback()
+        if (needed()) {
+            pending = false
+            unavailable = true
+        }
+    }
 }

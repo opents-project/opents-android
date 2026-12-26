@@ -310,4 +310,6 @@
     <string name="host_message_disconnected">The server ended the connection with a host message.</string>
     <string name="restore_host_message_explanation">Show previously ignored host messages the next time you connect.</string>
     <string name="done">Done</string>
+    <string name="background_voice_unavailable">Background calls and reconnection may pause. Check background permissions.</string>
+    <string name="background_settings_unavailable">Check background activity in Settings → Apps → OpenTS.</string>
 </resources>

@@ -96,6 +96,10 @@ class VoiceSessionService : Service() {
 
     internal fun onCallChipPreferenceChanged(enabled: Boolean) {
         if (enabled) liveUpdateDismissed = false
+        refreshNotification()
+    }
+
+    internal fun refreshNotification() {
         val status = app.voiceSessionStatus.value ?: return
         postVoiceNotification(getSystemService(NotificationManager::class.java), status)
     }

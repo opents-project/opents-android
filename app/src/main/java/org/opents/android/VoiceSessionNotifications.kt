@@ -64,6 +64,9 @@ internal fun VoiceConnectionStatus?.canUseOngoingCall(apiLevel: Int, enabled: Bo
 internal fun VoiceConnectionStatus?.offersOpenTalk(): Boolean =
     this?.connected == true && !reconnecting && hasTalkChannels
 
+internal fun VoiceSessionStatus?.needsVoiceService(): Boolean =
+    this?.connections?.any { it.connected || it.reconnecting } == true
+
 @Composable
 internal fun VoiceSessionNotifications(hub: ConnectionHub) {
     val app = LocalContext.current.applicationContext as OpenTsApplication
@@ -72,26 +75,33 @@ internal fun VoiceSessionNotifications(hub: ConnectionHub) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var systemAllowed by remember(notifications) { mutableStateOf(notifications.systemAllowsNotifications()) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && app.voiceSessionStatus.value != null) app.startVoiceSessionService()
+        if (granted && !systemAllowed) app.refreshVoiceNotification()
         systemAllowed = notifications.systemAllowsNotifications()
     }
 
     LaunchedEffect(hub, app) {
-        var foregroundWasNeeded = false
         snapshotFlow { hub.voiceSessionStatus() }.collect { status ->
+            val firstActive = status != null && app.voiceSessionStatus.value == null
             app.voiceSessionStatus.value = status
-            if (status != null && !foregroundWasNeeded) app.startVoiceSessionService()
+            if (firstActive) app.startVoiceSessionService()
             if (status == null) app.stopVoiceServiceWhenIdle()
-            foregroundWasNeeded = status != null
         }
     }
 
     val status by app.voiceSessionStatus.collectAsState()
+    val needsService = status.needsVoiceService()
+    LaunchedEffect(app, needsService, lifecycle, app.voiceServiceRunning) {
+        if (!needsService || lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
+        // Re-check actual capture after asynchronous startup instead of retaining a stale owner.
+        if (app.voiceServiceRunning) hub.selected.model.resumeForegroundVoice()
+        else app.ensureVoiceService()
+    }
+
     val connected = status?.connections?.any { it.connected } == true
     LaunchedEffect(connected, lifecycle, activity) {
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         val nowAllowed = notifications.systemAllowsNotifications()
-        if (nowAllowed && !systemAllowed && connected) app.startVoiceSessionService()
+        if (nowAllowed && !systemAllowed) app.refreshVoiceNotification()
         systemAllowed = nowAllowed
         if (!connected || activity == null || Build.VERSION.SDK_INT < 33 ||
             notifications.notificationPermissionRequested) return@LaunchedEffect
