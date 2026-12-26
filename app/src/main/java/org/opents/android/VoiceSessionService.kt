@@ -153,7 +153,7 @@ class VoiceSessionService : Service() {
         }
         val promoted = ongoingCall != null && Build.VERSION.SDK_INT >= 36
         val title = current?.server?.ifBlank { getString(R.string.voice_session) } ?: getString(R.string.voice_session)
-        val detail = current?.let(::connectionDetail) ?: getString(R.string.voice_session_active)
+        val detail = current?.detail(::getString) ?: getString(R.string.voice_session_active)
         val others = connections.size - 1
         val open = Intent(this, MainActivity::class.java).setAction(OPEN_CONNECTION)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -200,7 +200,7 @@ class VoiceSessionService : Service() {
                 } else if (others > 0) {
                     val lines = (listOfNotNull(current) + connections.filterNot { it == current }).map { connection ->
                         val server = connection.server.ifBlank { getString(R.string.voice_session) }
-                        getString(R.string.voice_session_server_detail, server, connectionDetail(connection))
+                        getString(R.string.voice_session_server_detail, server, connection.detail(::getString))
                     }
                     setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
                 }
@@ -211,13 +211,6 @@ class VoiceSessionService : Service() {
                 }
             }
             .build()
-    }
-
-    private fun connectionDetail(connection: VoiceConnectionStatus): String = when {
-        connection.reconnecting -> getString(R.string.reconnecting)
-        !connection.connected -> getString(R.string.connecting)
-        !connection.room.isNullOrBlank() -> connection.room
-        else -> getString(R.string.voice_session_active)
     }
 
     internal companion object {

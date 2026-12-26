@@ -160,16 +160,27 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
         val active = tabs.filter { it.model.active }
         if (active.isEmpty()) return null
         val connections = active.sortedByDescending { it.id == selectedId }.map { tab ->
-            val snapshot = tab.model.snapshot
+            val model = tab.model
+            val snapshot = model.snapshot
+            val room = snapshot?.rooms?.firstOrNull { it.id == snapshot.currentRoom }
+            val ready = snapshot?.currentRoom != null && !snapshot.reconnecting && snapshot.error == null
             VoiceConnectionStatus(
                 target = tab.voiceTarget(),
                 server = snapshot?.server.orEmpty(),
-                room = snapshot?.let { state -> state.rooms.firstOrNull { it.id == state.currentRoom }?.name },
+                room = room?.name,
                 reconnecting = snapshot?.reconnecting == true,
-                connected = snapshot?.currentRoom != null && !snapshot.reconnecting && snapshot.error == null,
+                connected = ready,
                 connectedAtMillis = tab.model.voiceConnectedAtMillis,
                 hasTalkChannels = tab.model.talkGroups.groups.isNotEmpty(),
                 audioGeneration = snapshot?.audioGeneration ?: 0u,
+                voiceLabel = if (!ready) null else voiceStatusLabel(
+                    room, model.transmissionMode, model.getApplication<OpenTsApplication>().localVoiceMute.intent,
+                    away = model.manuallyAway || snapshot.confirmedTalkAway,
+                    playback = model.playbackEnabled,
+                    input = model.microphoneAvailable && model.talkAudio?.canCapture == true,
+                    paused = model.calibrating || model.talkGroups.held ||
+                        (model.transmissionMode != TransmissionMode.PUSH_TO_TALK && !model.sharingMicrophone),
+                ),
             )
         }
         return VoiceSessionStatus(connections)

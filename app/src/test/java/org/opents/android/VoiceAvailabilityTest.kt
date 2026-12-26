@@ -14,6 +14,27 @@ import uniffi.opents_core.WhisperTargets
 
 class VoiceAvailabilityTest {
     @Test
+    fun callCardReportsRestrictionsBeforeTransmissionMode() {
+        val lobby = room(1uL, member(1u, "local", self = true))
+        fun label(room: Room = lobby, mode: TransmissionMode = TransmissionMode.PUSH_TO_TALK,
+                  mute: VoiceMuteIntent = VoiceMuteIntent(), away: Boolean = false, playback: Boolean = true,
+                  input: Boolean = true, paused: Boolean = false) =
+            voiceStatusLabel(room, mode, mute, away, playback, input, paused)
+        assertEquals(R.string.voice_push_to_talk, label())
+        assertEquals(R.string.talk_microphone_muted, label(mute = VoiceMuteIntent(microphone = true), input = false))
+        assertEquals(R.string.voice_output_muted_short, label(mute = VoiceMuteIntent(output = true)))
+        assertEquals(R.string.tree_away, label(away = true))
+        assertEquals(R.string.voice_talk_power_short, label(lobby.copy(neededTalkPower = 10)))
+        assertEquals(R.string.unsupported_codec, label(lobby.copy(audioSupported = false)))
+        assertEquals(R.string.voice_output_unavailable_short, label(playback = false))
+        assertEquals(R.string.voice_listen_only, label(input = false))
+        assertEquals(R.string.voice_listen_only, label(room(1uL)))
+        assertEquals(R.string.talk_room_paused, label(mode = TransmissionMode.CONTINUOUS, paused = true))
+        assertEquals(R.string.voice_activation, label(mode = TransmissionMode.VOICE_ACTIVATION))
+    }
+
+
+    @Test
     fun searchIncludesMembersInsideCollapsedRoomsWithoutMatchingPrivateIdentifiers() {
         val peer = member(9u, "raw-id").copy(name = "Álice")
         val rooms = listOf(room(1uL), room(2uL, peer).copy(name = "Lobby"))

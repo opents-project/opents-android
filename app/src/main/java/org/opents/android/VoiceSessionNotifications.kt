@@ -51,7 +51,33 @@ internal data class VoiceConnectionStatus(
     val connectedAtMillis: Long,
     val hasTalkChannels: Boolean = false,
     val audioGeneration: ULong = 0u,
+    val voiceLabel: Int? = null,
 )
+
+// Observe availability and configured mode, never levels, packet counters or speech activity.
+internal fun voiceStatusLabel(
+    room: uniffi.opents_core.Room?, mode: TransmissionMode, mute: VoiceMuteIntent,
+    away: Boolean, playback: Boolean, input: Boolean, paused: Boolean,
+): Int = when {
+    mute.microphone -> R.string.talk_microphone_muted
+    mute.output -> R.string.voice_output_muted_short
+    away -> R.string.tree_away
+    room == null -> R.string.voice_no_room
+    !room.audioSupported -> R.string.unsupported_codec
+    !room.mayTransmit() -> R.string.voice_talk_power_short
+    !playback -> R.string.voice_output_unavailable_short
+    !input || room.memberDetails.none { it.isSelf } -> R.string.voice_listen_only
+    paused -> R.string.talk_room_paused
+    mode == TransmissionMode.PUSH_TO_TALK -> R.string.voice_push_to_talk
+    else -> mode.label
+}
+
+internal fun VoiceConnectionStatus.detail(text: (Int) -> String): String {
+    val name = room?.takeIf(String::isNotBlank)
+    if (reconnecting) return listOfNotNull(text(R.string.voice_reconnecting), name).joinToString(" · ")
+    if (!connected) return text(R.string.connecting)
+    return listOfNotNull(name, voiceLabel?.let(text)).joinToString(" · ").ifBlank { text(R.string.voice_session_active) }
+}
 
 internal data class VoiceSessionStatus(val connections: List<VoiceConnectionStatus>)
 

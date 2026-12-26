@@ -29,6 +29,9 @@
     <string name="voice_output_unavailable_short">No audio output</string>
     <string name="voice_talk_power_short">No talk power</string>
     <string name="voice_calibrating_short">Calibrating</string>
+    <string name="voice_listen_only">Listening only</string>
+    <string name="voice_push_to_talk">Push to talk</string>
+    <string name="voice_reconnecting">Reconnecting</string>
     <string name="voice_session_server_detail">%1$s · %2$s</string>
     <string name="voice_session_more_connections">%1$s · %2$s</string>
     <plurals name="voice_session_other_connections">

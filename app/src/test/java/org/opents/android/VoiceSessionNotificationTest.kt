@@ -9,6 +9,20 @@ import org.junit.Test
 
 class VoiceSessionNotificationTest {
     @Test
+    fun reconnectHidesStaleMicrophoneStateAndKeepsTheLastRoom() {
+        val current = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "Server", "Lobby",
+            reconnecting = false, connected = true, connectedAtMillis = 10, voiceLabel = R.string.talk_microphone_muted)
+        val labels = mapOf(R.string.talk_microphone_muted to "Muted", R.string.voice_reconnecting to "Reconnecting",
+            R.string.connecting to "Connecting")
+        assertEquals("Lobby · Muted", current.detail(labels::getValue))
+        val lost = current.copy(reconnecting = true, connected = false)
+        assertEquals("Reconnecting · Lobby", lost.detail(labels::getValue))
+        assertEquals("Reconnecting", lost.copy(room = null).detail(labels::getValue))
+        assertEquals("Connecting", lost.copy(reconnecting = false).detail(labels::getValue))
+    }
+
+
+    @Test
     fun warningDismissalLastsUntilTheServiceRecoversOrConnectionsEnd() = runBlocking {
         val startup = VoiceServiceStartup()
         assertFalse(startup.showWarning)
