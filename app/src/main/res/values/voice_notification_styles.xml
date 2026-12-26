@@ -1,0 +1,16 @@
+<resources>
+    <style name="VoiceNotificationButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">4dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">@color/notification_action_text</item>
+    </style>
+    <color name="notification_action_text">#414555</color>
+    <color name="notification_hangup_text">#AD2924</color>
+</resources>

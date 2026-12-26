@@ -221,12 +221,11 @@
     <string name="diagnostics_cancelled">Connection cancelled</string>
     <string name="diagnostics_connection_failed">Connection failed</string>
     <string name="voice_session">OpenTS voice session</string>
-    <string name="show_voice_call_chip">Show call status chip</string>
     <string name="sleep_call_status">Show call status in Sleep mode</string>
     <string name="sleep_call_status_help">If your system supports Do Not Disturb exceptions, allow only “%1$s” in Sleep mode. The notification stays silent. Your system controls whether it appears.</string>
     <string name="notification_settings_unavailable">Go to Settings → Apps → OpenTS → Notifications.</string>
     <string name="voice_session_notification_about">A silent voice connection notification shows the current server and room.</string>
-    <string name="voice_session_open_talk">Open Talk</string>
+    <string name="voice_hangup">Hang up</string>
     <string name="confirm_voice_disconnect">Disconnect from %1$s?</string>
     <string name="voice_session_active">Tap to return to the TeamSpeak session.</string>
     <string name="temporary_passwords">Temporary passwords</string>

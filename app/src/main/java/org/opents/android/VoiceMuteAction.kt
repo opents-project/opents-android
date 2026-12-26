@@ -70,7 +70,6 @@ class VoiceMuteReceiver : BroadcastReceiver() {
         )
         val app = context.applicationContext as OpenTsApplication
         if (!app.voiceServiceRunning) return
-        if (control == VoiceMuteControl.OUTPUT && app.talkGroups.groups.hasTalkTargets()) return
         val tab = app.notificationHub?.selected ?: return
         request.applyTo(
             VoiceNotificationTarget(tab.id, tab.model.notificationConnection),

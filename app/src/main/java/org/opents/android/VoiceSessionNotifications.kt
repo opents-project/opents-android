@@ -85,14 +85,14 @@ internal data class VoiceSessionStatus(val connections: List<VoiceConnectionStat
 internal fun VoiceSessionStatus?.notificationConnection(): VoiceConnectionStatus? =
     this?.connections?.firstOrNull()
 
-internal fun VoiceConnectionStatus?.canUseOngoingCall(apiLevel: Int, enabled: Boolean, dismissed: Boolean = false): Boolean =
-    enabled && !dismissed && apiLevel >= 31 && this?.connected == true && !reconnecting && connectedAtMillis > 0
+internal fun VoiceConnectionStatus?.actionableCall(): VoiceConnectionStatus? =
+    this?.takeIf { it.connected && !it.reconnecting }
 
 // A talk preset can address a different server from the one on the notification.
 internal fun List<TalkGroup>.hasTalkTargets(): Boolean = any { it.targets.isNotEmpty() }
 
 internal fun VoiceConnectionStatus?.offersOpenTalk(): Boolean =
-    this?.connected == true && !reconnecting && hasTalkChannels
+    actionableCall()?.hasTalkChannels == true
 
 internal fun VoiceSessionStatus?.needsVoiceService(): Boolean =
     this?.connections?.any { it.connected || it.reconnecting } == true

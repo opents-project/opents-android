@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 class OpenTsApplication : Application() {
@@ -22,19 +21,6 @@ class OpenTsApplication : Application() {
     internal val sessionDisconnects = SessionDisconnects(applicationScope, this)
     internal var notificationHub: ConnectionHub? = null
     internal val voiceSessionStatus = MutableStateFlow<VoiceSessionStatus?>(null)
-
-    private val voiceNotificationSettings by lazy { getSharedPreferences("voice_notifications", MODE_PRIVATE) }
-    private val callChipEnabled by lazy {
-        MutableStateFlow(voiceNotificationSettings.getBoolean("show_call_chip", true))
-    }
-    internal val showVoiceCallChip: StateFlow<Boolean> get() = callChipEnabled
-
-    internal fun setShowVoiceCallChip(show: Boolean) {
-        if (callChipEnabled.value == show) return
-        voiceNotificationSettings.edit().putBoolean("show_call_chip", show).apply()
-        callChipEnabled.value = show
-        voiceService?.onCallChipPreferenceChanged(show)
-    }
 
     internal var voiceActivityResumed = false
     internal val recordAudioAllowed get() =

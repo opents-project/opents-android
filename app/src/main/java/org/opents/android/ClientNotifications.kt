@@ -221,7 +221,6 @@ private fun Context.openNotificationSettings(channel: String? = null): Boolean =
 internal fun NotificationSettings() {
     val context = LocalContext.current
     val app = context.applicationContext as OpenTsApplication
-    val callChipEnabled by app.showVoiceCallChip.collectAsState()
     val notifications = remember(app) { ClientNotifications(app) }
     var allowed by remember { mutableStateOf(notifications.enabled) }
     val kinds = remember {
@@ -255,7 +254,6 @@ internal fun NotificationSettings() {
         }
     }
     Text(stringResource(R.string.voice_session_notification_about))
-    SettingsToggleRow(R.string.show_voice_call_chip, callChipEnabled, change = app::setShowVoiceCallChip)
     var settingsUnavailable by remember { mutableStateOf(false) }
     SettingsLink(R.string.sleep_call_status, R.drawable.ic_voice_call_notification) {
         settingsUnavailable = !openVoiceNotificationSettings(context::openNotificationSettings)

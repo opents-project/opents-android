@@ -1,0 +1,4 @@
+<resources>
+    <color name="notification_action_text">#E4E2EE</color>
+    <color name="notification_hangup_text">#FFB4AB</color>
+</resources>
