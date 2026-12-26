@@ -447,7 +447,13 @@ internal fun MemberQuickVolume(model: ConnectionModel, member: RoomMember, ready
 @Composable
 private fun MemberVolumeControls(mix: SpeakerMix, enabled: Boolean, update: (SpeakerMix) -> Unit, trailing: @Composable () -> Unit) {
     val label = stringResource(R.string.member_volume, (100 * mix.gain).roundToInt())
-    Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge)
+        val target = stringResource(R.string.member_volume, 100)
+        TextButton(enabled = enabled && mix.gain != 1f, onClick = { update(mix.copy(gain = 1f)) }) {
+            Text("↺ 100%", Modifier.clearAndSetSemantics { contentDescription = target })
+        }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconToggleButton(checked = mix.muted, onCheckedChange = { update(mix.copy(muted = it)) }, enabled = enabled) {
             Icon(painterResource(if (mix.muted) R.drawable.ic_voice_output_off else R.drawable.ic_voice_output),
