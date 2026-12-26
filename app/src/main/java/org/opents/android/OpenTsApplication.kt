@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 
 class OpenTsApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    internal val sessionDisconnects = SessionDisconnects(applicationScope)
+    internal val sessionDisconnects = SessionDisconnects(applicationScope, this)
     internal val voiceSessionStatus = MutableStateFlow<VoiceSessionStatus?>(null)
 
     private val voiceNotificationSettings by lazy { getSharedPreferences("voice_notifications", MODE_PRIVATE) }
