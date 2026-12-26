@@ -152,6 +152,7 @@ class OpenTsApplication : Application() {
         super.onCreate()
         System.loadLibrary("opents_core")
         initializeTls(this)
+        applicationScope.launch(Dispatchers.IO) { RoomFileShareCache(cacheDir).cleanExpiredTransfers() }
     }
 
     private external fun initializeTls(context: Context)
