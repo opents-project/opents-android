@@ -90,6 +90,9 @@ internal fun VoiceSessionStatus?.notificationConnection(): VoiceConnectionStatus
 internal fun VoiceConnectionStatus?.canUseOngoingCall(apiLevel: Int, enabled: Boolean, dismissed: Boolean = false): Boolean =
     enabled && !dismissed && apiLevel >= 31 && this?.connected == true && !reconnecting && connectedAtMillis > 0
 
+// A talk preset can address a different server from the one on the notification.
+internal fun List<TalkGroup>.hasTalkTargets(): Boolean = any { it.targets.isNotEmpty() }
+
 internal fun VoiceConnectionStatus?.offersOpenTalk(): Boolean =
     this?.connected == true && !reconnecting && hasTalkChannels
 

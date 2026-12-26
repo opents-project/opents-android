@@ -159,7 +159,9 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
     internal fun voiceSessionStatus(): VoiceSessionStatus? {
         val active = tabs.filter { it.model.active }
         if (active.isEmpty()) return null
-        val mute = getApplication<OpenTsApplication>().localVoiceMute
+        val app = getApplication<OpenTsApplication>()
+        val mute = app.localVoiceMute
+        val hasTalkChannels = app.talkGroups.groups.hasTalkTargets()
         val connections = active.sortedByDescending { it.id == selectedId }.map { tab ->
             val model = tab.model
             val snapshot = model.snapshot
@@ -172,7 +174,7 @@ class ConnectionHub(application: Application) : AndroidViewModel(application) {
                 reconnecting = snapshot?.reconnecting == true,
                 connected = ready,
                 connectedAtMillis = tab.model.voiceConnectedAtMillis,
-                hasTalkChannels = tab.model.talkGroups.groups.isNotEmpty(),
+                hasTalkChannels = hasTalkChannels,
                 audioGeneration = snapshot?.audioGeneration ?: 0u,
                 mute = mute.intent,
                 muteRevision = mute.revision,

@@ -135,6 +135,15 @@ class VoiceSessionNotificationTest {
     }
 
     @Test
+    fun emptyPresetsDoNotOfferTalkButCrossServerTargetsDo() {
+        val empty = TalkGroup("a", "Empty", emptyList())
+        assertFalse(emptyList<TalkGroup>().hasTalkTargets())
+        assertFalse(listOf(empty).hasTalkTargets())
+        val other = TalkTarget("other", "uid", "Remote", TalkTargetKind.ROOM, "2", "Lobby")
+        assertTrue(listOf(empty, TalkGroup("b", "Dispatch", listOf(other))).hasTalkTargets())
+    }
+
+    @Test
     fun talkActionRequiresAReadyConnectionAndConfiguredTalkChannels() {
         val voice = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "Server", "Room",
             reconnecting = false, connected = true, connectedAtMillis = 10)
