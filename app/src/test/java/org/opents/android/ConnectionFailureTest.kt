@@ -27,6 +27,20 @@ class ConnectionFailureTest {
     }
 
     @Test
+    fun sessionEndUsesLocalizedReasonsAndNeverSuggestsRetryingABan() {
+        val ban = ConnectionFailure.fromCore("Server refused connection: ConnectFailedBanned")
+        assertEquals(ConnectionFailure.BANNED, ban)
+        assertFalse(ban.canRetry)
+        assertEquals(R.string.connection_banned, ban.endedTitle)
+        assertEquals(R.string.connection_session_error, ConnectionFailure.OTHER.endedTitle)
+        assertEquals(R.string.host_message_disconnected, ConnectionFailure.fromCore(HOST_MESSAGE_DISCONNECT).endedTitle)
+        for (code in listOf("ServerIsBooting", "ServerIsShuttingDown", "ServerIsNotRunning")) {
+            assertEquals(ConnectionFailure.SERVER_UNAVAILABLE, ConnectionFailure.fromCore("Server refused connection: $code"))
+        }
+        assertEquals(ConnectionFailure.ROOM_FULL, ConnectionFailure.fromCore("Server refused connection: ChannelMaxclientsReached"))
+    }
+
+    @Test
     fun identifiesRejectedShortNicknamesWithoutMislabelingOtherParameters() {
         val rejected = "Server refused connection: ParameterInvalidSize"
         assertEquals(ConnectionFailure.NICKNAME_TOO_SHORT, ConnectionFailure.fromCore(rejected, " yj "))

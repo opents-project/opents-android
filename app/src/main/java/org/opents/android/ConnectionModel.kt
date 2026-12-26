@@ -1048,6 +1048,10 @@ class ConnectionModel internal constructor(
             var established = false
             val disconnectAlert = DisconnectAlert()
             var serverName = connection.address
+            fun endedMessage(failure: ConnectionFailure): String {
+                val app = getApplication<Application>()
+                return app.getString(R.string.connection_ended_reason, serverName, app.getString(failure.endedTitle))
+            }
             fun observeConnection(connected: Boolean, lost: Boolean) {
                 if (attempt != connectionAttempt ||
                     !disconnectAlert.observe(connected, lost, voiceApp.voiceActivityResumed)) return
@@ -1154,11 +1158,11 @@ class ConnectionModel internal constructor(
                     if (coreError != null && !state.reconnecting) {
                         diagnostic.fail()
                         val failure = ConnectionFailure.fromCore(coreError, connection.nickname)
-                        if (failure == ConnectionFailure.HOST_MESSAGE) {
+                        if (established) error = endedMessage(failure)
+                        else if (failure == ConnectionFailure.HOST_MESSAGE) {
                             connectionFailure = failure
                             connectionFailureMessage = coreError.substringAfter('\n', "").takeIf { it.isNotBlank() }
-                        } else if (established) error = coreError
-                        else {
+                        } else {
                             connectionFailure = failure
                             connectionFailureCode = coreError.removePrefix("Server refused connection: ").takeIf {
                                 failure == ConnectionFailure.SERVER_REFUSED && it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,80}"))
@@ -1222,9 +1226,8 @@ class ConnectionModel internal constructor(
                 diagnostic.fail()
                 observeConnection(connected = false, lost = true)
                 if (established) updateRoomCues(null, "server.lost")
-                if (established) error = failure.localizedMessage ?:
-                    getApplication<Application>().getString(R.string.connection_session_error)
-                else connectionFailure = ConnectionFailure.fromCore(failure.localizedMessage.orEmpty(), connection.nickname)
+                val reason = ConnectionFailure.fromCore(failure.localizedMessage.orEmpty(), connection.nickname)
+                if (established) error = endedMessage(reason) else connectionFailure = reason
             } finally {
                 if (attempt == connectionAttempt) {
                     connectionDiagnostic = null

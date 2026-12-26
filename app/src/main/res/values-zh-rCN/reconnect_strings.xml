@@ -3,4 +3,9 @@
     <string name="reconnect_offline">网络已断开，等待网络恢复…</string>
     <string name="reconnect_attempting">正在尝试连接…</string>
     <string name="reconnect_next">%1$d 秒后重试</string>
+    <string name="connection_ended_reason">%1$s · %2$s</string>
+    <string name="connection_banned">服务器已禁止此身份或地址访问</string>
+    <string name="connection_server_unavailable">服务器暂不可用</string>
+    <string name="connection_retry_later">请稍后再试。</string>
+    <string name="connection_room_full">房间已满</string>
 </resources>
