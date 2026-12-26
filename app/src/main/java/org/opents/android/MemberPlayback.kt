@@ -61,7 +61,8 @@ internal fun MemberPlayback(
     var advanced by remember(generation, member.databaseId) { mutableStateOf(false) }
     var mix by remember(generation, member.databaseId) { mutableStateOf(current ?: SpeakerMix(1f, 0f, false)) }
     var position by remember(generation, member.databaseId) { mutableStateOf(model.spatialPosition(member.databaseId)) }
-    val quality = rememberMemberQuality(model, member, generation)
+    val monitor = rememberMemberQuality(model, member, generation)
+    val quality = monitor.latest
     var speaking by remember(generation, member.databaseId) { mutableStateOf(false) }
     var writingComplaint by remember { mutableStateOf(false) }
     var assigningGroups by remember { mutableStateOf<Pair<GroupKind, MemberGroupTarget>?>(null) }
@@ -252,7 +253,7 @@ internal fun MemberPlayback(
                 memberPlatformLabel(member.clientPlatform)?.let {
                     MemberValue(R.string.member_platform, it)
                 }
-                if (quality != null) MemberQualityFields(member, quality)
+                if (quality != null) MemberQualityFields(member, monitor)
                 if (status.isEmpty() && quality == null) {
                     Text(stringResource(R.string.member_connected), style = MaterialTheme.typography.bodySmall)
                 }

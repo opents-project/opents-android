@@ -435,7 +435,8 @@ private fun TreeMemberRow(
             }
         }
     }
-    val quality = rememberMemberQuality(model, member, generation, roomId)
+    val monitor = rememberMemberQuality(model, member, generation, roomId)
+    val quality = monitor.latest
     val ready = model.snapshot?.let {
         it.currentRoom != null && !it.reconnecting && it.audioGeneration == generation
     } == true
@@ -595,7 +596,7 @@ private fun TreeMemberRow(
         AlertDialog(
             onDismissRequest = { showingQuality = false },
             title = { Text(heading) },
-            text = { MemberQualityFields(member, quality, Modifier.verticalScroll(rememberScrollState())) },
+            text = { MemberQualityFields(member, monitor, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { showingQuality = false }) { Text(stringResource(R.string.close)) }
             },

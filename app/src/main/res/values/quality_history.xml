@@ -1,0 +1,7 @@
+<resources>
+    <string name="quality_history_deviation">RTT deviation</string>
+    <string name="quality_history_note">Last 60 samples · Each chart scales to its peak</string>
+    <string name="quality_history_peak">Peak %1$s</string>
+    <string name="quality_history_copy">Copy network diagnostics</string>
+    <string name="quality_history_copied">Diagnostics copied</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="quality_history_deviation">延迟抖动（RTT 偏差）</string>
+    <string name="quality_history_note">最近 60 次采样 · 各图按各自峰值缩放</string>
+    <string name="quality_history_peak">峰值 %1$s</string>
+    <string name="quality_history_copy">复制网络诊断信息</string>
+    <string name="quality_history_copied">已复制诊断信息</string>
+</resources>
