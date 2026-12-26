@@ -12,7 +12,6 @@
     <string name="member_quality_this_client">本客户端</string>
     <string name="member_quality_owner">数据归属</string>
     <string name="member_quality_ping">延迟</string>
-    <string name="member_quality_jitter">抖动</string>
     <string name="member_quality_in_loss">入站丢包率</string>
     <string name="member_quality_out_loss">出站丢包率</string>
     <string name="member_quality_receive">接收速率</string>
