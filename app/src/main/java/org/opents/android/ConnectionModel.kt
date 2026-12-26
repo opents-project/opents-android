@@ -138,6 +138,8 @@ class ConnectionModel internal constructor(
     internal val hostMessagePreferences = HostMessagePreferences.shared(application)
     internal var hostMessagePrompt by mutableStateOf<HostMessagePrompt?>(null)
         private set
+    internal var reconnectPrompt by mutableStateOf<ReconnectPrompt?>(null)
+        private set
     var snapshot by mutableStateOf<Snapshot?>(null)
         private set
     val chatThreads: Map<String, ChatHistoryThread>
@@ -1096,6 +1098,7 @@ class ConnectionModel internal constructor(
                         if (state.reconnecting || lastReady?.audioGeneration != state.audioGeneration) {
                             pokes.retainSession(notificationConnection, state.audioGeneration.takeUnless { state.reconnecting })
                         }
+                        reconnectPrompt = reconnectPrompt.updated(established && state.reconnecting)
                         snapshot = visibleSnapshot(lastReady, state)
                     }
                     synchronizeAway()
@@ -1303,6 +1306,7 @@ class ConnectionModel internal constructor(
         readingChat = null
         sends.clear()
         recordingPending = false
+        reconnectPrompt = null
         snapshot = null
         hostMessagePrompt = null
         sharingMicrophone = false
@@ -1717,6 +1721,14 @@ internal fun ChatScope.draftKey(): String = when (this) {
     is ChatScope.Room -> "channel:$id"
     is ChatScope.Direct -> "direct:$uid"
 }
+
+internal class ReconnectPrompt {
+    var background by mutableStateOf(false)
+}
+
+// Keep dismissal across retries but never apply it to a later outage.
+internal fun ReconnectPrompt?.updated(reconnecting: Boolean): ReconnectPrompt? =
+    if (reconnecting) this ?: ReconnectPrompt() else null
 
 internal fun visibleSnapshot(lastReady: Snapshot?, current: Snapshot): Snapshot =
     if (current.reconnecting && lastReady != null) {

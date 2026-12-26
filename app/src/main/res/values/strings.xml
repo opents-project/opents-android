@@ -68,6 +68,7 @@
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="connecting">Connecting…</string>
+    <string name="continue_in_background">Continue in background</string>
     <string name="reconnecting">Reconnecting…</string>
     <string name="rooms">Rooms</string>
     <string name="room">Room</string>

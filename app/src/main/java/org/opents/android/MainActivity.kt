@@ -531,6 +531,18 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, shortInpu
             }
         }
     }
+    model.reconnectPrompt?.takeUnless { it.background || hub.connectionDraft != null }?.let { prompt ->
+        key(prompt) {
+            val background = { prompt.background = true }
+            ConnectionDialog(wide, background) {
+                ConnectionProgress(model.connectingAddress, cancel = {
+                    if (hub.selectedId == selected.id && model.reconnectPrompt === prompt && !prompt.background) {
+                        closeTab(selected.id)
+                    }
+                }, background = background)
+            }
+        }
+    }
     PokeSheet(hub)
     hub.connectionDraft?.let { draft ->
         key(draft) {
@@ -892,13 +904,7 @@ private fun NewConnectionDraft(
     val content: @Composable () -> Unit = {
         val failure = model.connectionFailure
         if (model.active) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator()
-                Text(model.connectingAddress, style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.connecting))
-                TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
-            }
+            ConnectionProgress(model.connectingAddress, close)
         } else if (failure != null) {
             ConnectionFailureContent(model, failure, edit = {
                 advanced = true
@@ -925,6 +931,28 @@ private fun NewConnectionDraft(
             )
         }
     }
+    ConnectionDialog(wide, close, content)
+}
+
+@Composable
+private fun ConnectionProgress(address: String, cancel: () -> Unit, background: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        CircularProgressIndicator()
+        Text(address, style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(if (background == null) R.string.connecting else R.string.reconnecting))
+        Row {
+            TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
+            if (background != null) {
+                TextButton(onClick = background) { Text(stringResource(R.string.continue_in_background)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConnectionDialog(wide: Boolean, close: () -> Unit, content: @Composable () -> Unit) {
     if (wide) {
         androidx.compose.ui.window.Dialog(onDismissRequest = close) {
             Surface(shape = MaterialTheme.shapes.extraLarge, content = content)

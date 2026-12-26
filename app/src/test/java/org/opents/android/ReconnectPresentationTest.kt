@@ -9,6 +9,24 @@ import uniffi.opents_core.Snapshot
 
 class ReconnectPresentationTest {
     @Test
+    fun backgroundChoiceIsScopedToOneServerAndOneOutage() {
+        val idle: ReconnectPrompt? = null
+        assertNull(idle.updated(false))
+        val first = checkNotNull(idle.updated(true))
+        first.background = true
+        val retry = checkNotNull(first.updated(true))
+        assertTrue(retry === first)
+        assertTrue(retry.background)
+        assertFalse(checkNotNull(idle.updated(true)).background)
+
+        val ready = retry.updated(false)
+        assertNull(ready)
+        val next = checkNotNull(ready.updated(true))
+        assertTrue(next !== first)
+        assertFalse(next.background)
+    }
+
+    @Test
     fun emptyReconnectSnapshotKeepsTheConversationVisible() {
         val connected = Snapshot("Fixture", "server", false, 1uL, emptyList(), emptyList(), 4uL,
             emptyList(), "test identity", null)
