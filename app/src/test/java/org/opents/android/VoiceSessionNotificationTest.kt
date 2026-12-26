@@ -9,6 +9,24 @@ import org.junit.Test
 
 class VoiceSessionNotificationTest {
     @Test
+    fun warningDismissalLastsUntilTheServiceRecoversOrConnectionsEnd() = runBlocking {
+        val startup = VoiceServiceStartup()
+        assertFalse(startup.showWarning)
+        startup.ensure({ true }, {}) {}
+        assertTrue(startup.showWarning)
+        startup.dismissWarning()
+        assertTrue(startup.unavailable)
+        startup.ensure({ true }, {}) {}
+        assertFalse(startup.showWarning)
+        startup.reset()
+        assertFalse(startup.showWarning)
+        startup.ensure({ true }, {}) {}
+        assertTrue(startup.showWarning)
+        startup.reset()
+        assertFalse(startup.showWarning)
+    }
+
+    @Test
     fun voiceServiceProtectsEstablishedConnectionsThroughoutReconnect() {
         val draft = VoiceConnectionStatus(VoiceNotificationTarget(1, "one"), "First", null,
             reconnecting = false, connected = false, connectedAtMillis = 0)

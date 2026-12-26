@@ -275,26 +275,7 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, shortInpu
     val pokeReply = connectedEvent?.takeIf { it.kind == NotificationKind.POKE && it.chatKey != null }
     val talkEvent = connectedEvent?.takeIf { it.kind == NotificationKind.TALK_GROUP }
     val snackbar = remember(selected.id) { SnackbarHostState() }
-    val serviceUnavailable = (context.applicationContext as OpenTsApplication).voiceServiceUnavailable
-    LaunchedEffect(serviceUnavailable, snackbar) {
-        if (!serviceUnavailable) return@LaunchedEffect
-        val result = snackbar.showSnackbar(
-            message = context.getString(R.string.background_voice_unavailable),
-            actionLabel = context.getString(R.string.microphone_test_settings),
-            duration = SnackbarDuration.Long,
-        )
-        if (result == SnackbarResult.ActionPerformed) {
-            val settings = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                android.net.Uri.fromParts("package", context.packageName, null))
-            try {
-                context.startActivity(settings)
-            } catch (_: android.content.ActivityNotFoundException) {
-                snackbar.showSnackbar(context.getString(R.string.background_settings_unavailable))
-            } catch (_: SecurityException) {
-                snackbar.showSnackbar(context.getString(R.string.background_settings_unavailable))
-            }
-        }
-    }
+    val app = context.applicationContext as OpenTsApplication
     val endedConnection = hub.endedConnection
     LaunchedEffect(endedConnection, snackbar) {
         if (endedConnection != null) {
@@ -512,6 +493,9 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, shortInpu
                         }
                     },
                 )
+                if (model.active && app.showVoiceServiceWarning) {
+                    VoiceServiceWarning(app::dismissVoiceServiceWarning)
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -629,6 +613,38 @@ private fun OpenTSContent(hub: ConnectionHub, split: ConnectionSplit?, shortInpu
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun VoiceServiceWarning(dismiss: () -> Unit) {
+    val context = LocalContext.current
+    var settingsUnavailable by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (settingsUnavailable) R.string.background_settings_unavailable
+                    else R.string.background_voice_unavailable),
+                modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            IconButton(onClick = {
+                val settings = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null))
+                try {
+                    context.startActivity(settings)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    settingsUnavailable = true
+                } catch (_: SecurityException) {
+                    settingsUnavailable = true
+                }
+            }) {
+                HomeIcon(R.drawable.ic_menu_settings, stringResource(R.string.microphone_test_settings))
+            }
+            IconButton(onClick = dismiss) {
+                HomeIcon(R.drawable.ic_search_clear, stringResource(R.string.close))
+            }
+        }
     }
 }
 

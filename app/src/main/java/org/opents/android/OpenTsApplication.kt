@@ -41,7 +41,8 @@ class OpenTsApplication : Application() {
     private var voiceService by mutableStateOf<VoiceSessionService?>(null)
     internal val voiceServiceRunning get() = voiceService != null
     private val startup = VoiceServiceStartup()
-    internal val voiceServiceUnavailable get() = startup.unavailable
+    internal val showVoiceServiceWarning get() = startup.showWarning
+    internal fun dismissVoiceServiceWarning() = startup.dismissWarning()
     private var foregroundMicrophoneOwner: String? = null
 
     internal fun refreshVoiceNotification() {
@@ -164,9 +165,17 @@ internal class VoiceServiceStartup {
     var unavailable by mutableStateOf(false)
         private set
 
+    private var dismissed by mutableStateOf(false)
+    val showWarning get() = unavailable && !dismissed
+
+    fun dismissWarning() {
+        dismissed = true
+    }
+
     fun reset() {
         pending = false
         unavailable = false
+        dismissed = false
     }
 
     fun request(start: () -> Unit) {
