@@ -29,6 +29,8 @@
     <string name="voice_output_unavailable_short">无音频输出</string>
     <string name="voice_talk_power_short">无发言权</string>
     <string name="voice_calibrating_short">正在校准</string>
+    <string name="voice_mute_mic_action">闭麦</string>
+    <string name="voice_unmute_mic_action">开麦</string>
     <string name="voice_listen_only">仅收听</string>
     <string name="voice_push_to_talk">按键发话</string>
     <string name="voice_reconnecting">正在重连</string>

@@ -29,6 +29,8 @@
     <string name="voice_output_unavailable_short">No audio output</string>
     <string name="voice_talk_power_short">No talk power</string>
     <string name="voice_calibrating_short">Calibrating</string>
+    <string name="voice_mute_mic_action">Mute mic</string>
+    <string name="voice_unmute_mic_action">Unmute mic</string>
     <string name="voice_listen_only">Listening only</string>
     <string name="voice_push_to_talk">Push to talk</string>
     <string name="voice_reconnecting">Reconnecting</string>

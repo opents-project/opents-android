@@ -2,6 +2,7 @@ package org.opents.android
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 
 internal data class VoiceMuteIntent(val microphone: Boolean = false, val output: Boolean = false) {
@@ -14,6 +15,8 @@ internal class LocalVoiceMute(
     private val feedback: (String) -> Unit = {},
     private val changed: (VoiceMuteIntent) -> Unit,
 ) {
+    var revision by mutableLongStateOf(0L)
+        private set
     var intent by mutableStateOf(initial)
         private set
     private val listeners = mutableSetOf<(VoiceMuteIntent) -> Unit>()
@@ -33,6 +36,7 @@ internal class LocalVoiceMute(
 
     private fun update(next: VoiceMuteIntent) {
         val previous = intent
+        revision++
         intent = next
         changed(next)
         listeners.forEach { it(next) }

@@ -7,6 +7,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,8 @@ internal data class VoiceConnectionStatus(
     val hasTalkChannels: Boolean = false,
     val audioGeneration: ULong = 0u,
     val voiceLabel: Int? = null,
+    val mute: VoiceMuteIntent = VoiceMuteIntent(),
+    val muteRevision: Long = 0L,
 )
 
 // Observe availability and configured mode, never levels, packet counters or speech activity.
@@ -103,6 +106,11 @@ internal fun VoiceSessionNotifications(hub: ConnectionHub) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && !systemAllowed) app.refreshVoiceNotification()
         systemAllowed = notifications.systemAllowsNotifications()
+    }
+
+    DisposableEffect(hub, app) {
+        app.notificationHub = hub
+        onDispose { if (app.notificationHub === hub) app.notificationHub = null }
     }
 
     LaunchedEffect(hub, app) {

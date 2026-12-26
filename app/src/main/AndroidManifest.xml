@@ -26,6 +26,7 @@
                 <data android:scheme="tsserver" />
             </intent-filter>
         </activity>
+        <receiver android:name=".VoiceMuteReceiver" android:exported="false" />
         <service android:name=".VoiceSessionService" android:exported="false"
             android:foregroundServiceType="mediaPlayback|microphone" />
         <provider android:name="androidx.core.content.FileProvider"

@@ -7,6 +7,30 @@ import org.junit.Test
 
 class LocalVoiceMuteTest {
     @Test
+    fun notificationMuteRequiresCurrentSessionAndNeverReversesOnRepeat() {
+        val target = VoiceNotificationTarget(7, "one")
+        val local = LocalVoiceMute(VoiceMuteIntent()) {}
+        val close = VoiceMuteRequest(target, 3u, local.revision, true)
+        close.applyTo(target.copy(tabId = 8), 3u, local, false)
+        close.applyTo(target.copy(connectionToken = "new"), 3u, local, false)
+        close.applyTo(target, 4u, local, false)
+        close.applyTo(target, null, local, false)
+        assertFalse(local.intent.microphone)
+        close.applyTo(target, 3u, local, true)
+        close.applyTo(target, 3u, local, true)
+        assertTrue(local.intent.microphone)
+        val open = close.copy(mute = false, revision = local.revision)
+        open.applyTo(target, 3u, local, true)
+        assertTrue(local.intent.microphone)
+        open.applyTo(target, 3u, local, false)
+        assertFalse(local.intent.microphone)
+        local.toggleMicrophone()
+        open.applyTo(target, 3u, local, false)
+        assertTrue(local.intent.microphone)
+    }
+
+
+    @Test
     fun currentAndFutureConnectionsReceiveTheSameLocalIntent() {
         val persisted = mutableListOf<VoiceMuteIntent>()
         val local = LocalVoiceMute(VoiceMuteIntent()) { persisted += it }

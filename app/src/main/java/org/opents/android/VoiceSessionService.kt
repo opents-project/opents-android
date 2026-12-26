@@ -175,6 +175,9 @@ class VoiceSessionService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
+                if (current != null && current.connected && !current.reconnecting) {
+                    addAction(voiceMuteAction(current))
+                }
                 if (current != null && current.offersOpenTalk()) {
                     val openTalk = Intent(this@VoiceSessionService, MainActivity::class.java)
                         .setAction(OPEN_TALK)
