@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import uniffi.opents_core.Room
 import uniffi.opents_core.RoomMember
@@ -416,15 +418,19 @@ private fun TreeMemberRow(
     editNickname: (RoomMember) -> Unit,
 ) {
     var speaking by remember(generation, member.clientId, member.databaseId) { mutableStateOf(false) }
-    var locallyMuted by remember(generation, member.databaseId) { mutableStateOf(false) }
+    var playback by remember(model, generation, member.databaseId, member.uid) {
+        mutableStateOf<uniffi.opents_core.SpeakerMix?>(null)
+    }
+    val locallyMuted = playback?.muted == true
     val blocked = member.uid in model.blockedUids
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, model, generation, member.clientId, member.databaseId, member.uid, blocked) {
         speaking = false
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                locallyMuted = !member.isSelf && model.speakerMix(member)?.muted == true
-                speaking = !blocked && !locallyMuted && model.isSpeaking(member)
+                val mix = if (member.isSelf || member.databaseId == 0uL) null else model.speakerMix(member)
+                playback = mix
+                speaking = !blocked && mix?.muted != true && model.isSpeaking(member)
                 delay(250)
             }
         }
@@ -528,8 +534,14 @@ private fun TreeMemberRow(
                     TreePresence.SPEAKING -> stringResource(R.string.speaking)
                     TreePresence.IDLE -> null
                 }
-                TreeIcon(icon, label,
-                    tint = if (status == TreePresence.SPEAKING) Color(0xFF32A96B) else MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    TreeIcon(icon, label,
+                        tint = if (status == TreePresence.SPEAKING) Color(0xFF32A96B) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    val percent = playback?.gain?.let { (it * 100).roundToInt() }
+                    if (!blocked && !locallyMuted && percent != null && percent != 100) {
+                        VolumeBadge(percent, Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp))
+                    }
+                }
                 val badges: @Composable () -> Unit = {
                     TreeMemberBadges(member, contactIcon, contactLabel, locallyMuted)
                 }
@@ -588,6 +600,20 @@ private fun TreeMemberRow(
                 TextButton(onClick = { showingQuality = false }) { Text(stringResource(R.string.close)) }
             },
         )
+    }
+}
+
+@Composable
+private fun VolumeBadge(percent: Int, modifier: Modifier) {
+    val label = stringResource(R.string.member_volume, percent)
+    val fill = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onPrimary
+    Canvas(modifier.size(11.dp).semantics { contentDescription = label }) {
+        drawCircle(fill)
+        val horizontal = Offset(3.dp.toPx(), 0f)
+        val vertical = Offset(0f, 3.dp.toPx())
+        drawLine(ink, center - horizontal, center + horizontal, 1.5.dp.toPx())
+        if (percent > 100) drawLine(ink, center - vertical, center + vertical, 1.5.dp.toPx())
     }
 }
 
